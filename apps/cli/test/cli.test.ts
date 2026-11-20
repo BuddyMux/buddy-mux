@@ -43,6 +43,15 @@ test('CLI 端口错误给出具体中文指导而不泄露输入', async () => {
   assert.ok(!output.includes('invalid-private-value'));
 });
 
+test('CLI 对旧格式数据库给出明确启动指导', () => {
+  const message = loaded.startupErrorMessage({ code: 'UNSUPPORTED_DATABASE_FORMAT' });
+  assert.match(message, /state\.db.*旧格式/);
+  assert.match(message, /无法自动迁移/);
+  assert.match(message, /原文件已保留/);
+  assert.ok(!message.includes('请检查端口'));
+  assert.match(loaded.startupErrorMessage(new Error('other')), /BuddyMux 启动失败/);
+});
+
 test('真实路径按操作系统解析，不读取配置或凭据', () => {
   assert.equal(typeof loaded.resolveRealPaths, 'function');
   const mac = loaded.resolveRealPaths('darwin', '/home/example', {});

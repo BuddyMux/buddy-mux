@@ -6,6 +6,15 @@ import { startManagement } from '@buddymux/server';
 
 interface StartInput { demo?: boolean; real?: boolean; port?: string | number; gatewayPort?: string | number; workbuddyPath?: string; production?: boolean }
 class CliInputError extends Error {}
+export function startupErrorMessage(error: unknown) {
+  const code = (error as { code?: unknown })?.code;
+  return error instanceof CliInputError ? error.message
+    : code === 'WEB_DIST_MISSING' ? '未找到生产界面 dist；请去掉 --production 使用开发模式，不会自动构建'
+    : code === 'CREDENTIAL_STORE_UNAVAILABLE' ? '系统凭据库不可用，真实模式不会明文降级；请修复后重试'
+    : code === 'EADDRINUSE' ? '管理端口已被占用；请通过 --port 选择其他端口'
+    : code === 'UNSUPPORTED_DATABASE_FORMAT' ? '数据目录中的 state.db 含无法自动迁移的更旧格式；原文件已保留，请使用全新隔离数据目录或直接报告此错误'
+    : 'BuddyMux 启动失败，请检查端口、界面依赖或系统凭据库；未进行明文降级';
+}
 export function parseStartOptions(input: StartInput) {
   if (input.demo && input.real) throw new CliInputError('--demo 和 --real 不能同时使用');
   function port(value: string | number | undefined, fallback: number) {
@@ -57,12 +66,6 @@ export function createCli() {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   createCli().parseAsync(process.argv).catch((error: unknown) => {
-    const code = (error as { code?: unknown })?.code;
-    const message = error instanceof CliInputError ? error.message
-      : code === 'WEB_DIST_MISSING' ? '未找到生产界面 dist；请去掉 --production 使用开发模式，不会自动构建'
-      : code === 'CREDENTIAL_STORE_UNAVAILABLE' ? '系统凭据库不可用，真实模式不会明文降级；请修复后重试'
-      : code === 'EADDRINUSE' ? '管理端口已被占用；请通过 --port 选择其他端口'
-      : 'BuddyMux 启动失败，请检查端口、界面依赖或系统凭据库；未进行明文降级';
-    process.stderr.write(`${message}。\n`); process.exitCode = 1;
+    process.stderr.write(`${startupErrorMessage(error)}。\n`); process.exitCode = 1;
   });
 }
