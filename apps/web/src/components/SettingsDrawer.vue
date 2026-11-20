@@ -90,20 +90,20 @@ async function importConfig() {
     const next = parseAppState(await api.post<AppState>('/api/import', payload));
     emit('imported', next);
     importText.value = '';
-    notify(`${state.mode === 'demo' ? '演示配置' : '配置'}已导入并保存；尚需检查应用与同步版本。`);
+    notify(`${props.state.mode === 'demo' ? '演示配置' : '配置'}已导入并保存；尚需检查应用与同步版本。`);
   } catch (cause) { error.value = `导入未完成，输入已保留。${errorMessage(cause)}`; }
   finally { busy.value = ''; }
 }
 </script>
 
 <template>
-  <UiSheet :open="visible" title="设置" eyebrow="RUNTIME & TRANSFER" placement="right" width="640px" @close="close">
+  <UiSheet :open="visible" title="设置" placement="right" width="640px" @close="close">
     <div class="bm-settings-form">
       <div v-if="error" class="bm-alert bm-alert--error mb-5" role="alert"><span class="bm-alert-mark">!</span><span>{{ error }}</span></div>
 
       <section class="bm-form-section border-t-0 pt-0 mt-0">
-        <span class="bm-section-kicker">01 · Runtime</span><h3>运行与安全</h3>
-        <dl class="mt-4 grid grid-cols-[118px_1fr] gap-y-4 text-[12px]">
+        <h3>运行与安全</h3>
+        <dl class="mt-4 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] gap-y-4 text-caption">
           <dt class="text-bm-secondary">当前模式</dt><dd class="m-0" :class="state.mode === 'demo' ? 'text-bm-pending' : ''">{{ state.mode === 'demo' ? '演示模式 · 临时数据与内存演示凭据' : '真实模式 · 系统凭据库，不作明文降级' }}</dd>
           <dt class="text-bm-secondary">管理端地址</dt><dd class="bm-break-anywhere m-0 font-mono">{{ managementOrigin }}</dd>
           <dt class="text-bm-secondary">推理端地址</dt><dd class="bm-break-anywhere m-0 font-mono">{{ gatewayAddress }}</dd>
@@ -113,22 +113,22 @@ async function importConfig() {
       </section>
 
       <section class="bm-form-section">
-        <span class="bm-section-kicker">02 · Sync target</span><h3>WorkBuddy 同步位置</h3>
-        <p v-if="state.mode === 'demo'" class="mt-2 text-[12px] text-bm-pending">临时演示配置，不是你的 WorkBuddy 配置。</p>
-        <div class="bm-readonly mt-4"><span class="block text-[10px] font-semibold">当前同步目标（CLI 指定，只读）</span><code class="bm-break-anywhere mt-2 block text-[11px]">{{ state.workbuddy.path || '未指定同步路径' }}</code><UiButton v-if="state.workbuddy.path" variant="quiet" size="sm" class="mt-2" @click="copy(state.workbuddy.path)">复制路径</UiButton></div>
+        <h3>WorkBuddy 同步位置</h3>
+        <p v-if="state.mode === 'demo'" class="mt-2 text-caption text-bm-pending">临时演示配置，不是你的 WorkBuddy 配置。</p>
+        <div class="bm-readonly mt-4"><span class="block text-caption font-semibold">当前同步目标（CLI 指定，只读）</span><code class="bm-break-anywhere mt-2 block text-caption">{{ state.workbuddy.path || '未指定同步路径' }}</code><UiButton v-if="state.workbuddy.path" variant="quiet" size="sm" class="mt-2" @click="copy(state.workbuddy.path)">复制路径</UiButton></div>
         <p class="bm-field-help">要更改同步目标，请使用 CLI 的同步路径参数重新启动。界面不会修改同步位置。</p>
-        <dl class="mt-4 grid grid-cols-[118px_1fr] gap-y-4 text-[12px]"><dt class="text-bm-secondary">最后同步版本</dt><dd class="m-0">{{ state.versions.synced === null ? '尚未同步' : `v${state.versions.synced}` }}</dd><dt class="text-bm-secondary">真实备份回执</dt><dd class="bm-break-anywhere m-0 font-mono">{{ state.workbuddy.lastBackup || '尚无备份回执' }}<UiButton v-if="state.workbuddy.lastBackup" variant="quiet" size="sm" class="ml-2" @click="copy(state.workbuddy.lastBackup)">复制备份位置</UiButton></dd><dt class="text-bm-secondary">客户端刷新</dt><dd class="m-0">尚未确认</dd></dl>
-        <p v-if="state.workbuddy.lastError" class="bm-break-anywhere mt-3 text-[12px] text-bm-danger">未确认上次同步成功：{{ state.workbuddy.lastError }}</p>
+        <dl class="mt-4 grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] gap-y-4 text-caption"><dt class="text-bm-secondary">最后同步版本</dt><dd class="m-0">{{ state.versions.synced === null ? '尚未同步' : `v${state.versions.synced}` }}</dd><dt class="text-bm-secondary">真实备份回执</dt><dd class="bm-break-anywhere m-0 font-mono">{{ state.workbuddy.lastBackup || '尚无备份回执' }}<UiButton v-if="state.workbuddy.lastBackup" variant="quiet" size="sm" class="ml-2" @click="copy(state.workbuddy.lastBackup)">复制备份位置</UiButton></dd><dt class="text-bm-secondary">客户端刷新</dt><dd class="m-0">尚未确认</dd></dl>
+        <p v-if="state.workbuddy.lastError" class="bm-break-anywhere mt-3 text-caption text-bm-danger">未确认上次同步成功：{{ state.workbuddy.lastError }}</p>
       </section>
 
       <section class="bm-form-section">
-        <span class="bm-section-kicker">03 · Transfer</span><h3>导入与导出</h3>
+        <h3>导入与导出</h3>
         <p class="bm-field-help">导出只含安全定义，不含 API Key、请求头值或本机网关 token。导入增量合并，不静默覆盖碰撞条目。</p>
         <div class="mt-4 flex flex-wrap gap-2"><UiButton :loading="busy === 'export'" :disabled="!!busy" @click="exportConfig">导出无秘密配置</UiButton><UiButton :disabled="!!busy" @click="fileInput?.click()">选择 JSON 文件</UiButton><input ref="fileInput" type="file" accept=".json,application/json" class="bm-visually-hidden" tabindex="-1" aria-label="导入配置文件" @change="readFile" /></div>
-        <details class="mt-4 border-t border-bm-line pt-4"><summary class="cursor-pointer text-[12px] font-semibold text-bm-accent">高级：粘贴配置 JSON</summary>
+        <details class="mt-4 border-t border-bm-line pt-4"><summary class="cursor-pointer text-caption font-semibold text-bm-accent">高级：粘贴配置 JSON</summary>
           <label class="bm-field mt-4"><span class="bm-field-label">导入配置 JSON</span><textarea v-model="importText" class="bm-textarea font-mono" rows="8" spellcheck="false" :disabled="!!busy" aria-describedby="import-help" /><span id="import-help" class="bm-field-help">可先检查内容再导入；失败时保留输入。请勿在这里粘贴秘密。</span></label>
           <UiButton class="mt-3" variant="primary" :loading="busy === 'import'" :disabled="!!busy || !importText.trim()" @click="importConfig">导入并合并</UiButton>
-          <details v-if="exportText" class="mt-5"><summary class="cursor-pointer text-[12px] font-semibold text-bm-accent">查看本次导出内容</summary><pre class="bm-readonly mt-2 max-h-[300px] overflow-auto font-mono text-[10px]">{{ exportText }}</pre></details>
+          <details v-if="exportText" class="mt-5"><summary class="cursor-pointer text-caption font-semibold text-bm-accent">查看本次导出内容</summary><pre class="bm-readonly mt-2 max-h-[300px] overflow-auto font-mono text-caption">{{ exportText }}</pre></details>
         </details>
       </section>
     </div>

@@ -19,7 +19,7 @@
 | `packages/contracts/src/` | Zod 校验及共享请求/状态/快照 TypeScript 类型 |
 | `packages/core/src/` | SQLite 仓库、凭据接口及实现、路由快照和安全错误 |
 | `packages/workbuddy-adapter/src/` | WorkBuddy 配置投影和 owner 合并、锁、备份与原子替换 |
-| `docs/` | 目标、架构、UI、历史方案、增量计划和实际验证记录 |
+| `docs/` | 产品路线图、目标、架构、UI、历史方案、增量计划和实际验证记录 |
 | `apps/{web,server,gateway,cli}/test/`、`packages/{core,workbuddy-adapter}/test/` | `*.test.ts` 单元/集成测试；contracts 用例在 `packages/core/test/contracts.test.ts` |
 | `scripts/test.mjs` | 从 BuddyMux 根收集测试，也接受显式的仓库内测试文件路径 |
 
@@ -27,4 +27,4 @@
 
 ## 变更入口
 
-先读 `docs/GOAL.md` 和 `docs/ARCHITECTURE.md`；界面改动读 `docs/UI.md`。能力识别以 `docs/plans/2026-11-20-model-capability-discovery.md` 为实施入口，`docs/PLAN.md` 保留初始方案背景。实际验证、限制和结果写入 `docs/PROGRESS.md`，不把历史验证当作当前结果。保持完整 alias 精确匹配、能力来源判断、保存/应用/同步三态以及发布/启用分离的边界。
+先读 `docs/GOAL.md` 和 `docs/ARCHITECTURE.md`；后台日用、重启语义和可安装分发以 `docs/ROADMAP.md` 为产品范围；界面改动读 `docs/UI.md`。能力识别以 `docs/plans/2026-11-20-model-capability-discovery.md` 为实施入口，`docs/PLAN.md` 保留初始方案背景。实际验证、限制和结果写入 `docs/PROGRESS.md`，不把历史验证当作当前结果。保持完整 alias 精确匹配、能力来源判断、保存/应用/同步三态以及发布/启用分离的边界。

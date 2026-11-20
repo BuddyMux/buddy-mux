@@ -23,4 +23,6 @@
 依赖安装由用户完成。获准在 BuddyMux 内执行聚焦单元/集成简测及 build/typecheck（是否已运行与结果见 PROGRESS）；Teld 禁止操作。不执行 Git、clone/worktree 或部署。真实 WorkBuddy 仅限本轮明确授权的测试项，且仅使用专用测试 owner、唯一 alias、本机回环 mock；不得改变原有内容。不满足条件则保持隔离演示与临时夹具，设计阶段不操作真实文件。未验证的生产构建、真实凭据库、WorkBuddy 热加载/斜杠别名、真实上游兼容性和 Windows/Linux 实机均要明确标注。
 
 ## 后续迭代
-Anthropic/跨厂商协议转换、Responses 高级字段（内置工具、推理项）、default/auto/fallback、系统守护与登录自启。首版不把 thinking、多模态通用透传误称为所有厂商均兼容；Responses 转换仅在隔离 mock 验证，未接真实上游。
+产品形态按 [ROADMAP](ROADMAP.md) 推进：先后台日用（含系统托管与登录自启），再可安装分发；以路线图为准，不属于首版已实现能力。
+
+其余后续能力方向：Anthropic/跨厂商协议转换、Responses 高级字段（内置工具、推理项）、default/auto/fallback。首版不把 thinking、多模态通用透传误称为所有厂商均兼容；Responses 转换仅在隔离 mock 验证，～～未接真实上游～～ 已验证xingchi API。

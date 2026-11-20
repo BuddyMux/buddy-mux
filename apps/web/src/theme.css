@@ -1,0 +1,40 @@
+/* InkGarden「黛蓝·远岫」配色参考；BuddyMux 的语义颜色唯一来源。
+   在 html 上使用 data-bm-theme，确保 Reka Portal 也继承同一主题。
+   当前仅提供 dai；后续主题覆盖同一组变量，不在业务组件中另配颜色。 */
+:root,
+[data-bm-theme="dai"] {
+  color-scheme: light;
+  --bm-canvas: #edeef1;
+  --bm-surface: #f5f6f9;
+  --bm-raised: #f5f6f9;
+  --bm-subtle: #e1e4ea;
+  --bm-ink: #1b1e26;
+  --bm-strong: #0f1117;
+  --bm-secondary: #585e6b;
+  --bm-on-accent: #f5f6f9;
+  --bm-accent: #2c3c56;
+  --bm-accent-hover: #222f45;
+  --bm-accent-soft: rgb(44 60 86 / 16%);
+  --bm-line: rgb(27 30 38 / 10%);
+  --bm-line-strong: rgb(27 30 38 / 22%);
+  --bm-focus: #28364a;
+  --bm-hover: rgb(27 30 38 / 4%);
+  --bm-success: #3f6b4f;
+  --bm-success-soft: rgb(63 107 79 / 10%);
+  --bm-pending: #795b30;
+  --bm-pending-soft: rgb(121 91 48 / 10%);
+  --bm-danger: #b23a2e;
+  --bm-danger-soft: rgb(178 58 46 / 8%);
+  --bm-demo: var(--bm-pending);
+  --bm-demo-soft: var(--bm-pending-soft);
+  --bm-disabled: #dde0e6;
+  --bm-disabled-text: #949aa6;
+  --bm-switch-off: #949aa6;
+  --bm-thumb: #f5f6f9;
+  --bm-scrim: rgb(27 30 38 / 45%);
+  --bm-selection: rgb(58 74 99 / 18%);
+  --bm-tag-bg: rgb(27 30 38 / 5%);
+  --bm-tag-text: #434a57;
+  --bm-shadow-menu: 0 4px 8px rgb(27 30 38 / 4%), 0 16px 40px rgb(27 30 38 / 10%);
+  --bm-shadow-sheet: 0 8px 24px rgb(27 30 38 / 8%), 0 24px 80px rgb(27 30 38 / 16%);
+}

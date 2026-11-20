@@ -69,7 +69,8 @@ pnpm 11 中 `false` 明确禁止依赖安装脚本，`true` 明确允许；详�
 
 ## 文档导航
 
-- [GOAL](docs/GOAL.md)：范围、验收与后续迭代。
+- [ROADMAP](docs/ROADMAP.md)：已确认的产品路线图——后台日用、可安装分发、重启语义与阶段验收。
+- [GOAL](docs/GOAL.md)：首版范围、验收与后续能力方向。
 - [ARCHITECTURE](docs/ARCHITECTURE.md)：进程、主存、凭据、协议与同步决策。
 - [UI](docs/UI.md)：信息架构、三态反馈、操作和视觉规范。
 - [PLAN](docs/PLAN.md)：首版历史接口、文件责任和实现步骤。

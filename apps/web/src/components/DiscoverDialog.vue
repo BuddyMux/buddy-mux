@@ -167,8 +167,8 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
 </script>
 
 <template>
-  <UiSheet :open="visible" :title="`${manualMode ? '手填模型 ID' : '从上游导入模型'} · ${provider.code}`" :eyebrow="manualMode ? 'MANUAL ENTRY' : 'MODEL DISCOVERY'" width="840px" @close="close">
-    <p class="bm-break-anywhere mb-5 text-[12px] leading-6 text-bm-secondary">已保存的 API 基础地址：<code>{{ provider.endpoint }}</code><template v-if="!manualMode"><br />读取列表中的能力声明，缺项按精确 ID 补模型默认，其余保留未知。不发送推理请求。</template></p>
+  <UiSheet :open="visible" :title="`${manualMode ? '手填模型 ID' : '从上游导入模型'} · ${provider.code}`" width="840px" @close="close">
+    <p class="bm-break-anywhere mb-5 text-caption leading-6 text-bm-secondary">已保存的 API 基础地址：<code>{{ provider.endpoint }}</code><template v-if="!manualMode"><br />读取列表中的能力声明，缺项按精确 ID 补模型默认，其余保留未知。不发送推理请求。</template></p>
     <div v-if="mode === 'demo'" class="bm-alert bm-alert--warning mb-4"><span class="bm-alert-mark">!</span><span>演示模式：仅访问本次演示上游，不代表真实上游兼容性。</span></div>
     <div v-if="dialogError" class="bm-alert bm-alert--error mb-4" role="alert"><span class="bm-alert-mark">!</span><span>{{ dialogError }}</span></div>
 
@@ -181,35 +181,35 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
         <UiButton ref="fetchButton" variant="primary" data-autofocus :loading="fetching" :disabled="saving" @click="discover">{{ fetchLabel }}</UiButton>
         <UiButton v-if="fetching" @click="cancelFetch">取消请求</UiButton>
         <UiButton :disabled="saving || fetching" @click="switchMode(true)">手填模型 ID</UiButton>
-        <span v-if="fetchedAt" class="text-[11px] text-bm-secondary">最近获取 {{ fetchedAt }}{{ fetching ? ' · 正在更新…' : '' }}</span>
+        <span v-if="fetchedAt" class="text-caption text-bm-secondary">最近获取 {{ fetchedAt }}{{ fetching ? ' · 正在更新…' : '' }}</span>
       </div>
       <p v-if="cancelled && !fetching" class="bm-field-help" role="status">本次请求已取消。{{ models === null ? '可以重新获取，或手填模型 ID。' : '保留上次列表和已选模型。' }}</p>
-      <div v-if="fetching && models === null" class="bm-discovery-loading py-4" aria-live="polite"><p class="mb-4 text-[12px]">正在从 {{ provider.code }} 获取模型列表…</p><div class="space-y-2"><div v-for="index in 3" :key="index" class="bm-skeleton h-4" :class="index === 2 ? 'w-1/2' : 'w-3/4'" /></div></div>
+      <div v-if="fetching && models === null" class="bm-discovery-loading py-4" aria-live="polite"><p class="mb-4 text-caption">正在从 {{ provider.code }} 获取模型列表…</p><div class="space-y-2"><div v-for="index in 3" :key="index" class="bm-skeleton h-4" :class="index === 2 ? 'w-1/2' : 'w-3/4'" /></div></div>
       <template v-if="models !== null">
         <label class="bm-field"><span class="bm-field-label">搜索模型 ID</span><input v-model="query" type="search" class="bm-input font-mono" spellcheck="false" /></label>
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-bm-secondary"><span aria-live="polite">已选 {{ selected.length }} 项 / 找到 {{ filtered.length }} 项</span><UiButton variant="quiet" size="sm" :disabled="saving || !filtered.length" @click="selectFiltered">仅选择当前筛选结果</UiButton></div>
-        <div v-if="models.length === 0" class="mt-3 border-y border-bm-line px-2 py-6 text-[12px] text-bm-secondary">上游未返回模型。可以重新获取，或手填已知模型 ID。</div>
-        <div v-else-if="!filtered.length" class="mt-3 border-y border-bm-line px-2 py-6 text-[12px] text-bm-secondary">没有匹配的模型 ID。<UiButton variant="quiet" size="sm" @click="query = ''">清空搜索</UiButton></div>
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-caption text-bm-secondary"><span aria-live="polite">已选 {{ selected.length }} 项 / 找到 {{ filtered.length }} 项</span><UiButton variant="quiet" size="sm" :disabled="saving || !filtered.length" @click="selectFiltered">仅选择当前筛选结果</UiButton></div>
+        <div v-if="models.length === 0" class="mt-3 border-y border-bm-line px-2 py-6 text-caption text-bm-secondary">上游未返回模型。可以重新获取，或手填已知模型 ID。</div>
+        <div v-else-if="!filtered.length" class="mt-3 border-y border-bm-line px-2 py-6 text-caption text-bm-secondary">没有匹配的模型 ID。<UiButton variant="quiet" size="sm" @click="query = ''">清空搜索</UiButton></div>
         <div v-else class="mt-3 max-h-[260px] overflow-y-auto border-y border-bm-line">
-          <label v-for="id in pageModels" :key="id" class="flex min-h-[42px] cursor-pointer items-center gap-2.5 border-b border-[#e3e7e9] px-2.5 text-[11px] last:border-b-0 hover:bg-bm-subtle"><input v-model="selected" type="checkbox" :value="id" :disabled="!!alreadyAdded(id) || saving" class="accent-bm-accent" /><code class="min-w-0 flex-1 break-all">{{ id }}</code><span v-if="alreadyAdded(id)" class="shrink-0 text-[9px] text-bm-secondary">已添加</span></label>
+          <label v-for="id in pageModels" :key="id" class="flex min-h-[42px] cursor-pointer items-center gap-2.5 border-b border-bm-line px-2.5 text-ui last:border-b-0 hover:bg-bm-hover"><input v-model="selected" type="checkbox" :value="id" :disabled="!!alreadyAdded(id) || saving" class="accent-bm-accent" /><code class="min-w-0 flex-1 break-all">{{ id }}</code><span v-if="alreadyAdded(id)" class="shrink-0 text-caption text-bm-secondary">已添加</span></label>
         </div>
-        <div v-if="filtered.length > 40" class="mt-3 flex items-center gap-2 text-[11px]"><UiButton size="sm" :disabled="page === 1" @click="page--">上一页</UiButton><span>第 {{ page }} / {{ Math.ceil(filtered.length / 40) }} 页</span><UiButton size="sm" :disabled="page * 40 >= filtered.length" @click="page++">下一页</UiButton></div>
+        <div v-if="filtered.length > 40" class="mt-3 flex items-center gap-2 text-caption"><UiButton size="sm" :disabled="page === 1" @click="page--">上一页</UiButton><span>第 {{ page }} / {{ Math.ceil(filtered.length / 40) }} 页</span><UiButton size="sm" :disabled="page * 40 >= filtered.length" @click="page++">下一页</UiButton></div>
       </template>
       <p v-else-if="!fetching && !attempted" class="bm-field-help">点击「{{ fetchLabel }}」后才会请求上游；打开窗口不会发起请求。</p>
     </template>
 
     <section v-if="mappings.length" class="mt-6 border-t border-bm-line pt-5">
-      <span class="bm-section-kicker">ALIAS MAPPING</span><h3 class="mt-1 text-[13px] font-semibold">确认模型映射</h3><p class="bm-field-help">modelCode 用于 alias，与上游 ID 独立。建议值可编辑，冲突不会静默覆盖。</p>
+      <h3 class="text-ui font-semibold">确认模型映射</h3><p class="bm-field-help">modelCode 用于 alias，与上游 ID 独立。建议值可编辑，冲突不会静默覆盖。</p>
       <div class="mt-4 max-h-[360px] space-y-4 overflow-y-auto pr-1">
         <div v-for="(row, index) in mappings" :key="row.upstreamModelId" class="border-b border-bm-line pb-4 last:border-b-0">
-          <p class="mb-2"><span class="block text-[10px] text-bm-secondary">上游 ID</span><code class="bm-break-anywhere text-[11px]">{{ row.upstreamModelId }}</code></p>
+          <p class="mb-2"><span class="block text-caption text-bm-secondary">上游 ID</span><code class="bm-break-anywhere text-caption">{{ row.upstreamModelId }}</code></p>
           <label class="bm-field"><span class="bm-field-label">modelCode · 第 {{ index + 1 }} 项</span><input v-model="codes[row.upstreamModelId]" class="bm-input font-mono" spellcheck="false" :disabled="saving || !!alreadyAdded(row.upstreamModelId)" :aria-invalid="!!mappingError(row.upstreamModelId)" /><span class="bm-field-help">完整 alias：<code>{{ provider.code }}/{{ row.modelCode }}</code></span><span v-if="mappingError(row.upstreamModelId)" class="bm-field-error">{{ mappingError(row.upstreamModelId) }}</span></label>
-          <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-[11px] text-bm-success" role="status">此路由已保存并默认启用；请查看应用与同步版本。</p>
-          <p v-else-if="alreadyAdded(row.upstreamModelId)" class="mt-2 text-[11px] text-bm-secondary">此上游模型已添加，不会重复保存。</p>
-          <p v-else-if="results[row.upstreamModelId]?.error" class="bm-break-anywhere mt-2 text-[11px] text-bm-danger" role="alert">{{ results[row.upstreamModelId]?.error }}</p>
+          <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-caption text-bm-success" role="status">此路由已保存并默认启用；请查看应用与同步版本。</p>
+          <p v-else-if="alreadyAdded(row.upstreamModelId)" class="mt-2 text-caption text-bm-secondary">此上游模型已添加，不会重复保存。</p>
+          <p v-else-if="results[row.upstreamModelId]?.error" class="bm-break-anywhere mt-2 text-caption text-bm-danger" role="alert">{{ results[row.upstreamModelId]?.error }}</p>
           <template v-if="!manualMode && !alreadyAdded(row.upstreamModelId) && !models?.includes(row.upstreamModelId)">
-            <p v-if="missingEvidence.has(row.upstreamModelId)" class="mt-2 text-[11px] text-bm-secondary">当前端点尚未返回该模型，无法按发现结果添加。请重新获取、移除该项，或切换到手填模式。</p>
-            <p v-else class="mt-2 text-[11px] text-bm-secondary">本轮列表未返回该模型，仍可使用同一端点的上次发现结果添加。</p>
+            <p v-if="missingEvidence.has(row.upstreamModelId)" class="mt-2 text-caption text-bm-secondary">当前端点尚未返回该模型，无法按发现结果添加。请重新获取、移除该项，或切换到手填模式。</p>
+            <p v-else class="mt-2 text-caption text-bm-secondary">本轮列表未返回该模型，仍可使用同一端点的上次发现结果添加。</p>
             <UiButton variant="quiet" size="sm" class="mt-1" :disabled="saving" :aria-label="`移除已选模型 ${row.upstreamModelId}`" @click="selected = selected.filter(id => id !== row.upstreamModelId)">移除已选模型</UiButton>
           </template>
         </div>
@@ -218,7 +218,7 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
     <p v-if="mappings.length && !pending.length && !completed" class="bm-field-help">这些模型已添加，不会重复保存。</p>
 
     <template #footer>
-      <span class="text-[11px] text-bm-secondary" aria-live="polite">{{ completed ? `本次已保存 ${completed} 条` : '新路由默认启用 · 将同步' }}</span>
+      <span class="text-caption text-bm-secondary" aria-live="polite">{{ completed ? `本次已保存 ${completed} 条` : '新路由默认启用 · 将同步' }}</span>
       <div class="bm-sheet-actions">
         <UiButton :disabled="saving" @click="close()">{{ completed && !pending.length ? '完成' : '关闭' }}</UiButton>
         <UiButton variant="primary" :loading="saving" :disabled="fetching || !pending.length || invalid || missingEvidence.size > 0" @click="save">{{ saving ? '正在逐项保存…' : completed ? `重试 / 添加 ${pending.length} 个模型` : `添加 ${pending.length} 个模型` }}</UiButton>

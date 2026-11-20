@@ -2,8 +2,9 @@
 import { computed } from 'vue';
 
 const props = withDefaults(defineProps<{
-  variant?: 'soft' | 'primary' | 'quiet' | 'danger';
-  size?: 'md' | 'sm';
+  variant?: 'soft' | 'primary' | 'quiet' | 'link' | 'danger' | 'danger-quiet';
+  size?: 'md' | 'sm' | 'xs';
+  icon?: boolean;
   type?: 'button' | 'submit';
   disabled?: boolean;
   loading?: boolean;
@@ -18,6 +19,7 @@ const classes = computed(() => [
   'bm-button',
   `bm-button--${props.variant}`,
   `bm-button--${props.size}`,
+  props.icon ? 'bm-button--icon' : '',
   props.full ? 'bm-button--full' : '',
   props.loading ? 'is-loading' : '',
 ]);
@@ -36,6 +38,7 @@ function onClick(event: MouseEvent) {
     :type="type"
     :class="classes"
     :disabled="disabled || loading"
+    :aria-busy="loading || undefined"
     :aria-label="ariaLabel"
     :title="title"
     @click="onClick"

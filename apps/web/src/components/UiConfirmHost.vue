@@ -8,7 +8,6 @@ import { confirmState, resolveConfirm } from '../feedback';
   <UiSheet
     :open="confirmState.open"
     :title="confirmState.title"
-    eyebrow="CONFIRM ACTION"
     width="480px"
     :close-on-backdrop="false"
     @close="resolveConfirm(false)"
