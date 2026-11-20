@@ -69,7 +69,7 @@ export function createEntries(snapshot: ProjectionSnapshot, owner: string, gatew
     } : undefined;
     return {
       id: route.alias,
-      name: route.name,
+      name: route.alias,
       vendor: provider.name,
       url: `${base.origin}/v1/chat/completions`,
       apiKey: snapshot.token,

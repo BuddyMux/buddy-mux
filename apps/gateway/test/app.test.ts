@@ -69,6 +69,18 @@ test('完整 alias 区分相同上游模型，仅改写 model 并隔离请求和
   assert.deepEqual(captured.map(value => value.headers.authorization), ['Bearer key-one', 'Bearer key-two']);
   assert.deepEqual(captured.map(value => value.headers['x-provider']), ['one', 'two']);
   assert.ok(captured.every(value => value.headers.cookie === undefined));
+  assert.deepEqual(captured.map(value => value.headers['user-agent']), ['Claude-Code/2.0', 'Claude-Code/2.0']);
+});
+
+test('Provider 自定义 user-agent 覆盖网关默认值', { timeout: 5000 }, async t => {
+  let seen = '';
+  const endpoint = await upstream(t, (request, response) => { seen = String(request.headers['user-agent']); response.writeHead(200, { 'content-type': 'application/json' }); response.end('{"choices":[]}'); });
+  const value = snapshot(endpoint);
+  value.providers[0]!.credentials.headers = { 'user-agent': 'Codex/1.0' };
+  const { url } = await gateway(t, value);
+  const response = await chat(url, { model: 'one/chat' });
+  assert.equal(response.status, 200);
+  assert.equal(seen, 'Codex/1.0');
 });
 
 test('Bearer、精确 Host 与同源边界同时保护推理和模型列表，健康接口不泄密', { timeout: 5000 }, async t => {
@@ -169,6 +181,20 @@ test('上游失败和跳转仅返回脱敏错误，禁止自动重试或跟随�
   assert.equal(calls, 2);
 });
 
+test('上游结构化错误脱敏后透传 message，秘密不回显', { timeout: 5000 }, async t => {
+  const endpoint = await upstream(t, (_request, response) => {
+    response.writeHead(400, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { type: 'invalid_request_error', message: '本站已停用 /v1/chat/completions，请改用 /v1/responses。key-one gateway-secret sk-abcdefgh' } }));
+  });
+  const { url } = await gateway(t, snapshot(endpoint));
+  const response = await chat(url, { model: 'one/chat' });
+  assert.equal(response.status, 400);
+  const body = await response.json() as { error: { code: string; message: string } };
+  assert.equal(body.error.code, 'UPSTREAM_ERROR');
+  assert.match(body.error.message, /请改用/);
+  assert.ok(!/key-one|gateway-secret|sk-abcdefgh/.test(body.error.message));
+});
+
 test('响应头超时会 abort 上游并返回稳定 504', { timeout: 5000 }, async t => {
   const closed = deferred();
   const endpoint = await upstream(t, (_request, response) => { response.on('close', () => closed.resolve()); });
@@ -265,6 +291,60 @@ test('responses 协议：下游 Chat 请求转成 Responses 上游，非流式�
   assert.equal('messages' in captured[0]!, false);
 });
 
+test('严格 Responses 上游拒绝 Chat 形状的 tool_choice，网关应发送扁平字段并返回 Chat SSE', { timeout: 5000 }, async t => {
+  const endpoint = await upstream(t, (request, response) => { void (async () => {
+    const body = await jsonBody(request);
+    if (request.url !== '/one/v1/responses' || body.tool_choice?.name !== 'weather' || body.tool_choice?.function || body.tools?.[0]?.strict !== false) {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: 'Upstream request failed (mock-request-id)' } }));
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end('data: {"type":"response.output_text.delta","delta":"晴"}\n\ndata: {"type":"response.completed"}\n\n');
+  })(); });
+  const value = snapshot(endpoint);
+  value.providers[0]!.protocol = 'responses';
+  const { url } = await gateway(t, value);
+  const response = await chat(url, {
+    model: 'one/chat', stream: true, messages: [{ role: 'user', content: '查天气' }],
+    tools: [{ type: 'function', function: { name: 'weather', parameters: { type: 'object' } } }],
+    tool_choice: { type: 'function', function: { name: 'weather' } },
+  });
+  const result = await response.text();
+  assert.equal(response.status, 200, result);
+  assert.match(result, /"object":"chat.completion.chunk"/);
+  assert.match(result, /"content":"晴"/);
+  assert.match(result, /data: \[DONE\]/);
+});
+
+test('Responses 上游 HTTP 400 与 200 回包失败走不同错误分支', { timeout: 5000 }, async t => {
+  const endpoint = await upstream(t, (request, response) => { void (async () => {
+    const body = await jsonBody(request);
+    const content = body.input?.[0]?.content;
+    if (content === 'reject') {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      response.end('{"error":{"message":"Upstream request failed (mock-id)"}}');
+    } else if (content === 'sse-fail') {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end('data: {"type":"response.failed","response":{"error":{"message":"private-failure"}}}\n\n');
+    } else {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('{"object":"response","status":"failed","output":[],"error":{"message":"private-failure"}}');
+    }
+  })(); });
+  const value = snapshot(endpoint);
+  value.providers[0]!.protocol = 'responses';
+  const { url } = await gateway(t, value);
+  for (const [content, status, code] of [['reject', 400, 'UPSTREAM_ERROR'], ['sse-fail', 502, 'UPSTREAM_GENERATION_FAILED'], ['json-fail', 502, 'UPSTREAM_GENERATION_FAILED']] as const) {
+    const response = await chat(url, { model: 'one/chat', stream: content === 'sse-fail', messages: [{ role: 'user', content }] });
+    assert.equal(response.status, status);
+    const payload = await response.json() as { error: { code: string; message: string } };
+    assert.equal(payload.error.code, code);
+    if (status === 400) assert.equal(payload.error.message, '上游请求失败：Upstream request failed (mock-id)');
+    else assert.doesNotMatch(payload.error.message, /private-failure/);
+  }
+});
+
 test('responses 协议流式：上游 Responses SSE 转成 Chat chunk 流', { timeout: 5000 }, async t => {
   let upstreamPath = '';
   const endpoint = await upstream(t, (request, response) => {
@@ -286,6 +366,60 @@ test('responses 协议流式：上游 Responses SSE 转成 Chat chunk 流', { ti
   assert.ok(text.includes('"content":"好"'));
   assert.ok(text.endsWith('data: [DONE]\n\n'));
   assert.equal(upstreamPath, '/one/v1/responses');
+});
+
+test('Responses 流在完成事件中补齐正文；HTTP 200 空输出和无终止事件不再伪装成成功', { timeout: 5000 }, async t => {
+  const endpoint = await upstream(t, (request, response) => { void (async () => {
+    const { input } = await jsonBody(request);
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (input[0].content === 'final-only') response.end(`data: ${JSON.stringify({
+      type: 'response.completed', response: { output: [{ type: 'message', content: [{ type: 'output_text', text: '最终正文' }] }] },
+    })}\n\n`);
+    else if (input[0].content === 'empty') response.end('data: {"type":"response.completed","response":{"output":[]}}\n\n');
+    else response.end(`data: ${JSON.stringify({ type: 'response.created', debug: 'keep-alive-only' })}\n\n`);
+  })(); });
+  const value = snapshot(endpoint);
+  value.providers[0]!.protocol = 'responses';
+  const { url } = await gateway(t, value);
+  for (const [content, code] of [['empty', 'UPSTREAM_EMPTY_OUTPUT'], ['no-terminal', 'UPSTREAM_STREAM_INCOMPLETE']] as const) {
+    const response = await chat(url, { model: 'one/chat', stream: true, messages: [{ role: 'user', content }] });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json() as { error: { code: string } }).error.code, code);
+  }
+  const response = await chat(url, { model: 'one/chat', stream: true, messages: [{ role: 'user', content: 'final-only' }] });
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /"content":"最终正文"[\s\S]+data: \[DONE\]/);
+});
+
+test('Responses 流终于失败事件：下游中断、无 DONE，诊断区分上游 200 与已发出的下游 200', { timeout: 5000 }, async t => {
+  const endpoint = await upstream(t, (_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end(`data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'private-answer' })}\n\ndata: ${JSON.stringify({ type: 'response.failed', message: 'private-error' })}\n\n`);
+  });
+  const value = snapshot(endpoint);
+  value.providers[0]!.protocol = 'responses';
+  let record: Json | undefined;
+  const { url } = await gateway(t, value, { diagnostic: (value: Json) => { record = value; } });
+  const response = await chat(url, {
+    model: 'one/chat', stream: true,
+    messages: [{ role: 'system', content: 'private-instructions' }, { role: 'user', content: [{ type: 'text', text: 'private-prompt' }] }],
+    tools: [{ type: 'function', function: { name: 'private-function' } }],
+    tool_choice: { type: 'function', function: { name: 'private-function' } },
+  });
+  assert.equal(response.status, 200);
+  await assert.rejects(response.text());
+  const frame = `data: ${JSON.stringify({ id: 'chatcmpl-buddymux', object: 'chat.completion.chunk', created: 1700000000, model: 'one/chat', choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] })}\n\n`;
+  assert.match(frame, /chat\.completion\.chunk/);
+  assert.match(response.headers.get('x-buddymux-request-id') ?? '', /^[\w-]+$/);
+  assert.ok(record, '诊断回调必须记录失败请求');
+  assert.equal(record!.path, '/responses');
+  assert.equal(record!.upstreamStatus, 200);
+  assert.equal(record!.result, 'UPSTREAM_GENERATION_FAILED');
+  assert.equal(record!.closedEarly, true);
+  assert.equal((record!.incoming as Json).toolChoiceShape, 'nested');
+  assert.equal((record!.outgoing as Json).toolChoiceShape, 'flat');
+  assert.deepEqual((record!.outgoing as Json).parts, { input_text: 1 });
+  assert.doesNotMatch(JSON.stringify(record), /private-|gateway-secret|key-one|127\.0\.0\.1/);
 });
 
 type Json = Record<string, unknown>;

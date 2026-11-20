@@ -21,7 +21,7 @@ code 使用 `[A-Za-z0-9][A-Za-z0-9._-]*`，区分大小写；Provider code 创�
 endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）；模型发现统一追加 `/models`。下游只暴露 `/v1/chat/completions`。上游协议按 Provider.protocol 分支：
 
 - `chat`（默认）：调用地址追加 `/chat/completions`，仅改写请求 model 为 upstreamModelId，透传 tools/tool_choice、stream_options、thinking 等剩余 JSON 字段；SSE 字节透传，不缓冲完整响应。
-- `responses`：调用地址追加 `/responses`，`apps/gateway/src/protocol.ts` 把下游 Chat 请求转成 Responses（system→instructions、messages→input、tools 展平、max_tokens→max_output_tokens），再把 Responses 响应转回 Chat（output 文本/function_call 聚合、usage 改名、model 回填 alias）；流式用 TransformStream 逐行解析 Responses SSE，把 output_text/function_call 增量转成 Chat chunk，末尾补 `[DONE]`。未覆盖的 Responses 高级字段不向下游透传。未接真实上游，仅隔离 mock 验证。
+- `responses`：调用地址追加 `/responses`，`apps/gateway/src/protocol.ts` 把下游 Chat 请求转成 Responses（system→instructions、messages→input、tools/tool_choice 展平、max_tokens→max_output_tokens、显式 reasoning effort），再把 Responses 响应转回 Chat（output 文本/function_call 聚合、usage 改名、model 回填 alias）；流式用 TransformStream 解析 Responses SSE，把 output_text/refusal/function_call 增量转成 Chat chunk，仅在上游 `response.completed` 后补 `[DONE]`。HTTP 200 中的 `failed`、`cancelled`、`error` 与空输出会分类为 502，不会伪装成空成功；首字节后失败会中断下游连接而不混入 JSON。未覆盖的 Responses 高级字段不向下游透传。未接真实上游，仅隔离 mock 验证。
 
 两种协议都：下游断开取消上游；禁自动跳转，防带密钥跨域。错误仅返回稳定脱敏信息，不把上游正文或系统凭据异常直接回显。停止时关闭新请求入口，排空在途，截止时间到后 abort。
 
@@ -29,7 +29,7 @@ endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）�
 业务变更事务递增 savedVersion；应用快照只在子进程回执后更新 appliedVersion；WorkBuddy 文件原子替换后更新 syncedVersion。修改默认不自动写 WorkBuddy，用户显式点击“同步 WorkBuddy”，投影范围是全部已启用路由（只有 `enabled`，启用即发布）。网关运行时可以显式“应用配置”。停止网关不会清除启用状态/文件条目；关闭状态下 applied 不等同在线。同步后 UI 仍提示客户端刷新未验证。
 
 ## ADR-006：WorkBuddy 投影
-投影条目使用 `id/name/vendor/url/apiKey` 与能力字段；url 是完整本地 `/v1/chat/completions`，apiKey 是本机网关 token（不是上游 key），owner 字段 `buddyMuxOwner` 值为安装实例 ID。只替换当前 owner 条目，同 alias 非自有项拒绝覆盖；自有条目未知字段保留；未知顶层/非自有条目保持。数组输入保持数组形态，对象保留对象形态。availableModels 缺失或空不创建白名单；非空白名单增减当前 owner ID。
+投影条目使用 `id/name/vendor/url/apiKey` 与能力字段；`id` 与 `name` 都使用完整 alias（例如 `xingchi/gpt-6.1-sol`），保证客户端下拉直接显示路由坐标，不再出现“上游名:alias”的重复文案。url 是完整本地 `/v1/chat/completions`，apiKey 是本机网关 token（不是上游 key），owner 字段 `buddyMuxOwner` 值为安装实例 ID。只替换当前 owner 条目，同 alias 非自有项拒绝覆盖；自有条目未知字段保留；未知顶层/非自有条目保持。数组输入保持数组形态，对象保留对象形态。availableModels 缺失或空不创建白名单；非空白名单增减当前 owner ID。
 
 文件写入用侧车 `wx` 锁、写前原始内容摘要比对、备份、0600 临时文件、同目录 rename 替换。锁不强制破除；外部编辑并不遵守本工具锁，因此摘要检查不能消除最后检查到 rename 间的所有外部竞态，此限制需公开。同步失败不标记成功，恢复由用户重试或手动选择备份；不自动覆盖还原。文件与备份虽然没有上游 key，但有本机网关 token，应作为私密文件保管。空文件与 BOM 空白按首启空配置处理，非空无效 JSON 拒绝覆盖。
 
@@ -38,4 +38,6 @@ endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）�
 ## ADR-007：安全和演示
 只绑定 `127.0.0.1`。管理端精确 Host 校验、同源 Origin/Fetch Metadata 检查、HttpOnly SameSite=Strict 会话 cookie + 写操作 CSRF。CLI 只输出带一次性 bootstrap token 的本机 URL；交换后用 history.replaceState 清 URL。推理端独立 Bearer token，存凭据库、IPC 下发，不允许浏览器读取。demo token 与真实凭据严格隔离，demo 网关只访问创建的 mock 上游。
 
-默认 `pnpm start` 为正常模式，使用持久化 SQLite 和系统凭据库；`--real` 保留为兼容写法。启动不请求上游，不读写 WorkBuddy 模型文件；写入仍须单独确认同步。`pnpm dev` 或 `pnpm start --demo` 才启用隔离演示：临时目录、演示上游、演示 Provider 和模型，不使用真实配置或系统凭据。两种模式都不自动启动网关；`--production` 只选择已构建的界面。
+默认 `pnpm start` 为正常模式，使用持久化 SQLite 和系统凭据库；`--real` 保留为兼容写法。启动会同时拉起管理页和网关子进程，但不请求上游，不读写 WorkBuddy 模型文件；写入仍须单独确认同步。网关端口被占用时管理页保留，启动提示会说明失败；`--no-gateway` 只启动管理页。`pnpm dev` 或 `pnpm start --demo` 才启用隔离演示：临时目录、演示上游、演示 Provider 和模型，不使用真实配置或系统凭据。`--production` 只选择已构建的界面。
+
+`BUDDYMUX_DIAGNOSTICS=1` 时网关向终端输出按 `x-buddymux-request-id` 关联的结构化摘要：协议与路径、上下游状态和结束原因、字段/消息类型/内容块计数以及工具形状；不记录正文、秘密或地址。它只用于定位协议转换和上游失败，不替代真实客户端验收。

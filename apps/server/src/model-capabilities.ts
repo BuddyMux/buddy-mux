@@ -76,6 +76,37 @@ export function catalogCapabilities(id: string): Partial<Capabilities> {
   return structuredClone(catalog.get(id)?.capabilities ?? {});
 }
 
+export function readOllamaShowFields(value: unknown): Partial<Capabilities> {
+  const row = record(value);
+  const rawCapabilities = Array.isArray(row.capabilities) ? row.capabilities.filter((item): item is string => typeof item === 'string') : [];
+  if (!rawCapabilities.length) return {};
+  const declared = new Set(rawCapabilities.map(item => item.trim().toLowerCase()));
+  const result: Partial<Capabilities> = {};
+
+  const context = Object.entries(record(row.model_info)).find(([key, item]) => key.endsWith('.context_length') && Number.isSafeInteger(Number(item)) && Number(item) > 0);
+  if (context) result.contextWindow = Number(context[1]);
+
+  result.inputModalities = declared.has('vision') ? ['text', 'image'] : ['text'];
+  result.tools = declared.has('tools');
+  result.reasoning = declared.has('thinking');
+
+  if (result.reasoning) {
+    const thinking = record(row.thinking);
+    const values = Array.isArray(thinking.values) ? thinking.values : [];
+    const supportedEfforts = values.filter((item): item is string => typeof item === 'string' && efforts.has(item));
+    if (supportedEfforts.length) result.reasoningEfforts = [...new Set(supportedEfforts)];
+    const hasTrue = values.includes(true);
+    const hasFalse = values.includes(false);
+    if (hasTrue && hasFalse) result.canDisableReasoning = true;
+    else if (hasTrue && !hasFalse) result.canDisableReasoning = false;
+    else if (hasFalse && !hasTrue) {
+      result.reasoning = false;
+      result.canDisableReasoning = false;
+    }
+  }
+  return result;
+}
+
 export function mergeDiscoveredCapabilities(id: string, upstream: Partial<Capabilities>): DiscoveredModel {
   const capabilities = { ...catalogCapabilities(id), ...upstream };
   const keys = Object.keys(capabilities) as CapabilityKey[];

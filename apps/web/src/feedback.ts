@@ -16,10 +16,9 @@ export function dismissToast(id: number): void {
   if (index >= 0) toastState.items.splice(index, 1);
 }
 
-export function notify(message: string, tone: ToastTone = 'success', duration = 4200): number {
+export function notify(message: string, tone: ToastTone = 'success'): number {
   const id = ++toastSequence;
   toastState.items.push({ id, message, tone });
-  if (duration > 0) window.setTimeout(() => dismissToast(id), duration);
   return id;
 }
 

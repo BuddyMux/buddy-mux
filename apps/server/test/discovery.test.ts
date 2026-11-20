@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { Repository } from '@buddymux/core/repository';
 import { MemoryCredentialStore } from '@buddymux/core/credentials';
 import { ManagementService } from '../src/service.ts';
+import { readOllamaShowFields } from '../src/model-capabilities.ts';
 
 const gateway = {
   status: () => ({ state: 'stopped', version: null, port: 4322, error: null }),
@@ -135,4 +136,28 @@ test('模型发现逐字段返回白名单声明并以精确目录补缺', async
     const abort = new AbortController(); abort.abort();
     await assert.rejects(service.discoverModels(id, abort.signal));
   });
+});
+
+test('Ollama /api/show 的显式能力字段可安全转换为上游声明', () => {
+  assert.deepEqual(readOllamaShowFields({
+    capabilities: ['completion', 'vision', 'tools', 'thinking'],
+    thinking: { values: [false, true], default: true },
+    model_info: { 'qwen35.context_length': 262144, 'qwen35.embedding_length': 4096 },
+  }), {
+    contextWindow: 262144,
+    inputModalities: ['text', 'image'],
+    tools: true,
+    reasoning: true,
+    canDisableReasoning: true,
+  });
+  assert.deepEqual(readOllamaShowFields({
+    capabilities: ['completion'],
+    model_info: { 'qwen3.context_length': 'bad', 'other.context_length': 1 },
+  }), {
+    contextWindow: 1,
+    inputModalities: ['text'],
+    tools: false,
+    reasoning: false,
+  });
+  assert.deepEqual(readOllamaShowFields({ model_info: { 'x.context_length': 999 } }), {});
 });

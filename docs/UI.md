@@ -11,7 +11,7 @@
 - 浮层统一为 Instrument Sheet：固定标题与动作条、单一滚动正文；模型导入用左列表 + 右映射双栏，能力抽屉用编号分组。
 - 响应式：≥1280 三栏；960–1279 右轨改顶部横向三态带 + 底部动作条；640–959 Provider 进抽屉；<640 三态纵排、路由改平面记录、动作固定底部并保留安全区。
 - 技术：样式必须使用 Tailwind CSS 工具类；`bm-provider-item`、`bm-route-row`、`bm-version-node`、`bm-sheet` 等业务语义类作为稳定定位和状态挂钩，允许没有具体内容。
-- 组件策略：移除 Element Plus。以原生语义元素与自建轻量无障碍组件实现 dialog、popover、switch、toast、confirm、select 与焦点管理，避免大组件库带来的视觉覆写和包体积成本。
+- 组件策略：移除 Element Plus。视觉由 Tailwind CSS 与 `bm-*` 业务类控制；Dialog、Toast、DropdownMenu、Switch 的焦点、键盘与浮层行为由 Reka UI headless primitives 承担。其它原生表单控件按需要逐步替换，不再手写 dialog/toast/menu 行为层。
 
 ## 历史基线（仅供行为契约参考，不再代表当前视觉与技术选型）
 

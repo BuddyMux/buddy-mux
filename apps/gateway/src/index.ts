@@ -37,7 +37,10 @@ process.on('message', raw => {
     try {
       if (command.type === 'start') {
         if (gateway || !command.snapshot || command.host !== '127.0.0.1' || !Number.isInteger(command.port) || command.port! < 0 || command.port! > 65535) throw new Error();
-        gateway = createGatewayApp({ snapshot: command.snapshot });
+        const diagnostic = process.env.BUDDYMUX_DIAGNOSTICS === '1'
+          ? (record: Record<string, unknown>) => { process.stderr.write(`[buddymux:request] ${JSON.stringify(record)}\n`); }
+          : undefined;
+        gateway = createGatewayApp({ snapshot: command.snapshot, diagnostic });
         await gateway.app.listen({ port: command.port!, host: '127.0.0.1' });
         await send({ type: 'ready', requestId: command.requestId, version: command.snapshot.version, port: (gateway.app.server.address() as AddressInfo).port });
       } else if (command.type === 'apply') {
@@ -59,5 +62,6 @@ process.on('message', raw => {
 
 process.on('disconnect', () => { void close(); });
 process.on('SIGTERM', () => { void close(); });
-process.on('SIGINT', () => { void close(); });
+// Ctrl+C 同时到达前台进程组。父进程仍在线时，由它通过 IPC 统一关闭。
+process.on('SIGINT', () => { if (!process.connected) void close(); });
 if (!process.send) process.exitCode = 1;

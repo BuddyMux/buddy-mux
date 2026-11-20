@@ -23,6 +23,7 @@ function snapshot(): RuntimeSnapshot {
 test('投影仅选 enabled（启用即发布）并分离上游秘密与本机 token', () => {
   const entries = createEntries(snapshot(), owner, 'http://127.0.0.1:18081');
   assert.deepEqual(entries.map(item => item.id), ['A/new', 'A/private']);
+  assert.deepEqual(entries.map(item => item.name), ['A/new', 'A/private']);
   assert.equal(entries[0].url, entry.url);
   assert.equal(entries[0].apiKey, 'local-token');
   assert.equal(entries[0].buddyMuxOwner, owner);

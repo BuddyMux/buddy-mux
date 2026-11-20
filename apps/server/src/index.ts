@@ -80,7 +80,7 @@ export async function createRuntime(options: RuntimeOptions) {
     throw error;
   }
 }
-export async function startManagement(options: RuntimeOptions & { port: number; production?: boolean }) {
+export async function startManagement(options: RuntimeOptions & { port: number; production?: boolean; autoStartGateway?: boolean }) {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535 || options.port === options.gatewayPort) throw new AppError('INVALID_PORT', '管理和网关端口必须是不同的合法整数');
   const runtime = await createRuntime(options);
   const origin = `http://127.0.0.1:${options.port}`;
@@ -90,6 +90,10 @@ export async function startManagement(options: RuntimeOptions & { port: number; 
   try {
     app = await createManagementApp({ service: runtime.service, origin, bootstrapToken, webRoot: options.production ? resolve(webRoot, 'dist') : webRoot, development: !options.production });
     await app.listen({ port: options.port, host: '127.0.0.1' });
+    if (options.autoStartGateway !== false) {
+      // 服务会保留启动失败原因；管理页仍可用，以便修复配置后重新启动网关。
+      await runtime.service.startGateway().catch(() => {});
+    }
     let closing: Promise<void> | undefined;
     return {
       url: `${origin}/?bootstrap=${encodeURIComponent(bootstrapToken)}`,

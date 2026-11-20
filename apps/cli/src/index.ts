@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startManagement } from '@buddymux/server';
 
-interface StartInput { demo?: boolean; real?: boolean; port?: string | number; gatewayPort?: string | number; workbuddyPath?: string; production?: boolean }
+interface StartInput { demo?: boolean; real?: boolean; port?: string | number; gatewayPort?: string | number; workbuddyPath?: string; production?: boolean; gateway?: boolean }
 class CliInputError extends Error {}
 export function startupErrorMessage(error: unknown) {
   const code = (error as { code?: unknown })?.code;
@@ -27,7 +27,7 @@ export function parseStartOptions(input: StartInput) {
   const managementPort = port(input.port, 4321), gatewayPort = port(input.gatewayPort, 4322);
   if (managementPort === gatewayPort) throw new CliInputError('管理端口与网关端口不可相同');
   if (input.demo && input.workbuddyPath) throw new CliInputError('演示模式不允许设置 WorkBuddy 同步路径；请去掉 --demo');
-  return { mode: input.demo ? 'demo' as const : 'real' as const, port: managementPort, gatewayPort, production: !!input.production, ...(input.workbuddyPath ? { workbuddyPath: resolve(input.workbuddyPath) } : {}) };
+  return { mode: input.demo ? 'demo' as const : 'real' as const, port: managementPort, gatewayPort, production: !!input.production, autoStartGateway: input.gateway !== false, ...(input.workbuddyPath ? { workbuddyPath: resolve(input.workbuddyPath) } : {}) };
 }
 export function resolveRealPaths(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv) {
   const dataRoot = platform === 'darwin' ? join(home, 'Library', 'Application Support') : platform === 'win32' ? (env.APPDATA || join(home, 'AppData', 'Roaming')) : (env.XDG_DATA_HOME || join(home, '.local', 'share'));
@@ -35,7 +35,8 @@ export function resolveRealPaths(platform: NodeJS.Platform, home: string, env: N
 }
 export function createCli() {
   const program = new Command().name('buddymux').description('本地多 Provider 管理与 Chat 网关').version('0.1.0');
-  program.command('start', { isDefault: true }).description('前台启动管理服务；默认使用本机配置，不自动启动网关')
+  program.command('start', { isDefault: true }).description('前台启动管理服务和网关；默认使用本机配置')
+    .option('--no-gateway', '只启动管理服务，不自动启动网关')
     .option('--demo', '仅用于隔离演示，不连接用户上游或写入真实 WorkBuddy 配置')
     .option('--real', '使用本机配置（默认；保留旧命令兼容）')
     .option('--port <port>', '管理服务端口', '4321')
@@ -45,16 +46,32 @@ export function createCli() {
     .action(async (input: StartInput) => {
       const options = parseStartOptions(input);
       const paths = options.mode === 'real' ? resolveRealPaths(process.platform, homedir(), process.env) : {};
-      const runtime = await startManagement({ ...paths, ...options });
-      process.stdout.write(`BuddyMux ${options.mode === 'demo' ? '隔离演示' : '真实'}模式，网关默认停止。\n`);
-      process.stdout.write('Node SQLite 当前为实验 API；能力样例不代表真实上游能力。\n');
-      process.stdout.write(`一次性登录入口（请勿分享）\n${runtime.url}\n`);
+      let runtime: Awaited<ReturnType<typeof startManagement>> | undefined;
       let stopping = false;
+      const detach = () => { process.off('SIGINT', shutdown); process.off('SIGTERM', shutdown); };
+      const close = async () => {
+        try { await runtime?.close(); }
+        catch { process.stderr.write('资源清理失败，请检查进程状态。\n'); process.exitCode = 1; }
+        finally { detach(); }
+      };
       const shutdown = () => {
-        if (stopping) return; stopping = true;
-        void runtime.close().catch(() => { process.stderr.write('资源清理失败，请检查进程状态。\n'); process.exitCode = 1; }).finally(() => { process.off('SIGINT', shutdown); process.off('SIGTERM', shutdown); });
+        if (stopping) return;
+        stopping = true;
+        if (runtime) void close();
       };
       process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
+      try {
+        runtime = await startManagement({ ...paths, ...options });
+        if (stopping) { await close(); return; }
+        const { gateway, lastError } = runtime.service.state();
+        const status = gateway.state === 'running' ? `网关已启动：http://127.0.0.1:${gateway.port}`
+          : options.autoStartGateway ? `网关未能自动启动${lastError ? `：${lastError}` : ''}（管理页仍可用）`
+          : '仅启动管理页（--no-gateway）';
+        process.stdout.write(`BuddyMux ${options.mode === 'demo' ? '隔离演示' : '真实'}模式，${status}\n`);
+        process.stdout.write('Node SQLite 当前为实验 API；能力样例不代表真实上游能力。\n');
+        if (process.env.BUDDYMUX_DIAGNOSTICS === '1') process.stdout.write('已开启请求结构诊断（[buddymux:request]）。\n');
+        process.stdout.write(`一次性登录入口（请勿分享）\n${runtime.url}\n`);
+      } catch (error) { await close(); throw error; }
     });
   program.command('doctor').description('只报告环境与建议路径，不读取配置或凭据').action(() => {
     const version = process.versions.node.split('.').map(Number);

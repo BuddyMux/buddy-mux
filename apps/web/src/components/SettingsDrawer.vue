@@ -33,8 +33,8 @@ async function revealToken() {
   finally { tokenLoading.value = false; }
 }
 function hideToken() { gatewayToken.value = ''; tokenRevealed.value = false; }
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); notify('已复制'); }
+async function copy(text: string, successMessage = '已复制') {
+  try { await navigator.clipboard.writeText(text); notify(successMessage); }
   catch { error.value = '无法访问剪贴板，请选中文字手动复制。'; }
 }
 async function close() {

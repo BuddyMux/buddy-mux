@@ -6,8 +6,8 @@
   "packageManager": "pnpm@11.0.4",
   "engines": { "node": ">=22.13.0" },
   "scripts": {
-    "start": "tsx apps/cli/src/index.ts start",
-    "dev": "tsx apps/cli/src/index.ts start --demo",
+    "start": "node --import tsx apps/cli/src/index.ts start",
+    "dev": "node --import tsx apps/cli/src/index.ts start --demo",
     "doctor": "tsx apps/cli/src/index.ts doctor",
     "build": "pnpm --filter @buddymux/web build",
     "test": "node scripts/test.mjs"

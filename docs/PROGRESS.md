@@ -1,5 +1,26 @@
 # 实施记录
 
+## 2026-11-20 · Responses 协议错误分流、请求诊断与默认启动
+
+- 严格 mock 曾复现两类此前可发生的误判：`tool_choice` 保持 Chat 嵌套形状时上游返回同类 400；Responses 在 HTTP 200 中报告失败或空输出时原实现可伪装成空成功。现已把函数工具/选择、结构化输出、内容与文件块、显式推理强度按 Responses 形状发送，并把上游 HTTP 400、HTTP 200 + `failed`、空输出、SSE 中途失败和未完成流分成不同错误码；首个下游字节之后失败会断开连接，不追加 `[DONE]` 或混入 JSON。
+- 新增可选 `BUDDYMUX_DIAGNOSTICS=1`：只记录请求 ID、协议/路径、上下游状态码、字段与消息类型计数、工具形状和结束原因，不记录正文、提示词、API Key 或 Bearer；响应头 `x-buddymux-request-id` 可用于对照。
+- `pnpm start` 现在默认同时启动管理页与网关；`--no-gateway` 保留只开管理页。修正了旧输出文案，端口冲突时管理页继续可用；`Ctrl+C` 使用前台进程组 IPC 统一回收子进程的路径通过隔离测试，退出码 0 且不再出现“资源清理失败”。
+- 实际运行 `node scripts/test.mjs`：**167/167 通过，失败 0、跳过 0**。未运行 build/typecheck；未连接真实上游、未读取/修改真实 WorkBuddy 配置或现有凭据、未执行 Git 或部署。此前关于“真实 WorkBuddy 报文已抓到”“唯一原因是旧进程”的说法不作为本轮结论；用户那次 400 的具体触发字段仍未取得实机证据，需使用新版启动后由真实对话复现。
+
+## 2026-11-20 · Reka UI headless 重构与截图问题修复
+
+- 用户反馈重构版仍有明显 UI/交互问题：重复 Toast、搜索框蓝色重边框、alias 复制按钮贴字、筛选器视觉冲突、版本轨拥挤。确认纯手写基础组件已不适合继续扩展；Tailwind 只负责视觉，不负责浮层焦点与键盘行为。
+- 已安装 `reka-ui@2.11.0`，把 Dialog、Toast、DropdownMenu、Switch 的行为层迁到 headless primitives；视觉仍由 Tailwind 工具类与 `bm-*` 业务语义类控制。`UiSheet`、`UiToastHost`、`UiMenu`、`UiSwitch` 已改为 Reka 实现，Element Plus 仍为 0 引用。
+- 修复重复 Toast：`copy(value, successMessage)` 只发一条通知；本机 Bearer 不再先发通用复制成功再发专用成功。Reka Toast 单条显示、自动关闭、手动关闭均已在浏览器验证。
+- 修复视觉问题：搜索框改为 `focus-within` 单层细描边，移除双重 outline/蓝色填充；alias 复制按钮固定在单元格右侧；状态筛选激活态改为钴蓝；版本轨增加纵向节奏；能力模态改为紧凑复选标签。
+- 真浏览器复验：主界面、Reka 菜单、Provider Dialog、能力抽屉、同步 Dialog 均正常；`el-*` 节点为 0，未捕获运行时异常。截图在 `docs/design/ui-reka-*.png`。同步回执点击后只有一条 Toast，WorkBuddy 轨更新为 v4 且明确“客户端刷新未确认”。
+- 验证：`tsc --noEmit` 通过；Vite 生产构建通过（CSS 30.14 kB / JS 376.75 kB，Reka 带来约 110 kB 未压缩依赖增长）；全量测试 154/154 通过。未操作真实 WorkBuddy、真实上游、系统凭据、Git 或部署；隔离 demo 与浏览器进程已停止。
+- 用户随后指出右轨“2 条 / 按钮变灰 / 按钮上的 03 / hover 透明”四处问题：已将文案改为“全部已启用路由”并注明不是新增数量；为应用/同步按钮增加可读的禁用原因（例如“网关未运行，请先启动”“已同步到当前保存版本”）；删除按钮上冗余的 02/03 数字。hover 透明根因是 CSS 变量 `--bm-accent-hover` 未定义，导致 `var()` 无效回退为透明；补齐该变量及 `--bm-danger-soft`、`--bm-success-soft`、`--bm-pending-soft`、`--bm-demo-soft`。浏览器实测 hover 背景从 `rgb(36,87,214)` 变为 `rgb(27,69,174)`，不再透明；最终 tsc/build 与 154/154 测试再次通过。
+- 用户继续报告“保存模型配置后同步按钮反而显示‘请先关闭当前弹窗’”。根因是 `ProviderDialog.save()` 与 `RouteDrawer.save()` 只让子组件自身 `visible=false`，未清空父组件的 `providerOpen` / `editingRoute`，导致 `modalOpen` 永久为 true。已在 `providerSaved()` 与 `routeSaved()` 中清空对应父状态；并把 `applyDisabledReason` 里“网关未运行”提到“弹窗未关”之前，同时在右轨增加就近「启动网关」按钮。隔离浏览器实测：修改能力并保存后，抽屉关闭、同步按钮可用（disabled=false / title=同步到 WorkBuddy），应用按钮显示“网关未运行，请先启动”，启动网关按钮存在。截图 `docs/design/ui-state-after-save.png`。最终 tsc/build 与 154/154 测试通过。
+- 用户指出表格复制按钮离文本太远、与设计稿 RouteAlias 的「复制」文字不一致、状态筛选方块样式难看。已按设计稿把两处复制按钮改成紧贴 alias / 上游 ID 的蓝色文字「复制」，移除图标；筛选器改为无外框的文字标签 + 激活下划线。路由行高度、alias/上游字号和能力标签字号同步放大。截图 `docs/design/ui-table-tightened.png`。最终 tsc/build 与 154/154 测试通过。
+- 用户反馈 WorkBuddy 模型下拉显示 `gpt-6.1-sol:xingchi/gpt-6.1-sol`，期望只显示完整 alias。根因是投影条目的 `id` 为 alias，但 `name` 仍是路由保存名/上游 ID，客户端把二者拼接展示。已把 WorkBuddy 投影的 `name` 改为完整 alias，与 `id` 一致，并加测试断言。由于旧 `models.json` 已有条目，同时移除了“已同步即禁用”的限制，允许显式点击「重新同步…」重写自有条目；客户端仍需自行刷新模型列表。最终 tsc/build 与 154/154 测试通过。
+- 用户追问 `/models` 原始返回：此前确实只按白名单解析、未打印或落盘。已用本机真实凭据只读抓取两个 Provider 原始响应并写到 `/tmp/buddymux-discovery-*.json`（0600）：Ollama `/v1/models` 只返回 id/object/created/owned_by；星驰 `/v1/models` 多返回 `type` 与 `display_name`，两者都没有能力字段。进一步探测发现 Ollama 原生 `POST /api/show` 返回 `capabilities`、`thinking.values/default` 与 `<arch>.context_length`，星驰 `GET /v1/models/gpt-6.1-sol` 仍只有身份信息。已新增 Ollama 专用详情发现：仅对 endpoint 指向 localhost:11434 的 Provider 逐模型读取 `/api/show`，把显式字段转成上游能力声明；星驰与其它通用服务维持未知，不猜测。真实返回解析结果：`bonsai-2:9b` → ctx 262144、text+image、tools、thinking、可关闭；`deepseek-r1:8b` → ctx 131072、text、tools、thinking。新增回归测试，最终全量 155/155 通过，服务端 tsc 通过。
+
 ## 2026-11-20 · CLI 旧库格式启动提示
 
 - CLI 启动时把 `UNSUPPORTED_DATABASE_FORMAT` 从通用失败文案中拆出，明确提示备份并移走旧 `state.db`，旧定义不自动迁移；新增聚焦回归用例。

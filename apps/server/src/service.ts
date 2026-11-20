@@ -5,7 +5,7 @@ import { AppError } from '@buddymux/core/errors';
 import { buildSnapshot } from '@buddymux/core/routing';
 import { createEntries, syncConfig } from '@buddymux/workbuddy-adapter';
 import { routePatchSchema, type Capabilities, type CapabilityKey, type CapabilitySources, type DiscoveredModel } from '@buddymux/contracts';
-import { catalogCapabilities, mergeDiscoveredCapabilities, readUpstreamFields } from './model-capabilities.ts';
+import { catalogCapabilities, mergeDiscoveredCapabilities, readOllamaShowFields, readUpstreamFields } from './model-capabilities.ts';
 
 export interface GatewayLike {
   start(snapshot: RuntimeSnapshot): Promise<unknown>;
@@ -17,6 +17,13 @@ function parse<T>(schema: { safeParse(input: unknown): { success: boolean; data?
   const result = schema.safeParse(value);
   if (!result.success) throw new AppError('INVALID_INPUT', '输入格式无效');
   return result.data as T;
+}
+function ollamaNativeBase(endpoint: string): string | null {
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname) || url.port !== '11434') return null;
+    return url.origin;
+  } catch { return null; }
 }
 function missing(kind: 'Provider' | '路由'): never { throw new AppError('NOT_FOUND', `${kind} 不存在`, 404); }
 function conflict(): never { throw new AppError('DEFINITION_CONFLICT', 'ID、code 或完整 alias 已存在', 409); }
@@ -206,6 +213,26 @@ export class ManagementService {
       const grouped = new Map<string, Partial<Capabilities>>();
       for (const row of value.data as Array<{ id: string }>) {
         grouped.set(row.id, { ...readUpstreamFields(row), ...grouped.get(row.id) });
+      }
+      const ollamaBase = ollamaNativeBase(provider.endpoint);
+      if (ollamaBase) {
+        for (const modelId of grouped.keys()) {
+          if (signal?.aborted) throw signal.reason;
+          try {
+            const detail = await fetch(`${ollamaBase}/api/show`, {
+              method: 'POST',
+              headers: { ...bundle.headers, 'content-type': 'application/json' },
+              body: JSON.stringify({ model: modelId }),
+              redirect: 'manual',
+              signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+            });
+            if (!detail.ok) { void detail.body?.cancel().catch(() => {}); continue; }
+            const detailValue = await detail.json() as unknown;
+            grouped.set(modelId, { ...grouped.get(modelId), ...readOllamaShowFields(detailValue) });
+          } catch (error) {
+            if (signal?.aborted || timeout?.aborted) throw error;
+          }
+        }
       }
       return { endpoint: provider.endpoint, models: [...grouped].map(([modelId, fields]) => mergeDiscoveredCapabilities(modelId, fields)) };
     } catch (error) {
