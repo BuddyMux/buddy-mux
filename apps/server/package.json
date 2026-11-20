@@ -1,0 +1,17 @@
+{
+  "name": "@buddymux/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "dependencies": {
+    "@buddymux/contracts": "workspace:*",
+    "@buddymux/core": "workspace:*",
+    "@buddymux/workbuddy-adapter": "workspace:*",
+    "@buddymux/gateway": "workspace:*",
+    "@fastify/static": "10.1.12",
+    "fastify": "5.12.8",
+    "vite": "8.3.8",
+    "@vitejs/plugin-vue": "6.0.11"
+  }
+}

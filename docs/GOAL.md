@@ -1,0 +1,26 @@
+# BuddyMux 首版目标与验收
+
+状态：已批准实施，2026-11-20。项目目录 `/Users/mac/WorkBuddy/BuddyMux`。
+
+## 目标
+用独立的本地 Web 工具管理任意 OpenAI Chat Completions 兼容 Provider；让 WorkBuddy 同时使用 `A/gpt-6.2-sol` 和 `B/gpt-6.2-sol`，网关按完整 alias 精确映射到各自真实上游模型。不依赖 OpenCode，不采用桌面壳。
+
+## 验收闭环
+- [ ] Provider 增删改、启用、端点与凭据配置；稳定 code 与可改显示名分离。
+- [ ] 获取模型列表、搜索多选、手填模型 ID；优先接收有效的上游逐字段能力声明，缺失时使用有出处的精确模型默认（含已知视觉模型），其余显示未知；允许手工覆写，不把列表返回当作能力实测。
+- [ ] 持久化模型路由、上下文/输出上限、模态、工具、思考及强度配置。
+- [ ] 网关启动/停止独立于管理页；管理进程以 IPC 管理子进程并等待 ready / applied 确认。
+- [ ] 下游 Chat Completions 流式与非流式、工具调用、取消、上游错误和扩展请求字段透传。
+- [ ] 上游协议按 Provider 选择 chat 或 responses；responses 由网关在内部做请求/响应（含流式 SSE）双向转换成 Chat 供下游使用。
+- [ ] 启用即发布：启用的路由进入网关与 WorkBuddy 同步配置；停止网关不删除条目。
+- [ ] 配置同步保留用户/未知字段，拒绝非自有同 ID 冲突；备份、锁、冲突检测、原子替换。
+- [ ] 保存 / 网关应用 / WorkBuddy 同步分别展示版本与失败，不把文件写入等同客户端界面刷新。
+- [ ] 仅回环监听，管理 API 防 Host/Origin/跨站请求，推理接口要求本机 Bearer；秘密不回显、不入日志/SQLite/上游投影。
+
+## 开发与交付边界
+日常 `pnpm start` 进入正常模式，允许配置用户自己的上游，使用系统凭据库，失败不得明文降级。启动与保存 Provider 不调用上游、不写 WorkBuddy 配置。开发使用 `pnpm dev`，也可用 `pnpm start --demo`：演示上游、临时 SQLite、内存演示凭据与临时 WorkBuddy 配置。
+
+依赖安装由用户完成。获准在 BuddyMux 内执行聚焦单元/集成简测及 build/typecheck（是否已运行与结果见 PROGRESS）；Teld 禁止操作。不执行 Git、clone/worktree 或部署。真实 WorkBuddy 仅限本轮明确授权的测试项，且仅使用专用测试 owner、唯一 alias、本机回环 mock；不得改变原有内容。不满足条件则保持隔离演示与临时夹具，设计阶段不操作真实文件。未验证的生产构建、真实凭据库、WorkBuddy 热加载/斜杠别名、真实上游兼容性和 Windows/Linux 实机均要明确标注。
+
+## 后续迭代
+Anthropic/跨厂商协议转换、Responses 高级字段（内置工具、推理项）、default/auto/fallback、系统守护与登录自启。首版不把 thinking、多模态通用透传误称为所有厂商均兼容；Responses 转换仅在隔离 mock 验证，未接真实上游。

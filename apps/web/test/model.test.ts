@@ -1,0 +1,151 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { capabilitiesDraft, deriveDefaultEffort, filterRoutes, loadView, mappingErrors, parseModelIds, providerDraft, routeInput, serializeCapabilities, serializeProvider, suggestModelCode, versionState } from '../src/model.ts';
+
+import type { CapabilityKey, CapabilitySource, ModelRoute } from '@buddymux/contracts';
+import * as model from '../src/model.ts';
+
+const provider = { id: 'p1', code: 'A', name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat' as const, enabled: false, headerNames: ['X-Tenant'], hasCredentials: true };
+const capabilities = { contextWindow: null, maxOutputTokens: null, inputModalities: ['text'], outputModalities: ['text'], tools: false, reasoning: false, reasoningEfforts: [], canDisableReasoning: false };
+const route = { id: 'r1', providerId: 'p1', modelCode: 'org-model', upstreamModelId: 'org/Model', name: '模型', alias: 'A/org-model', enabled: false, capabilities };
+
+test('版本只比较相等，未应用与旧快照不伪装对齐', () => {
+  assert.deepEqual(versionState({ saved: 2, applied: 3, synced: null }), { applied: 'different', synced: 'never', aligned: false });
+  assert.deepEqual(versionState({ saved: 2, applied: 2, synced: 2 }), { applied: 'same', synced: 'same', aligned: true });
+});
+
+test('首次读取失败与真实空配置分开', () => {
+  assert.equal(loadView(null, true, ''), 'loading');
+  assert.equal(loadView(null, false, '无法连接'), 'error');
+  assert.equal(loadView({ providers: [], routes: [] }, false, ''), 'empty');
+  assert.equal(loadView({ providers: [provider], routes: [] }, true, '刷新失败'), 'ready');
+});
+
+test('建议 code 合法但不修改大小写或上游 ID，冲突不自动改名', () => {
+  assert.equal(suggestModelCode('org/Model:preview'), 'org-Model-preview');
+  assert.equal(suggestModelCode('/中文/'), 'model');
+  assert.equal(suggestModelCode('gpt-6.2-sol'), 'gpt-6.2-sol');
+  assert.deepEqual(parseModelIds(' org/Model\n\norg/Model\n  Other ID  '), ['org/Model', 'Other ID']);
+  const rows = [{ upstreamModelId: 'org/Other', modelCode: 'org-model' }, { upstreamModelId: 'x', modelCode: 'org-model' }];
+  const errors = mappingErrors(rows, [route]);
+  assert.match(errors[0]!, /已存在/);
+  assert.match(errors[1]!, /重复|已存在/);
+  assert.match(mappingErrors([{ upstreamModelId: 'x', modelCode: 'org/x' }], [])[0]!, /合法/);
+});
+
+test('Provider 编辑不发送不可变 code，不回填秘密，空密钥保留旧值', () => {
+  const draft = providerDraft(provider);
+  assert.equal(draft.apiKey, '');
+  assert.deepEqual(draft.headers, []);
+  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat', enabled: false });
+  draft.apiKey = 'new-secret';
+  draft.replaceHeaders = true;
+  draft.headers = [{ name: 'X-New', value: 'private-value' }];
+  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat', enabled: false, apiKey: 'new-secret', headers: { 'X-New': 'private-value' } });
+  assert.throws(() => serializeProvider({ ...draft, endpoint: 'https://user:secret@example.test/v1' }, true));
+});
+
+test('请求头整体替换需显式选择且拒绝重复或受控头', () => {
+  const draft = providerDraft(provider);
+  draft.replaceHeaders = true;
+  draft.headers = [{ name: 'X-Tenant', value: 'one' }, { name: 'x-tenant', value: 'two' }];
+  assert.throws(() => serializeProvider(draft, true), /重复/);
+  draft.headers = [{ name: 'Authorization', value: 'secret' }];
+  assert.throws(() => serializeProvider(draft, true));
+  draft.headers = [];
+  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: provider.endpoint, protocol: 'chat', enabled: false, headers: {} });
+});
+
+test('能力表单保留 null，验证正整数且不提交派生默认强度', () => {
+  const draft = capabilitiesDraft(capabilities);
+  draft.contextWindow = '128000';
+  draft.maxOutputTokens = '';
+  draft.reasoning = true;
+  draft.reasoningEfforts = ['max', 'low', 'high'];
+  const result = serializeCapabilities(draft);
+  assert.deepEqual(result, { ...capabilities, contextWindow: 128000, reasoning: true, reasoningEfforts: ['low', 'high', 'max'] });
+  assert.equal(deriveDefaultEffort(result.reasoningEfforts), 'high');
+  assert.equal(deriveDefaultEffort(['low', 'max']), 'max');
+  assert.equal(deriveDefaultEffort([]), null);
+  draft.contextWindow = '0';
+  assert.throws(() => serializeCapabilities(draft), /正整数/);
+  draft.contextWindow = '1.5';
+  assert.throws(() => serializeCapabilities(draft), /正整数/);
+});
+
+test('关闭思考时不输出停用的依赖声明，路由输入只序列化启用与能力', () => {
+  const draft = capabilitiesDraft({ ...capabilities, reasoningEfforts: ['high'], canDisableReasoning: true });
+  assert.deepEqual(serializeCapabilities(draft), capabilities);
+  const input = routeInput(route, { enabled: true });
+  assert.equal(input.enabled, true);
+  assert.equal(input.upstreamModelId, 'org/Model');
+  assert.equal('published' in input, false);
+  assert.equal('alias' in input, false);
+  assert.equal('id' in input, false);
+});
+
+test('能力摘要将未知与有来源的明确否定区分开', () => {
+  const { capabilityStatus } = model as unknown as { capabilityStatus: (value: boolean, source: CapabilitySource | 'legacy' | undefined) => string };
+  assert.equal(typeof capabilityStatus, 'function', '能力摘要缺少已知或未知状态');
+  assert.equal(capabilityStatus(false, 'unknown'), '未知');
+  assert.equal(capabilityStatus(true, undefined), '未知');
+  assert.equal(capabilityStatus(false, 'upstream'), '不支持（上游声明）');
+  assert.equal(capabilityStatus(true, 'manual'), '支持（手工）');
+  assert.equal(capabilityStatus(true, 'catalog'), '支持（模型默认）');
+  assert.equal(capabilityStatus(false, 'legacy'), '未声明支持（历史记录）');
+});
+
+test('能力补丁仅发送触摸字段，允许明确提交 false', () => {
+  const { manualCapabilityPatch } = model as unknown as { manualCapabilityPatch: (draft: ReturnType<typeof capabilitiesDraft>, touched: Iterable<CapabilityKey>) => unknown };
+  assert.equal(typeof manualCapabilityPatch, 'function', '表单仍提交全量默认值');
+  const draft = capabilitiesDraft({ ...capabilities, inputModalities: ['text', 'image', 'pdf'], reasoningEfforts: ['high'] });
+  draft.contextWindow = 'invalid untouched value';
+  assert.deepEqual(manualCapabilityPatch(draft, ['tools']), { capabilities: { tools: false }, capabilitySources: { tools: 'manual' } });
+  assert.deepEqual(manualCapabilityPatch(draft, ['reasoningEfforts']), { capabilities: { reasoningEfforts: ['high'] }, capabilitySources: { reasoningEfforts: 'manual' } });
+  assert.throws(() => manualCapabilityPatch(draft, ['contextWindow']), /正整数/);
+});
+
+test('载入未知能力时表单不采用兼容占位值', () => {
+  const { routeCapabilitiesDraft } = model as unknown as { routeCapabilitiesDraft: (input: ModelRoute) => ReturnType<typeof capabilitiesDraft> };
+  assert.equal(typeof routeCapabilitiesDraft, 'function', '表单未按来源过滤占位值');
+  const existing: ModelRoute = { ...route, capabilities: { ...capabilities, contextWindow: 100, tools: true, canDisableReasoning: true, reasoningEfforts: ['high'] }, capabilitySources: { tools: 'unknown', outputModalities: 'catalog' } };
+  assert.deepEqual(routeCapabilitiesDraft(existing), { contextWindow: '', maxOutputTokens: '', inputModalities: [], outputModalities: ['text'], tools: false, reasoning: false, reasoningEfforts: [], canDisableReasoning: false });
+  assert.equal(routeCapabilitiesDraft(route).inputModalities[0], 'text');
+});
+
+const canMakeCapabilityManual = (model as typeof model & {
+  canMakeCapabilityManual?: (key: CapabilityKey, source: CapabilitySource | 'legacy', reasoningEnabled: boolean) => boolean;
+}).canMakeCapabilityManual;
+
+test('同值转手工只为八项能力的已知自动来源提供入口', () => {
+  assert.ok(canMakeCapabilityManual, '抽屉尚无独立的同值转手工入口条件');
+  const fields: CapabilityKey[] = ['contextWindow', 'maxOutputTokens', 'inputModalities', 'outputModalities', 'tools', 'reasoning', 'reasoningEfforts', 'canDisableReasoning'];
+  for (const key of fields) {
+    for (const source of ['upstream', 'catalog', 'manual', 'unknown', 'legacy'] as const) {
+      assert.equal(canMakeCapabilityManual(key, source, true), source === 'upstream' || source === 'catalog', `${key}: ${source}`);
+    }
+  }
+});
+
+test('思考关闭时不提供依赖字段的同值转手工入口', () => {
+  assert.ok(canMakeCapabilityManual, '抽屉尚无依赖字段的同值转手工入口条件');
+  assert.equal(canMakeCapabilityManual('reasoningEfforts', 'upstream', false), false);
+  assert.equal(canMakeCapabilityManual('canDisableReasoning', 'catalog', false), false);
+  assert.equal(canMakeCapabilityManual('reasoning', 'upstream', false), true);
+});
+
+test('同值转手工保留工具 false，只提交该字段', () => {
+  assert.ok(canMakeCapabilityManual, '抽屉无法独立保留已知 false');
+  const existing: ModelRoute = { ...route, capabilities: { ...capabilities, inputModalities: ['text', 'pdf'] }, capabilitySources: { tools: 'upstream', inputModalities: 'catalog', reasoning: 'unknown' } };
+  const draft = model.routeCapabilitiesDraft(existing);
+  const touched = new Set<CapabilityKey>();
+  if (canMakeCapabilityManual('tools', model.routeCapabilitySource(existing, 'tools'), draft.reasoning)) touched.add('tools');
+  if (canMakeCapabilityManual('reasoning', model.routeCapabilitySource(existing, 'reasoning'), draft.reasoning)) touched.add('reasoning');
+  assert.deepEqual(model.manualCapabilityPatch(draft, touched), { capabilities: { tools: false }, capabilitySources: { tools: 'manual' } });
+});
+
+test('路由筛选使用完整 alias 和原始模型 ID，不将 Provider 禁用改写路由自身开关', () => {
+  const other = { ...route, id: 'r2', providerId: 'p2', alias: 'B/org-model', enabled: true };
+  assert.deepEqual(filterRoutes([route, other], { providerId: '', query: 'org/Model', status: 'disabled' }).map(item => item.id), ['r1']);
+  assert.deepEqual(filterRoutes([route, other], { providerId: 'p2', query: 'b/', status: 'enabled' }).map(item => item.id), ['r2']);
+});

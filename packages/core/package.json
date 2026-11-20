@@ -1,0 +1,8 @@
+{
+  "name": "@buddymux/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "dependencies": { "@buddymux/contracts": "workspace:*", "@napi-rs/keyring": "2.1.2" }
+}

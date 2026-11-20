@@ -1,0 +1,272 @@
+import { randomUUID } from 'node:crypto';
+import { capabilitiesSchema, credentialBundleSchema, providerInputSchema, providerUpdateSchema, providerSchema, publicProvider, routeInputSchema, routeSchema, type CredentialBundle, type CredentialStore, type Definitions, type Provider, type RuntimeSnapshot } from '@buddymux/contracts';
+import { Repository } from '@buddymux/core/repository';
+import { AppError } from '@buddymux/core/errors';
+import { buildSnapshot } from '@buddymux/core/routing';
+import { createEntries, syncConfig } from '@buddymux/workbuddy-adapter';
+import { routePatchSchema, type Capabilities, type CapabilityKey, type CapabilitySources, type DiscoveredModel } from '@buddymux/contracts';
+import { catalogCapabilities, mergeDiscoveredCapabilities, readUpstreamFields } from './model-capabilities.ts';
+
+export interface GatewayLike {
+  start(snapshot: RuntimeSnapshot): Promise<unknown>;
+  apply(snapshot: RuntimeSnapshot): Promise<unknown>;
+  stop(): Promise<unknown>;
+  status(): { state: string; version: number | null; port: number; error: string | null };
+}
+function parse<T>(schema: { safeParse(input: unknown): { success: boolean; data?: T } }, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new AppError('INVALID_INPUT', '输入格式无效');
+  return result.data as T;
+}
+function missing(kind: 'Provider' | '路由'): never { throw new AppError('NOT_FOUND', `${kind} 不存在`, 404); }
+function conflict(): never { throw new AppError('DEFINITION_CONFLICT', 'ID、code 或完整 alias 已存在', 409); }
+function safeFailure(error: unknown, code = 'OPERATION_FAILED', message = '操作失败，请重试'): AppError {
+  return error instanceof AppError ? error : new AppError(code, message, 503);
+}
+
+export class ManagementService {
+  private tail: Promise<unknown> = Promise.resolve();
+  private lastError: string | null = null;
+  private lastBackup: string | null = null;
+  private syncError: string | null = null;
+  constructor(
+    private readonly repo: Repository,
+    private readonly store: CredentialStore,
+    private readonly gateway: GatewayLike,
+    private readonly mode: 'demo' | 'real',
+    private readonly workbuddyPath: string,
+    private readonly token: string,
+    private readonly mockEndpoint?: string,
+  ) {
+    if (mode === 'demo' && !mockEndpoint) throw new AppError('DEMO_ENDPOINT_REQUIRED', '演示模式必须使用本次 mock 服务');
+  }
+  private queued<T>(operation: () => Promise<T> | T): Promise<T> {
+    const result = this.tail.then(async () => {
+      this.lastError = null;
+      try { return await operation(); }
+      catch (error) { const safe = safeFailure(error); this.lastError = safe.message; throw safe; }
+    });
+    this.tail = result.catch(() => {});
+    return result;
+  }
+  state() {
+    const definitions = this.repo.definitions();
+    const gateway = this.gateway.status();
+    return {
+      mode: this.mode, providers: definitions.providers.map(publicProvider), routes: definitions.routes,
+      versions: this.repo.versions(), gateway: { ...gateway, error: gateway.error ? '网关操作失败，请重试' : null },
+      workbuddy: { path: this.workbuddyPath, lastBackup: this.lastBackup, lastError: this.syncError, clientRefresh: 'unverified' as const },
+      lastError: this.lastError,
+    };
+  }
+  // 本机网关 Bearer：仅在用户主动查看时返回，不进入 state/导出/诊断，避免每次写操作回执都携带它。
+  gatewayToken(): { token: string } {
+    return { token: this.token };
+  }
+  private checkEndpoint(endpoint: string) {
+    if (this.mode === 'demo' && endpoint !== this.mockEndpoint) throw new AppError('DEMO_ENDPOINT_ONLY', '演示模式只能使用本次 mock 上游');
+  }
+  private async credentials(provider: Provider): Promise<CredentialBundle> {
+    if (!provider.credentialRef) return { apiKey: '', headers: {} };
+    try {
+      const value = await this.store.get(provider.credentialRef);
+      if (!value) throw new AppError('CREDENTIALS_MISSING', '已保存的凭据不可用，请重新配置', 409);
+      return parse<CredentialBundle>(credentialBundleSchema, value);
+    } catch (error) { throw safeFailure(error, 'CREDENTIAL_STORE_UNAVAILABLE', '凭据库不可用，旧配置未更改'); }
+  }
+  private async cleanup(ref: string | null) {
+    if (!ref) return;
+    try { await this.store.delete(ref); }
+    catch { this.lastError = '配置已保存，但旧凭据清理失败；请检查系统凭据库'; }
+  }
+  private async saveProvider(definitions: Definitions, provider: Provider, bundle?: CredentialBundle, previous?: Provider) {
+    let newRef: string | null = null;
+    if (bundle !== undefined) {
+      const hasCredentials = !!bundle.apiKey || Object.keys(bundle.headers).length > 0;
+      newRef = hasCredentials ? `provider:${randomUUID()}` : null;
+      if (newRef) {
+        try { await this.store.set(newRef, bundle); }
+        catch { await this.cleanup(newRef); throw new AppError('CREDENTIAL_STORE_UNAVAILABLE', '凭据未保存，旧配置未更改', 503); }
+      }
+      provider = { ...provider, credentialRef: newRef, hasCredentials, headerNames: Object.keys(bundle.headers) };
+    }
+    const next = { ...definitions, providers: previous ? definitions.providers.map(item => item.id === provider.id ? provider : item) : [...definitions.providers, provider] };
+    try { this.repo.replace(next); }
+    catch (error) { if (newRef) await this.cleanup(newRef); throw error; }
+    if (bundle !== undefined && previous?.credentialRef !== newRef) await this.cleanup(previous?.credentialRef ?? null);
+  }
+  createProvider(input: unknown) {
+    return this.queued(async () => {
+      const data = parse<ReturnType<typeof providerInputSchema.parse>>(providerInputSchema, input);
+      this.checkEndpoint(data.endpoint);
+      const definitions = this.repo.definitions();
+      if (definitions.providers.some(item => item.code === data.code)) conflict();
+      await this.saveProvider(definitions, { id: randomUUID(), code: data.code, name: data.name, endpoint: data.endpoint, protocol: data.protocol, enabled: data.enabled, credentialRef: null, headerNames: [], hasCredentials: false }, { apiKey: data.apiKey ?? '', headers: data.headers ?? {} });
+      return this.state();
+    });
+  }
+  updateProvider(id: string, input: unknown) {
+    return this.queued(async () => {
+      const data = parse<ReturnType<typeof providerUpdateSchema.parse>>(providerUpdateSchema, input);
+      const definitions = this.repo.definitions();
+      const previous = definitions.providers.find(item => item.id === id) ?? missing('Provider');
+      this.checkEndpoint(data.endpoint ?? previous.endpoint);
+      let bundle: CredentialBundle | undefined;
+      if (data.apiKey || data.headers !== undefined) {
+        if (data.apiKey && data.headers !== undefined) bundle = { apiKey: data.apiKey, headers: data.headers };
+        else {
+          const old = await this.credentials(previous);
+          bundle = { apiKey: data.apiKey || old.apiKey, headers: data.headers ?? old.headers };
+        }
+      }
+      const { apiKey: _, headers: __, ...fields } = data;
+      await this.saveProvider(definitions, { ...previous, ...fields }, bundle, previous);
+      return this.state();
+    });
+  }
+  deleteProvider(id: string) {
+    return this.queued(async () => {
+      const definitions = this.repo.definitions();
+      const previous = definitions.providers.find(item => item.id === id) ?? missing('Provider');
+      this.repo.replace({ providers: definitions.providers.filter(item => item.id !== id), routes: definitions.routes.filter(item => item.providerId !== id) });
+      await this.cleanup(previous.credentialRef);
+      return this.state();
+    });
+  }
+  createRoute(input: unknown) { return this.saveRoute(null, input); }
+  updateRoute(id: string, input: unknown) { return this.saveRoute(id, input); }
+  private saveRoute(id: string | null, input: unknown) {
+    return this.queued(() => {
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError('INVALID_INPUT', '路由输入必须是对象');
+      const definitions = this.repo.definitions();
+      const previous = id ? definitions.routes.find(item => item.id === id) ?? missing('路由') : null;
+      const { id: _id, alias: _alias, capabilities: previousCapabilities, capabilitySources: previousSources, ...previousInput } = previous ?? {};
+      const { capabilities: provided, capabilitySources: suppliedSources, discoveryEndpoint, ...changes } = parse<ReturnType<typeof routePatchSchema.parse>>(routePatchSchema, input);
+      const supplied: Partial<Capabilities> = Object.fromEntries(Object.entries(provided ?? {}).filter(([key]) => suppliedSources?.[key as CapabilityKey] !== 'unknown'));
+      const data = parse<ReturnType<typeof routeInputSchema.parse>>(routeInputSchema, { ...previousInput, ...changes });
+      const provider = definitions.providers.find(item => item.id === data.providerId) ?? missing('Provider');
+      if (discoveryEndpoint !== undefined && provider.endpoint !== discoveryEndpoint) {
+        throw new AppError('DISCOVERY_ENDPOINT_CHANGED', 'Provider 端点已变化，请重新获取模型列表或改用手填模型 ID', 409);
+      }
+      const alias = `${provider.code}/${data.modelCode}`;
+      if (definitions.routes.some(item => item.id !== id && item.alias === alias)) conflict();
+      const sameIdentity = previous?.providerId === data.providerId && previous?.upstreamModelId === data.upstreamModelId;
+      const baseCapabilities = sameIdentity ? previousCapabilities! : catalogCapabilities(data.upstreamModelId);
+      let capabilitySources: CapabilitySources | undefined = sameIdentity ? previousSources :
+        Object.fromEntries(Object.keys(baseCapabilities).map(key => [key, 'catalog']));
+      if (capabilitySources !== undefined) {
+        capabilitySources = { ...capabilitySources };
+        for (const key of Object.keys(supplied ?? {}) as CapabilityKey[]) {
+          const source = suppliedSources?.[key];
+          const unchanged = sameIdentity && JSON.stringify(baseCapabilities[key]) === JSON.stringify(supplied?.[key]);
+          if (unchanged && source !== 'manual') continue;
+          capabilitySources[key] = !previous && source !== undefined ? source : 'manual';
+        }
+      }
+      const capabilities = capabilitiesSchema.parse({ ...baseCapabilities, ...supplied });
+      const route = { ...data, id: id ?? randomUUID(), alias, capabilities, ...(capabilitySources === undefined ? {} : { capabilitySources }) };
+      this.repo.replace({ ...definitions, routes: id ? definitions.routes.map(item => item.id === id ? route : item) : [...definitions.routes, route] });
+      return this.state();
+    });
+  }
+  deleteRoute(id: string) {
+    return this.queued(() => {
+      const definitions = this.repo.definitions();
+      if (!definitions.routes.some(item => item.id === id)) missing('路由');
+      this.repo.replace({ ...definitions, routes: definitions.routes.filter(item => item.id !== id) });
+      return this.state();
+    });
+  }
+  async discoverModels(id: string, signal?: AbortSignal): Promise<{ endpoint: string; models: DiscoveredModel[] }> {
+    let timeout: AbortSignal | undefined;
+    try {
+      const provider = this.repo.definitions().providers.find(item => item.id === id) ?? missing('Provider');
+      this.checkEndpoint(provider.endpoint);
+      const bundle = await this.credentials(provider);
+      timeout = AbortSignal.timeout(10_000);
+      const response = await fetch(`${provider.endpoint.replace(/\/+$/, '')}/models`, {
+        headers: { ...bundle.headers, ...(bundle.apiKey ? { authorization: `Bearer ${bundle.apiKey}` } : {}) },
+        redirect: 'manual', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        const status = response.status;
+        if ([301, 302, 303, 307, 308].includes(status)) throw new AppError('DISCOVERY_REDIRECT', `上游返回 HTTP ${status} 重定向。BuddyMux 未跟随跳转，请填写上游提供的直接 API 基础地址。`, 502);
+        if (status === 401) throw new AppError('DISCOVERY_AUTH_FAILED', '上游返回 HTTP 401：请检查 Provider 的 API Key 或认证请求头。', 502);
+        if (status === 403) throw new AppError('DISCOVERY_AUTH_FAILED', '上游返回 HTTP 403：请检查当前凭据的模型列表读取权限。', 502);
+        if (status === 404) throw new AppError('DISCOVERY_LIST_UNAVAILABLE', '上游返回 HTTP 404：未找到 /models 接口。请检查 Provider 的 API 基础地址是否缺少路径（例如 Ollama 的 /v1）。', 502);
+        if (status === 405) throw new AppError('DISCOVERY_LIST_UNAVAILABLE', '上游返回 HTTP 405：该地址不支持 GET /models。请检查 API 基础地址，或手填模型 ID。', 502);
+        throw new AppError('DISCOVERY_FAILED', `上游模型列表接口返回 HTTP ${status}。请检查上游服务后重试。`, 502);
+      }
+      const value = await response.json().catch((error: unknown) => {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new AppError('INVALID_MODEL_LIST', '上游返回的模型列表不是有效的 JSON。请检查 API 基础地址。', 502);
+      }) as any;
+      if (!value || !Array.isArray(value.data) || value.data.some((item: any) => !item || typeof item.id !== 'string' || !item.id || item.id.length > 512 || /[\r\n\0]/.test(item.id))) throw new AppError('INVALID_MODEL_LIST', '无法读取模型列表，已有路由未受影响', 502);
+      const grouped = new Map<string, Partial<Capabilities>>();
+      for (const row of value.data as Array<{ id: string }>) {
+        grouped.set(row.id, { ...readUpstreamFields(row), ...grouped.get(row.id) });
+      }
+      return { endpoint: provider.endpoint, models: [...grouped].map(([modelId, fields]) => mergeDiscoveredCapabilities(modelId, fields)) };
+    } catch (error) {
+      const message = signal?.aborted ? '本次模型列表请求已取消。'
+        : timeout?.aborted ? '读取上游模型列表超时（10 秒）。请检查服务和网络后重试。'
+        : '未能读取上游模型列表响应。请检查 API 基础地址、网络和上游服务是否正常。';
+      throw safeFailure(error, 'DISCOVERY_FAILED', message);
+    }
+  }
+  startGateway() { return this.changeGateway('start'); }
+  applyGateway() { return this.changeGateway('apply'); }
+  private changeGateway(method: 'start' | 'apply') {
+    return this.queued(async () => {
+      const definitions = this.repo.definitions();
+      for (const provider of definitions.providers) this.checkEndpoint(provider.endpoint);
+      const version = this.repo.versions().saved;
+      let snapshot: RuntimeSnapshot;
+      try { snapshot = await buildSnapshot(definitions, version, this.token, this.store); }
+      catch (error) { throw safeFailure(error, 'CREDENTIAL_STORE_UNAVAILABLE', '无法读取网关所需凭据'); }
+      await this.gateway[method](snapshot);
+      this.repo.markApplied(version);
+      return this.state();
+    });
+  }
+  stopGateway() { return this.queued(async () => { await this.gateway.stop(); return this.state(); }); }
+  syncWorkBuddy() {
+    return this.queued(async () => {
+      const definitions = this.repo.definitions();
+      const version = this.repo.versions().saved;
+      const snapshot: RuntimeSnapshot = { version, token: this.token, routes: definitions.routes, providers: definitions.providers.map(provider => ({ ...provider, credentials: { apiKey: '', headers: {} } })) };
+      try {
+        const entries = createEntries(snapshot, this.repo.installationId(), `http://127.0.0.1:${this.gateway.status().port}`);
+        const result = await syncConfig(this.workbuddyPath, entries, this.repo.installationId());
+        this.repo.markSynced(version); this.lastBackup = result.backupPath; this.syncError = null;
+        return this.state();
+      } catch (error) { const safe = safeFailure(error); this.syncError = safe.message; throw safe; }
+    });
+  }
+  exportDefinitions() {
+    const definitions = this.repo.definitions();
+    return { providers: definitions.providers.map(provider => ({ ...publicProvider(provider), headerNames: [], hasCredentials: false })), routes: definitions.routes };
+  }
+  importDefinitions(input: unknown) {
+    return this.queued(() => {
+      if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['providers', 'routes'].includes(key))) throw new AppError('INVALID_INPUT', '导入格式无效');
+      const value = input as { providers: unknown[]; routes: unknown[] };
+      if (!Array.isArray(value.providers) || !Array.isArray(value.routes)) throw new AppError('INVALID_INPUT', '导入格式无效');
+      const providers = value.providers.map(item => {
+        if (!item || typeof item !== 'object' || Object.keys(item).some(key => !['id', 'code', 'name', 'endpoint', 'protocol', 'enabled', 'headerNames', 'hasCredentials'].includes(key))) throw new AppError('INVALID_INPUT', '导入不得包含凭据引用或秘密');
+        const provider = parse<Provider>(providerSchema, { ...item, credentialRef: null, headerNames: [], hasCredentials: false });
+        this.checkEndpoint(provider.endpoint); return provider;
+      });
+      const routes = value.routes.map(item => parse<ReturnType<typeof routeSchema.parse>>(routeSchema, item));
+      const definitions = this.repo.definitions();
+      const ids = new Set([...definitions.providers.map(item => item.id), ...definitions.routes.map(item => item.id)]);
+      const codes = new Set(definitions.providers.map(item => item.code));
+      const aliases = new Set(definitions.routes.map(item => item.alias));
+      for (const provider of providers) { if (ids.has(provider.id) || codes.has(provider.code)) conflict(); ids.add(provider.id); codes.add(provider.code); }
+      for (const route of routes) { if (ids.has(route.id) || aliases.has(route.alias)) conflict(); ids.add(route.id); aliases.add(route.alias); }
+      this.repo.replace({ providers: [...definitions.providers, ...providers], routes: [...definitions.routes, ...routes] });
+      return this.state();
+    });
+  }
+}

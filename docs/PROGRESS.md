@@ -1,0 +1,102 @@
+# 实施记录
+
+## 2026-11-20 · CLI 旧库格式启动提示
+
+- CLI 启动时把 `UNSUPPORTED_DATABASE_FORMAT` 从通用失败文案中拆出，明确提示备份并移走旧 `state.db`，旧定义不自动迁移；新增聚焦回归用例。
+- 隔离验证：`node --import .../loader.mjs --test apps/cli/test/cli.test.ts` 7/7 通过，无 lint 错误；未读取或改动真实数据目录、系统凭据库与 WorkBuddy 配置。
+
+## 2026-11-20 · UI 重构设计稿与无兼容包袱清理
+
+- 新增 `docs/design/ui-redesign-preview.html`：自包含高保真 HTML 原型，可切换桌面主界面、模型导入、能力抽屉与移动端四个视图。设计方向为 Route Ledger：冷矿物灰、墨蓝、钴蓝；桌面 1440 为 Provider 索引 + 路由工作区 + 配置去向轨三栏，三态版本纵向呈现，且明确不表示自动流水线。
+- 正式 UI 口径更新到 `docs/UI.md` 与 `.impeccable.md`：样式必须使用 Tailwind CSS 工具类并保留 `bm-*` 业务语义类；移除 Element Plus，改用原生语义元素与自建轻量无障碍组件。当前源码仍是中间态，尚未把设计稿完整落到 Vue 组件；已新增的 Tailwind 依赖需由用户安装后才能构建验证。
+- 删除 `published` 概念：契约、路由表、服务保存/导入、Web 序列化与筛选、WorkBuddy 投影、演示种子和相关测试均只保留 `enabled`。旧数据库若仍含 `published` 列，会以 `UNSUPPORTED_DATABASE_FORMAT` 明确拒绝，不做字段迁移或兼容归一。
+- 已实际运行 `node scripts/test.mjs`：**152/152 通过，失败 0、跳过 0**；仅有 Node SQLite 实验警告。未运行 build/typecheck/浏览器截图，Tailwind 依赖未安装；未操作真实 WorkBuddy、真实上游、Git 或部署，未触碰 Teld。
+- 正式前端源码已按设计稿重写：`App.vue`、`ProviderNav.vue`、`StatusStrip.vue`、`RouteList.vue` 与 Provider / 模型导入 / 能力 / 设置四个浮层全部移除 Element Plus，改用原生 `dialog/form/select/checkbox` 和自建 `UiButton/UiSheet/UiSwitch/UiMenu/UiConfirmHost/UiToastHost`。`main.ts` 不再挂载 Element Plus，`styles.css` 改为 Tailwind + 原生 token；`feedback.ts` 提供统一 confirm/toast。
+- 再次运行全量隔离测试仍为 **152/152 通过**。Web TypeScript 检查目前唯一失败是 `@tailwindcss/vite` 模块不存在（依赖由用户安装），因此未把 Vue 模板、Tailwind 主题生成或真实浏览器交互计为已验证。
+- 用户安装依赖后复验：Web `tsc --noEmit` 退出 0；Vite 生产构建通过，产物 `index-*.css` 28.73 kB / `index-*.js` 266.24 kB，无告警；全量测试仍为 152/152。
+- 隔离 demo 真浏览器检查：三栏布局与 1440×900 渲染正常；桌面错误显示的 Provider 触发按钮与路由状态文字换行已修正；弹窗检查确认 `添加 Provider`、能力抽屉、演示同步确认均可打开，页面无 Element Plus 节点，CDP 未捕获异常。截图在 `docs/design/ui-live-*.png`。
+- 实际点击「同步配置文件」后，弹窗关闭、Toast 显示「演示同步完成：仅更新临时演示配置，未修改真实 WorkBuddy」，WorkBuddy 轨更新为 `v4 · 与已保存版本一致；客户端刷新未确认`。只操作隔离 demo 临时目录，未操作真实 WorkBuddy、真实上游、系统凭据、Git 或部署；浏览器与 demo 进程已停止。
+
+## 2026-11-20 · 修复真实模式启动回归
+
+- 用户报告 `pnpm start` 与 `pnpm start --production` 启动失败。只读检查真实数据目录 `/Users/mac/Library/Application Support/BuddyMux/state.db`：旧库含 `routes.published`，且 `providers` 缺少 `protocol`；此前新增的硬拒绝逻辑把它当成不可迁移格式，是本次回归根因。
+- 已实现安全自动迁移：启动时若发现旧列/缺列，先复制同目录 0600 备份，再删除 `routes.published` 并补充 `providers.protocol TEXT NOT NULL DEFAULT 'chat'`。运行时模型仍只有 `enabled`，不恢复 published 概念。迁移后真实库结构已确认正确。
+- 真实库现有两份备份：`state.db.backup-2026-11-20T10-47-15-731Z` 与 `state.db.backup-2026-11-20T10-48-05-567Z`，均保留在真实数据目录；未删除或覆盖原始定义。
+- 已实际验证：`pnpm start --production` 与 `pnpm start` 都能启动并打印一次性登录入口；HTTP `/` 返回 200，未登录 `/api/state` 返回 401。两个验证进程均已停止。全量回归 **154/154 通过**，前端生产构建通过。仍只检查启动边界，未读写真实 WorkBuddy 配置、未调用真实上游、未操作 Git 或部署。
+
+## 2026-11-20 · 收敛模型列表入口与诊断
+
+- 工作区「从上游导入…」只打开弹窗；弹窗仅一个实际请求按钮，成功后变为「刷新模型列表」。手填与返回不请求上游，保留输入和列表；返回时保留上次列表错误。刷新取消保留上次结果和选项。
+- 使用已保存 API 基础地址追加 `/models`。Ollama 兼容基础地址为 `http://localhost:11434/v1`；不会自动补路径、请求其他地址或跟随跳转。401、403、404、405、重定向、其他 HTTP 状态、超时/连接和无效 JSON 分开提示，不回显上游正文、跳转目的地或凭据。截图不能证明用户实例实际返回了什么状态。
+- 全量隔离测试 145/145，失败 0、跳过 0；Node 与 Web `tsc --noEmit` 通过（未运行 `vue-tsc`）；Vite 生产构建通过，保留已有大包和动态拆包警告。生产资源与回环 HTTP 验证确认保存不请求上游、`/models` 返回脱敏 404 提示、更新为 `/v1` 后 `/v1/models` 成功读取，发现不推进配置版本。
+- Vue 自定义渲染器以真实弹窗组件验证：旧版出现两个同名按钮，修复后唯一按钮发起请求；切换手填不发请求，刷新取消不清空结果，同端点再次刷新保留暂未返回的已选项。此验证替换了 Element Plus 的展示组件，不等同真浏览器验收；隔离 Chrome 受沙箱阻拦，未完成浏览器点击。首轮独立复审发现重定向误报及切换丢诊断，两项均在失败断言证实后修补。未请求用户 Ollama、重启其进程或修改真实 WorkBuddy；未安装依赖、触及 Teld、操作 Git 或部署。
+
+## 2026-11-20 · 默认启动恢复日常使用
+
+- 截图中的保存失败来自隔离演示的 `DEMO_ENDPOINT_ONLY`，不是本机 Provider 不可达。`pnpm start` 默认使用本机配置，`--production` 只选已构建的界面；`pnpm dev` 和 `start --demo` 仍隔离。保留 `--real` 兼容写法。已在 README 区分日常启动和演示。
+- CLI 回归先复现 3 项失败，修复后 6/6。全量 135/135、失败 0、跳过 0，Node TypeScript 检查通过。隔离用例确认正常模式可保存本机端点，演示拒绝非演示端点，且保存不启动网关、不同步 WorkBuddy。独立代码复审无阻断项。本轮未重建前端、未重启用户实例，也未使用真实凭据或调用用户的上游。
+
+## 2026-11-20 · 能力复审修补与最终隔离验证
+
+- 修补：确知来源不能凭空把默认占位当作能力；`unknown` 不压过精确视觉目录；同值可「设为手工」，保留明确 `false`，只保存该字段。结构化 `limit` / `modalities` 需要有互相印证的元数据；明确字段仍逐项接受，混有坏字段不会丢掉可确认的邻项。
+- 发现按 Provider ID 和本次实际端点绑定；同端点重取保留暂未返回的已选证据，且可移除选项。换端点后清旧证据；带过期端点的创建在服务端返回 `409 DISCOVERY_ENDPOINT_CHANGED`，不写入、不增版本。Web 接受归一化后的路由回执，不直接渲染部分能力对象。
+- 最新完整源码：`node scripts/test.mjs` **131/131，失败 0、跳过 0**；Node 与 Web 的 `tsc --noEmit` 都退出 0（未运行 `vue-tsc`）；Vite 生产构建退出 0，仍提示大 chunk 和 Element Plus 动态拆包无效。独立定点复审未有未处理 Critical 或 Important；两处非阻塞提示问题暂留：恢复后旧 409 行内提示可能暂留，新页面接旧服务缺端点字段会显示端点变化。
+- 本次生产回环实跑：HTML/JS、一次性会话、视觉目录及工具 `false`、过期端点 HTTP 409 不写入、同值工具 `false` 转手工、两个斜杠 alias 均改写成 `gpt-6.2-sol`、发布并同步临时文件、停止网关保留条目。双独立上游的分流另有网关自动化用例；演示的两条路由使用同一个本机 mock。
+- 隔离 Chrome 的页面求值未返回，未取得修补后浏览器点击闭环、跨窗口实际操作或可访问性运行验收证据。查阅 WorkBuddy 官方「模型配置」：可在 UI 新增/删除自定义项，但未见完整隔离客户端及辅助进程的数据目录说明；本轮不改真实 WorkBuddy。已实测的是网关接收斜杠与临时文件写入，不是本机 WorkBuddy 的接受行为或热加载。未触及 Teld、真实上游、系统凭据、依赖安装、Git 或部署；Windows/Linux 未实测。
+
+## 2026-11-20 · 能力识别增量验证
+
+- 模型发现 11/11、SQLite 与保存服务 29/29、Web 表单与发现 17/17、适配器与当时的演示运行时 20/20，均有本轮实际运行证据。新路由保留逐字段来源，启用/发布只提交对应字段，投影保留明确否定并省略未知；无来源历史条目维持原投影。
+- 全量：`node scripts/test.mjs`（BuddyMux 根）117/117，通过、无跳过。含回环 mock 发现 → 保存 → 手工覆盖 → 临时 WorkBuddy 文件投影。API 浏览器回归先失败 1 项，经修复原生 `fetch` 的调用接收者后 4/4。
+- 类型检查：本地 `tsc --noEmit -p tsconfig.json` 与 `tsc --noEmit -p apps/web/tsconfig.json` 都退出 0。Node 使用 NodeNext，浏览器工作区使用 Bundler；没有运行 `vue-tsc`，不把此结果当成完整模板类型检查。
+- 构建：本地 Vite 生产构建退出 0；保留大包和无效动态拆包警告。隔离生产 HTTP 冒烟通过：静态页面和 JS 可访问，会话建立、两个 alias 共存、发现和修改能力、临时同步正常。
+- 真实浏览器首次渲染捕获了原生 `fetch` 的错误接收者；修复后浏览器自动化未完成，复跑遇到无头浏览器等待超时。真实 WorkBuddy 未读写，斜杠 alias 的接受行为和热加载尚未验收；也未调用真实上游或系统凭据库，未验证 Windows/Linux 实机。本轮未安装依赖、未提交或部署、不触碰 Teld。
+
+## 2026-11-20 · 能力识别增量设计
+
+- 本轮已授权增量：优先使用模型列表中逐字段的有效声明，缺失时采用有出处的本地精确模型目录，保留未知和手工覆写。接口、接线与验证项见 [增量实施计划](plans/2026-11-20-model-capability-discovery.md)。
+- 现行门禁：安装由用户完成；build/typecheck 只允许 BuddyMux，Teld 完全不操作；真实 WorkBuddy 只限本轮授权测试项且不得改变原有内容。以下首版历史记录中的构建限制与执行结果不代表本轮状态。
+- 设计文档阶段做了只读静态核对：8 份文档、12 条相对链接、14 个源码/测试入口存在；增量计划含 4 个任务和 24 个可跟踪步骤。未安装依赖、未运行项目测试/build/typecheck、未操作真实 WorkBuddy 与 Teld；实现与运行证据以此后的实际记录为准。
+
+## 2026-11-20
+- 已获首版范围授权，项目目录确认为空；Node 22.22.2、pnpm 11.0.4。
+- 目标与验收在 GOAL.md，架构在 ARCHITECTURE.md，实现接口/任务在 PLAN.md，UI 由独立设计任务产出。
+- 按用户要求不初始化 Git、不创建 worktree、不 build/typecheck/部署；单测使用 mock 与临时数据。
+- 当前：文档及设计阶段；代码、测试和真实联调尚未完成。
+
+## 审查记录
+Task 1 实现中，尚未通过完整验证。
+
+### Task 1：核心与配置投影（进行中）
+- 文件：根 `package.json`、`pnpm-workspace.yaml`、`tsconfig.json`；7 个 workspace 的 package/tsconfig；`packages/contracts/src/index.ts`；`packages/core/src/{index,repository,credentials,routing,errors}.ts`；`packages/workbuddy-adapter/src/{index,sync}.ts`；3 个聚焦测试文件；`scripts/test.mjs`。
+- RED：`node --experimental-strip-types --test packages/core/test/contracts.test.ts packages/core/test/core.test.ts packages/workbuddy-adapter/test/adapter.test.ts`（在项目目录执行；实际调用使用绝对路径）显示 3 个测试文件失败，准确原因是尚未创建的 contracts/core/adapter 模块，之后才写生产实现。
+- 安装：`pnpm --dir /Users/mac/WorkBuddy/BuddyMux install --ignore-scripts` 下载了依赖但链接阶段失败；复现确认 `CODEBUDDY_BROKER_DENY`，阻止 pnpm store 项目登记 unlink/two-path symlink；允许的脱离沙箱升级请求仍被相同策略拒绝，未尝试换 store/手工链接等绕过。
+- 历史 GREEN（业务表改造前的旧版本，只读诊断，非标准 pnpm/tsx，不覆盖最新代码）：使用 `node --experimental-strip-types --input-type=module -e 'import {registerHooks} from "node:module"; import {pathToFileURL} from "node:url"; const root="/Users/mac/WorkBuddy/BuddyMux/"; const map={"@buddymux/contracts":"packages/contracts/src/index.ts","@buddymux/core/errors":"packages/core/src/errors.ts","@buddymux/core":"packages/core/src/index.ts","zod":"node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js"}; registerHooks({resolve(s,c,n){return map[s]?{url:pathToFileURL(root+map[s]).href,shortCircuit:true}:n(s,c)}}); await import(pathToFileURL(root+"packages/core/test/contracts.test.ts")); await import(pathToFileURL(root+"packages/core/test/core.test.ts")); await import(pathToFileURL(root+"packages/workbuddy-adapter/test/adapter.test.ts"));'`，将 `@buddymux/contracts`/`@buddymux/core`/`@buddymux/core/errors` 解析至本目录对应 `src/*.ts`，`zod` 解析至已下载的 `node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js`。初轮 28/28；新增能力/禁用凭据/空白BOM/故障清理等测试先显示 34 总数、26通过/8失败，最小修复后 34/34；数据库私有目录用例先 13 总数、12通过/1失败，补父目录0700/文件0600后最终聚焦 35/35。退出码0，仅有 Node SQLite 实验警告。所有解析均只读、不创建或删除链接、不访问被拒 store 目录。
+- 最新业务表改造（验证 BLOCKED）：按新要求将 Repository 改为可 SQL 查询的 `providers`、`routes` 和仅含版本/安装 ID 的 `state`，路由 capabilities/header_names 为 JSON 列，外键开启，id/code/alias 由 SQL 约束；replace 在单事务内先删 routes/providers 再插入、最后 saved++，公共接口不变。先补直接 `DatabaseSync SELECT` 用例后写实现，但因 team-lead 明确停止一切受阻依赖/替代测试，没有执行此轮 RED/GREEN；测试当前共 37 个待标准环境验证。旧临时开发数据库带 definitions 列时明确拒绝并关闭连接（`UNSUPPORTED_DATABASE_FORMAT`），不静默丢定义、不自动迁移；本轮没有操作用户数据库。
+- 安装拒绝后的停止边界：已通知 team-lead 所有拒绝命令/路径及升级失败情况，此后不再运行 install、换 store、手工链接、npm 替代、复制依赖或 Node hooks 替代测试。Task 1 保持未完成，安装与运行验证 BLOCKED。
+- 标准入口仍未验证：`pnpm exec tsx` 诊断因缺 esbuild 平台链接失败；不据此宣称依赖安装或标准测试脚本成功。`--ignore-scripts` 保证未运行安装钩子或本地编译；原生预编译模块能否真实加载仍未验证。
+- 已实现行为：完整 alias 精确路由、保守能力验证、SQLite 事务/独立三态版本/安装 ID、凭据隔离/懒加载系统 Entry（Linux 固定 Secret Service）、owner 配置投影、原样备份/侧车锁/摘要检查/0600 临时文件/同目录 rename。
+- 边界：测试仅临时文件与内存凭据，未操作真实上游、WorkBuddy 或系统凭据；未运行 build/typecheck/rebuild/Git 写操作。文件摘要最后检查与 rename 之间仍可能被不遵守侧车锁的外部编辑竞态覆盖。投影字段兼容性和真实凭据库均未实机验证。
+- 独立只读审查：core-reviewer 已复读最新业务表 `repository.ts` 与对应新测试（Task 8），静态规格主路径符合、代码质量可接受，Critical=0/Important=0。确认业务表/FK/唯一与JSON约束/顺序还原/事务替换/旧格式明确拒绝及关闭连接保持公共接口和凭据边界。Minor：新SQL测试未分别触发 code/alias 唯一和孤儿 route 拒绝（已有主键冲突与FK声明检查），不阻断静态交接；ADR 的 `api` 字段文档表述仍需对齐。审查者未执行命令或测试，最新37用例未运行；35/35仅旧版历史、不覆盖最新业务表源码。标准安装/入口阻塞另列 Task 9，不能据静态审查宣布安装或Task 1完成。
+
+### Task 3：管理服务与 CLI（源码已实现，最终补丁验证暂停）
+- 变更仅 `apps/server/src/{service,security,app,mock,index}.ts`、`apps/server/test/{service,app,discovery,runtime,regressions,static,development}.test.ts` 和 `apps/cli/src/index.ts`、`apps/cli/test/cli.test.ts`；未修改依赖、其他源码或真实配置。
+- 业务：Provider/路由 CRUD、稳定 code、精确 alias、删除级联；密钥留空保留、headers 缺省保留/空对象清除；头值与 key 整包存 CredentialStore，新引用写入后保存 DB，失败补偿，成功后清旧引用失败只警告；公开 state/export 不含引用、key、头值或本机 token。所有变更与 start/apply/stop/sync/import 共用串行队列，进队后读取定义，回执只标记实际快照版本；同步只用定义与本机 token，不读取上游凭据。
+- API：PLAN 既定路径；精确 Host、Origin、Fetch Metadata；一次性 query bootstrap 交换随机 32-byte HttpOnly/SameSite=Strict 会话及独立 CSRF，写请求必须会话+CSRF；无 Origin 本地客户端仍须两者且拒绝跨站元数据。全站 no-store/no-referrer，Fastify/Vite 不记录 access/body/上游错误；Vite 升级请求另做相同边界检查。发现只返回模型 id，10 秒超时、禁止 redirect、可取消。安全导入不覆盖、拒绝 ID/code/alias 碰撞和 credentialRef；demo 编辑/导入/发现/启动只允许本次 mock endpoint。
+- CLI：默认隔离 demo，mkdtemp SQLite+内存凭据+随机回环 mock（models、Chat JSON/SSE/tools），种子 A/B 两条同名 gpt-6.2-sol alias，保守能力且未发布，网关默认停止；仅 --real 才初始化系统凭据库，固定 installationId 引用保存稳定本机 token。真实数据目录按 OS 解析，WorkBuddy 路径只显示、显式同步才写；demo 拒绝覆盖真实路径。start 前台、doctor 只报告、不读取配置/凭据；端口校验、--production 缺 dist 固定中文指导、SIGINT/SIGTERM 清理已实现。
+- RED：纯已有 Node/tsx loader 执行首轮 14 项均按预期断言失败（缺 ManagementService/createManagementApp/createRuntime/CLI）。后续回归曾捕获 route 非对象 patch 误报保存、CLI 吞掉具体指导、Vite 默认 no-cache 覆盖 no-store、Vite upgrade 绕过 Fastify Host 检查，分别先失败再最小修复。
+- 历史 GREEN：`node --import /Users/mac/WorkBuddy/BuddyMux/node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/loader.mjs --test /Users/mac/WorkBuddy/BuddyMux/apps/server/test/service.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/server/test/app.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/server/test/discovery.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/server/test/runtime.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/server/test/regressions.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/server/test/static.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/server/test/development.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/cli/test/cli.test.ts` 曾 22/22 PASS，退出码 0，仅 SQLite 实验警告。随后 upgrade Host 补丁后仅 app/development 4/4 PASS。均只本机临时 mock，不安装/复制/链接依赖，不代表标准 pnpm 入口或最终源码全部验证。
+- 标准命令阻塞：最初 `pnpm --dir /Users/mac/WorkBuddy/BuddyMux exec tsx --test apps/server/test/service.test.ts` 意外触发 pnpm install，Broker 拒绝 symlinkAllModules 与 esbuild unlink；未重试安装、换 store、手工 symlink 或复制依赖。直接使用当时已有 loader 的上述历史测试不代表依赖安装成功。
+- 最终只读审查修复（未新增运行）：core-reviewer 指出完整新 key+显式 headers 重填不应依赖丢失旧包，以及 Vite onClose 排在 HTTP server.close 后会等待浏览器 HMR。已先新增旧凭据丢失恢复用例与保持 HMR socket 关闭用例，再最小改为完整重填直接新包、缺省字段才读旧包，Vite cleanup 改 preClose；按最新暂停指令没有运行这两项 RED/GREEN，最新测试共 23 项待验证，任务保持进行中。
+- 限制/待验证：标准 pnpm start/doctor 与安装修复、最终 23 项、生产构建/typecheck（本轮禁止）、真实系统凭据库、真实 WorkBuddy 热加载与别名、真实上游和 Windows/Linux 实机。首版无 If-Match 业务预条件，串行队列不等于防止两浏览器旧草稿覆盖；UI 仅能保护已观察到的更新。真实同步目标父目录须已存在，缺失安全报错，不擅自创建或改权限。
+- 最终独立静态审查（Task 10，core-reviewer）：规格主路径符合、代码质量可接受，Critical=0/Important=0；已复读完整凭据重填恢复、route 非对象拒绝、Vite preClose/upgrade/安全头与 CLI 固定中文错误的源码及对应测试。Minor：upgrade 未独立断言恶意 Origin/Fetch Metadata，共享 checkBoundary 已静态核对。不运行任何命令，不将静态结论计作最新 23 项运行验证。
+
+### Task 4：Web 管理台（源码已实现，静态审查交接中）
+- 文件仅 `apps/web/`：Vite/index/main、`src/{App,api,model,styles}`、ProviderNav/RouteList/ProviderDialog/DiscoverDialog/RouteDrawer/StatusStrip/SettingsDrawer，以及五个聚焦行为测试文件；添加 build 脚本但未执行。Vue 3 + Element Plus，浅色暖灰蓝双栏、三态版本带、小屏平面路由记录。
+- 真实接口：一次性 query bootstrap 交换 cookie 会话，成功或失败均清理 URL；CSRF 仅存内存、所有写请求携带请求头。初次 loading/error/真实空配置分离；完整 state 结构校验，Provider 出现 credentialRef 拒绝进入界面。Provider/route CRUD、主动发现/取消/搜索多选、手填合法 modelCode 映射、部分成功仅重试未成功、能力声明、启用的单一路由开关、网关控制、只读同步路径、同步确认、无秘密导出/增量导入均使用真实 API 回执，不静态假成功。
+- RED→GREEN：8 项状态/序列化先以明确未实现异常失败，3 项会话/API 先失败，后续已有模型去重、已观察更新冲突、非法状态响应各先失败再实现。历史最近一次命令 `node --import /Users/mac/WorkBuddy/BuddyMux/node_modules/tsx/dist/loader.mjs --test /Users/mac/WorkBuddy/BuddyMux/apps/web/test/api.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/web/test/model.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/web/test/discovery.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/web/test/conflict.test.ts /Users/mac/WorkBuddy/BuddyMux/apps/web/test/state.test.ts`：14/14 PASS、退出码 0；仅纯函数/注入 fetch 的安全边界测试，不访问真实上游或 WorkBuddy。之后组件级文案/焦点/回执刷新静态调整未运行 Vue 验证。
+- 环境事件：首次按建议 `pnpm --dir … exec tsx --test …` 意外触发 pnpm 11 自动安装并以 ERR_PNPM_IGNORED_BUILDS（esbuild）失败；已告知 team-lead，未 approve-builds、换 store、手工链接、复制依赖或重试 install。上述已有 loader 测试不代表标准 pnpm 入口或安装成功。
+- 安全/交互：秘密不回填/浏览器持久化，关闭清理本次输入；自定义头明确整体替换。版本只比较相等，不推断逐路由文件状态；禁用仍可发布。表单 dirty 关闭确认、局部错误保留输入、保存防重、模态焦点返回；轮询可取消，刷新失败保留最后事实。Provider/route 草稿与已观察最新定义不同会阻止覆盖、保留输入并提供确认后重读。
+- 独立只读审查 Task 12/13 收到 4 项 P2：发现跨模式关闭会丢隐藏草稿、demo 最后 Provider 删除后无恢复端点、首次发现失败仍称未请求、旧 GET 可覆盖新写回执。源码已针对修订：联合两种模式所有未保存项、缓存本会话已确认 mock 地址且无地址时明确 CLI 重启、attempted/cancelled 区分、ApiClient 统一全部 CRUD/网关/同步/导入写请求 start/commit/finish 生命周期及客户端串行队列，App 在写期间拒绝刷新并在开始/接受回执时取消旧 GET，最后写完统一刷新。修订新增 `test/mutation.test.ts` 3 项测试，先写后实现；收到团队暂停运行信息后未执行这些新增测试的 RED/GREEN。最终 api/App 源码相对历史 14/14 已变化，不将旧 GREEN 当最终验证；最终共 17 项待允许后运行。ui-planner Task 14 最终定点只读复核确认：本轮未发现仍需阻塞源码收尾的重大静态问题，上述三项 P2 的触发路径均有针对性覆盖，跨模式 dirty、pendingMappings 与 baseline/latest 保护仍保留；审查全程未运行任何测试/构建/服务/截图，不据此宣称运行修复。
+- 待验证：未 build/typecheck/Vite 启动/浏览器自动化/截图；Vue 模板运行、360/768/1024/1440 和 200% 缩放、键盘/读屏、对比度、触控目标、真实上游/系统凭据库/真实 WorkBuddy 均未实测。无 If-Match 原子业务预条件，UI 保护仅涵盖已观察更新，不能消除写入瞬间外部更新竞态；客户端串行不能替代服务端条件更新。静态审查不计作运行验收。
+

@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BuddyMux UI 重构设计稿 · Route Ledger</title>
+  <style>
+    :root {
+      --canvas: #e9edf0;
+      --surface: #f7f9f9;
+      --raised: #fcfdfc;
+      --subtle: #eff2f4;
+      --ink: #172129;
+      --ink-2: #53616b;
+      --line: #cbd2d7;
+      --line-soft: #dfe4e7;
+      --accent: #2457d6;
+      --accent-hover: #1b45ae;
+      --accent-soft: #e7edfb;
+      --success: #176b55;
+      --success-soft: #e5f1eb;
+      --pending: #855014;
+      --pending-soft: #f7eedc;
+      --danger: #a53636;
+      --danger-soft: #f9e9e7;
+      --demo: #754406;
+      --demo-soft: #fff0d4;
+      --mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #dfe4e7; color: var(--ink); font-family: var(--sans); font-size: 14px; }
+    button { font: inherit; color: inherit; }
+    code { font-family: var(--mono); font-variant-ligatures: none; }
+
+    .prototype-shell { min-height: 100vh; padding: 16px 20px 32px; }
+    .prototype-topbar { max-width: 1440px; margin: 0 auto 14px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .prototype-title { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: #3d4b55; }
+    .prototype-title span { color: #778690; font-weight: 500; }
+    .view-tabs { display: flex; gap: 4px; padding: 4px; border: 1px solid #b8c3ca; border-radius: 8px; background: #f4f7f8; }
+    .view-tabs button { border: 0; border-radius: 5px; padding: 7px 12px; background: transparent; color: #56656f; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .view-tabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
+    .artboard-stage { width: 100%; overflow: auto; }
+    .artboard { position: relative; width: 1440px; height: 900px; background: var(--surface); border: 1px solid #aebbc3; box-shadow: 0 20px 60px rgb(23 33 41 / 18%); transform-origin: top center; }
+    .artboard[hidden] { display: none; }
+    .artboard.mobile-board { width: 390px; height: 844px; }
+    .stage-wrap { margin: 0 auto; }
+    .prototype-note { max-width: 1440px; margin: 14px auto 0; color: #60707b; font-size: 11px; line-height: 1.7; }
+
+    .app { height: 100%; display: flex; flex-direction: column; }
+    .system-bar { height: 64px; flex: 0 0 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--raised); }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { width: 34px; height: 34px; border: 1px solid var(--line); display: grid; place-items: center; color: var(--accent); }
+    .brand-name { font-size: 18px; font-weight: 650; letter-spacing: -.04em; }
+    .brand-kicker { font-family: var(--mono); font-size: 9px; letter-spacing: .15em; color: var(--ink-2); }
+    .mode-badge { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 4px 8px; border: 1px solid #d8bd8a; background: var(--demo-soft); color: var(--demo); font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: .1em; }
+    .mode-badge::before { content: ""; width: 6px; height: 6px; background: currentColor; }
+    .gateway-controls { display: flex; align-items: center; gap: 12px; }
+    .gateway-fact { display: flex; align-items: center; gap: 9px; padding-right: 16px; border-right: 1px solid var(--line); }
+    .gateway-dot { width: 8px; height: 8px; background: var(--success); border: 1px solid #0f5b47; }
+    .gateway-fact small { display: block; font-family: var(--mono); font-size: 9px; letter-spacing: .12em; color: var(--ink-2); }
+    .gateway-fact strong { display: block; font-size: 12px; font-weight: 600; }
+    .gateway-address { font-family: var(--mono); font-size: 11px; color: var(--accent); border-bottom: 1px dashed var(--accent); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid #9aa7b1; border-radius: 5px; background: var(--raised); color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+    .btn:hover { border-color: var(--ink-2); background: var(--subtle); }
+    .btn.primary { height: 40px; border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 650; }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .btn.danger { color: var(--danger); border-color: #d7aaa6; }
+    .btn.icon { width: 36px; padding: 0; }
+    .btn.full { width: 100%; justify-content: space-between; }
+    .btn.small { height: 30px; padding: 0 9px; font-size: 11px; }
+    .demo-banner { height: 32px; flex: 0 0 32px; display: flex; align-items: center; gap: 10px; padding: 0 24px; border-bottom: 1px solid #e2cfaa; background: var(--demo-soft); color: var(--demo); font-size: 11px; }
+    .demo-banner b { font-family: var(--mono); font-size: 9px; letter-spacing: .12em; }
+    .body-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr) 304px; }
+
+    .rail { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--canvas); }
+    .rail-head { padding: 22px 16px 12px; display: flex; align-items: center; justify-content: space-between; }
+    .eyebrow { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; color: var(--ink-2); }
+    .count-chip { min-width: 22px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 12px; font-family: var(--mono); font-size: 10px; text-align: center; color: var(--ink-2); }
+    .rail-search { margin: 0 14px 14px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #9aa7b1; border-radius: 5px; background: var(--raised); color: var(--ink-2); font-size: 11px; }
+    .rail-list { flex: 1; overflow: hidden; padding: 0 10px; }
+    .rail-label { padding: 12px 10px 8px; }
+    .nav-item { width: 100%; min-height: 58px; display: flex; align-items: center; gap: 10px; border: 0; border-left: 3px solid transparent; padding: 8px 10px; background: transparent; text-align: left; cursor: pointer; }
+    .nav-item:hover { background: #e0e6ea; }
+    .nav-item.active { border-left-color: var(--accent); background: var(--accent-soft); }
+    .nav-item .dot { width: 7px; height: 7px; border: 1px solid var(--ink-2); }
+    .nav-item.active .dot { background: var(--accent); border-color: var(--accent); }
+    .nav-copy { min-width: 0; flex: 1; }
+    .nav-copy strong { display: block; font-size: 13px; font-weight: 600; }
+    .nav-copy code { display: block; margin-top: 2px; font-size: 11px; color: var(--ink-2); }
+    .nav-count { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+    .provider-avatar { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid #aab5bd; background: var(--raised); font-family: var(--mono); font-size: 10px; font-weight: 700; }
+    .nav-item.active .provider-avatar { border-color: var(--accent); color: var(--accent); }
+    .rail-foot { border-top: 1px solid var(--line); padding: 14px; }
+    .rail-foot .btn { width: 100%; justify-content: flex-start; border-style: dashed; }
+    .rail-meta { margin-top: 12px; display: flex; justify-content: space-between; font-family: var(--mono); font-size: 8px; letter-spacing: .1em; color: #7c8b95; }
+
+    .workspace { min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
+    .workspace-head { padding: 28px 24px 20px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .workspace-head h1 { margin: 8px 0 6px; font-size: 30px; line-height: 1.2; letter-spacing: -.045em; }
+    .workspace-head p { font-size: 11px; color: var(--ink-2); }
+    .workspace-head .meta-line { display: flex; flex-wrap: wrap; gap: 8px; }
+    .workspace-head .meta-line code { padding: 2px 5px; background: var(--subtle); }
+    .head-actions { display: flex; gap: 8px; padding-top: 12px; }
+    .toolbar { display: flex; align-items: center; gap: 10px; padding: 0 24px 14px; }
+    .search { flex: 1; min-width: 180px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #9aa7b1; border-radius: 5px; background: var(--raised); color: var(--ink-2); font-size: 12px; }
+    .search input { width: 100%; border: 0; outline: 0; background: transparent; font-size: 12px; color: var(--ink); }
+    .segmented { display: flex; height: 36px; padding: 3px; border: 1px solid #b6c0c7; background: var(--subtle); }
+    .segmented button { border: 0; padding: 0 10px; background: transparent; font-size: 11px; color: var(--ink-2); cursor: pointer; }
+    .segmented button.active { background: var(--ink); color: #fff; }
+    .toolbar-count { font-family: var(--mono); font-size: 10px; color: var(--ink-2); white-space: nowrap; }
+
+    .ledger-wrap { flex: 1; min-height: 0; overflow: hidden; padding: 0 24px 20px; }
+    table.ledger { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .ledger col.alias-col { width: 29%; }
+    .ledger col.upstream-col { width: 23%; }
+    .ledger col.cap-col { width: 23%; }
+    .ledger col.state-col { width: 15%; }
+    .ledger col.action-col { width: 10%; }
+    .ledger th { height: 40px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; font-family: var(--mono); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); font-weight: 700; }
+    .ledger td { height: 86px; padding: 12px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+    .ledger th:first-child, .ledger td:first-child { padding-left: 10px; }
+    .ledger tr:hover td { background: #f0f3f0; }
+    .route-alias { display: flex; align-items: flex-start; gap: 8px; }
+    .route-alias .pin { width: 8px; height: 8px; margin-top: 5px; border: 1px solid var(--accent); background: var(--accent); }
+    .route-alias .pin.off { border-color: #89959f; background: transparent; }
+    .route-alias code { font-size: 13px; font-weight: 650; }
+    .route-alias small { display: block; margin-top: 5px; color: var(--ink-2); font-size: 10px; }
+    .copy { border: 0; background: transparent; color: var(--accent); font-size: 10px; cursor: pointer; }
+    .upstream { display: flex; align-items: flex-start; gap: 5px; }
+    .upstream .arrow { color: #8c99a1; font-family: var(--mono); }
+    .upstream code { font-size: 11px; word-break: break-all; }
+    .cap-main { font-family: var(--mono); font-size: 10px; }
+    .cap-main span { color: #82909a; }
+    .cap-tags { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; }
+    .tag { padding: 2px 5px; border: 1px solid var(--line); background: var(--raised); color: #465662; font-size: 9px; }
+    .switch { width: 34px; height: 19px; border-radius: 12px; background: #8d99a1; position: relative; display: inline-block; }
+    .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; }
+    .switch.on { background: var(--accent); }
+    .switch.on::after { left: 17px; }
+    .state-text { margin-top: 7px; font-size: 10px; font-weight: 600; }
+    .state-text.on { color: #256a4f; }
+    .state-text.off { color: var(--ink-2); }
+    .provider-warn { margin-top: 4px; color: var(--pending); font-size: 9px; }
+    .row-actions { display: flex; align-items: center; gap: 4px; }
+    .link-btn { border: 0; padding: 3px 5px; background: transparent; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; }
+    .link-btn.danger { color: var(--danger); }
+
+    .config-rail { min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--subtle); }
+    .config-head { padding: 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
+    .config-head h2 { margin: 6px 0 4px; font-size: 15px; }
+    .config-head p { margin: 0; font-size: 10px; color: var(--ink-2); }
+    .version-track { flex: 1; padding: 4px 20px 16px; overflow: hidden; }
+    .version-node { position: relative; padding: 20px 0 18px 30px; border-bottom: 1px solid var(--line); }
+    .version-node:last-child { border-bottom: 0; }
+    .version-node::before { content: ""; position: absolute; left: 0; top: 24px; width: 12px; height: 12px; border: 2px solid var(--success); background: var(--success-soft); }
+    .version-node.pending::before { border-color: var(--pending); background: transparent; }
+    .version-node.never::before { border-color: #8b979f; background: transparent; }
+    .version-node::after { content: ""; position: absolute; left: 6px; top: 42px; bottom: -4px; width: 1px; background: var(--line); }
+    .version-node:last-child::after { display: none; }
+    .version-node .num { font-family: var(--mono); font-size: 9px; letter-spacing: .12em; color: var(--ink-2); }
+    .version-node h3 { margin: 8px 0 4px; font-size: 12px; }
+    .version-value { font-family: var(--mono); font-size: 22px; font-weight: 650; letter-spacing: -.04em; }
+    .version-state { margin-top: 6px; font-size: 10px; font-weight: 600; color: var(--success); }
+    .version-node.pending .version-state { color: var(--pending); }
+    .version-node.never .version-state { color: var(--ink-2); }
+    .version-detail { margin-top: 6px; font-size: 10px; line-height: 1.6; color: var(--ink-2); }
+    .config-actions { border-top: 1px solid var(--line); padding: 16px 20px 18px; background: var(--surface); }
+    .sync-count { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; font-size: 11px; color: var(--ink-2); }
+    .sync-count strong { font-family: var(--mono); font-size: 20px; color: var(--ink); }
+    .config-actions .btn { margin-bottom: 8px; }
+    .rail-note { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 9px; line-height: 1.6; color: var(--ink-2); }
+
+    .overlay { position: absolute; inset: 0; z-index: 20; background: rgb(23 33 41 / 44%); display: grid; place-items: center; }
+    .sheet { width: 840px; height: 720px; display: flex; flex-direction: column; border: 1px solid #9eabb4; border-radius: 8px; background: var(--raised); box-shadow: 0 24px 70px rgb(12 18 24 / 32%); overflow: hidden; }
+    .sheet-head { height: 64px; flex: 0 0 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--surface); }
+    .sheet-head h2 { margin: 5px 0 0; font-size: 17px; }
+    .sheet-body { flex: 1; min-height: 0; padding: 20px 24px; overflow: hidden; }
+    .sheet-foot { height: 64px; flex: 0 0 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-top: 1px solid var(--line); background: var(--surface); }
+    .sheet-foot-right { display: flex; gap: 8px; }
+    .sheet-section-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .sheet-section-title h3 { margin: 0; font-size: 13px; }
+    .sheet-note { font-size: 10px; color: var(--ink-2); line-height: 1.6; }
+    .import-grid { display: grid; grid-template-columns: 330px 1fr; gap: 22px; height: 100%; }
+    .model-pane, .mapping-pane { min-width: 0; display: flex; flex-direction: column; }
+    .model-pane { border-right: 1px solid var(--line); padding-right: 20px; }
+    .field { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #9aa7b1; border-radius: 5px; background: var(--surface); color: var(--ink-2); font-size: 11px; }
+    .model-list { margin-top: 10px; border: 1px solid var(--line); background: var(--surface); flex: 1; overflow: hidden; }
+    .model-row { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); font-size: 11px; }
+    .model-row:last-child { border-bottom: 0; }
+    .model-row.sel { background: var(--accent-soft); }
+    .check { width: 14px; height: 14px; border: 1px solid #7b8993; display: inline-grid; place-items: center; color: #fff; font-size: 10px; }
+    .check.on { background: var(--accent); border-color: var(--accent); }
+    .model-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .added { margin-left: auto; color: var(--ink-2); font-size: 9px; }
+    .mapping-list { margin-top: 10px; flex: 1; overflow: hidden; }
+    .mapping-card { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+    .mapping-card:first-child { padding-top: 0; }
+    .mapping-card label { display: block; font-size: 10px; font-weight: 600; margin-bottom: 6px; }
+    .mapping-code { height: 34px; padding: 8px 10px; border: 1px solid #9aa7b1; border-radius: 5px; background: var(--surface); font-family: var(--mono); font-size: 11px; }
+    .mapping-arrow { font-family: var(--mono); font-size: 10px; color: var(--accent); margin: 6px 0; }
+    .alias-preview { font-size: 10px; color: var(--ink-2); }
+    .alias-preview code { color: var(--ink); font-weight: 700; }
+
+    .drawer-overlay { position: absolute; inset: 0; z-index: 20; background: rgb(23 33 41 / 44%); display: flex; justify-content: flex-end; }
+    .drawer { width: 560px; height: 100%; display: flex; flex-direction: column; border-left: 1px solid #9eabb4; background: var(--raised); box-shadow: -18px 0 60px rgb(12 18 24 / 24%); }
+    .drawer .sheet-head { background: var(--ink); color: #fff; border-bottom-color: #34424c; }
+    .drawer .sheet-head .eyebrow { color: #9fb0bb; }
+    .drawer .sheet-head button { border-color: #667783; background: transparent; color: #fff; }
+    .drawer-body { flex: 1; padding: 22px 24px; overflow: hidden; }
+    .identity { padding: 14px 16px; border-left: 3px solid var(--accent); background: var(--surface); }
+    .identity code { font-size: 14px; font-weight: 700; }
+    .identity p { margin: 6px 0 0; color: var(--ink-2); font-size: 10px; }
+    .notice { margin: 16px 0; padding: 10px 12px; border: 1px solid var(--line); background: var(--subtle); font-size: 10px; line-height: 1.65; color: var(--ink-2); }
+    .form-section { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
+    .form-section h3 { margin: 0 0 12px; font-size: 13px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .form-field label { display: block; margin-bottom: 6px; font-size: 10px; font-weight: 600; }
+    .form-field input, .form-field select { width: 100%; height: 36px; padding: 0 10px; border: 1px solid #9aa7b1; border-radius: 5px; background: var(--surface); color: var(--ink); font-size: 12px; }
+    .source { display: flex; align-items: center; justify-content: space-between; margin-top: 5px; font-size: 9px; color: var(--ink-2); }
+    .source b { color: var(--accent); font-weight: 600; }
+    .choice-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .choice { padding: 7px 10px; border: 1px solid var(--line); background: var(--surface); font-size: 10px; }
+    .choice.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+    .drawer .sheet-foot { background: var(--surface); }
+
+    .mobile-app { height: 100%; display: flex; flex-direction: column; background: var(--surface); }
+    .mobile-bar { padding: 16px 14px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
+    .mobile-brand { display: flex; align-items: center; justify-content: space-between; }
+    .mobile-gateway { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .mobile-gateway .btn { height: 34px; padding: 0 10px; }
+    .mobile-demo { padding: 8px 14px; background: var(--demo-soft); color: var(--demo); font-size: 10px; }
+    .mobile-versions { border-bottom: 1px solid var(--line); background: var(--subtle); }
+    .mobile-version { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); font-size: 11px; }
+    .mobile-version:last-child { border-bottom: 0; }
+    .mobile-version strong { font-family: var(--mono); font-size: 14px; }
+    .mobile-version .pending { color: var(--pending); }
+    .mobile-main { flex: 1; overflow: hidden; padding: 16px 14px 112px; }
+    .mobile-main h1 { margin: 4px 0 10px; font-size: 24px; letter-spacing: -.035em; }
+    .mobile-search { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #9aa7b1; background: var(--raised); color: var(--ink-2); font-size: 11px; }
+    .route-card { margin-top: 12px; padding: 14px; border: 1px solid var(--line); background: var(--raised); }
+    .route-card header { display: flex; justify-content: space-between; gap: 10px; }
+    .route-card code.alias { font-size: 12px; font-weight: 700; }
+    .route-card .upstream-box { margin-top: 10px; padding: 9px; background: var(--subtle); font-size: 10px; }
+    .route-card .mobile-caps { margin-top: 10px; font-size: 10px; color: var(--ink-2); line-height: 1.6; }
+    .route-card footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); display: flex; justify-content: space-between; align-items: center; }
+    .mobile-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; padding: 12px 14px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+    .mobile-dock .btn { width: 100%; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="prototype-shell">
+    <div class="prototype-topbar">
+      <div class="prototype-title">BuddyMux UI 重构稿 <span>· Route Ledger · 静态高保真原型</span></div>
+      <div class="view-tabs" role="tablist" aria-label="设计稿视图">
+        <button role="tab" aria-selected="true" data-view-target="main">桌面主界面</button>
+        <button role="tab" aria-selected="false" data-view-target="import">导入模型</button>
+        <button role="tab" aria-selected="false" data-view-target="capability">能力配置</button>
+        <button role="tab" aria-selected="false" data-view-target="mobile">移动端</button>
+      </div>
+    </div>
+
+    <div class="artboard-stage" id="stage">
+      <!-- Desktop main -->
+      <div class="artboard view" data-view="main">
+        <div class="app">
+          <header class="system-bar">
+            <div class="brand">
+              <div class="brand-mark"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 7h6v5h9M4 18h6v-6h9" stroke="currentColor" stroke-width="1.7"/><rect x="2.5" y="4.5" width="4" height="4" fill="currentColor"/><rect x="18" y="10" width="4" height="4" fill="currentColor"/><rect x="2.5" y="16" width="4" height="4" fill="currentColor"/></svg></div>
+              <div><div class="brand-name">BuddyMux</div><div class="brand-kicker">LOCAL ROUTER</div></div>
+              <span class="mode-badge">DEMO</span>
+            </div>
+            <div class="gateway-controls">
+              <div class="gateway-fact"><span class="gateway-dot"></span><div><small>GATEWAY</small><strong>运行中</strong></div></div>
+              <span class="gateway-address">127.0.0.1:8781/v1</span>
+              <button class="btn">停止网关</button>
+              <button class="btn icon" title="设置">⚙</button>
+            </div>
+          </header>
+          <div class="demo-banner"><b>DEMO</b><span>临时数据、mock 上游与内存凭据；不会操作真实 WorkBuddy。</span></div>
+          <div class="body-grid">
+            <aside class="rail">
+              <div class="rail-head"><span class="eyebrow">Provider index</span><span class="count-chip">2</span></div>
+              <div class="rail-search">⌕　搜索名称或 code</div>
+              <div class="rail-list">
+                <button class="nav-item"><span class="dot"></span><span class="nav-copy"><strong>所有路由</strong></span><span class="nav-count">5</span></button>
+                <div class="eyebrow rail-label">Upstream connections</div>
+                <button class="nav-item active"><span class="provider-avatar">A</span><span class="nav-copy"><strong>研究上游</strong><code>A · OpenAI Chat</code></span><span class="nav-count">3</span></button>
+                <button class="nav-item"><span class="provider-avatar">B</span><span class="nav-copy"><strong>备用上游</strong><code>B · Responses</code></span><span class="nav-count">2</span></button>
+              </div>
+              <div class="rail-foot"><button class="btn">＋　添加 Provider</button><div class="rail-meta"><span>LOOPBACK ONLY</span><span>127.0.0.1</span></div></div>
+            </aside>
+
+            <main class="workspace">
+              <div class="workspace-head">
+                <div><div class="eyebrow">ROUTE REGISTRY</div><h1>研究上游</h1><p class="meta-line"><code>A</code><span>OpenAI Chat Completions</span><code>https://api.research.test/v1</code></p></div>
+                <div class="head-actions"><button class="btn">编辑 Provider</button><button class="btn">•••</button><button class="btn">＋　添加模型 ▾</button></div>
+              </div>
+              <div class="toolbar">
+                <div class="search">⌕　<input value="" placeholder="搜索 alias 或上游模型 ID" /></div>
+                <div class="segmented"><button class="active">全部</button><button>已启用</button><button>已禁用</button></div>
+                <span class="toolbar-count">5 / 5</span>
+                <button class="btn icon" title="复制本机 Bearer">⚿</button>
+                <button class="btn icon" title="刷新">↻</button>
+              </div>
+              <div class="ledger-wrap">
+                <table class="ledger">
+                  <colgroup><col class="alias-col"/><col class="upstream-col"/><col class="cap-col"/><col class="state-col"/><col class="action-col"/></colgroup>
+                  <thead><tr><th>Route alias</th><th>Upstream model</th><th>Declared capabilities</th><th>Route state</th><th style="text-align:right">Actions</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="route-alias"><span class="pin"></span><div><code>A/gpt-6.2-sol</code><small>研究上游</small></div><button class="copy">复制</button></div></td>
+                      <td><div class="upstream"><span class="arrow">→</span><code>gpt-6.2-sol</code><button class="copy">复制</button></div></td>
+                      <td><div class="cap-main"><span>CTX</span> 128k　<span>OUT</span> 16k</div><div class="cap-tags"><span class="tag">工具 · 支持(上游)</span><span class="tag">视觉 · 未知</span><span class="tag">思考 · 支持(手工)</span></div></td>
+                      <td><span class="switch on"></span><div class="state-text on">已启用 · 将同步</div></td>
+                      <td><div class="row-actions"><button class="link-btn">配置</button><button class="link-btn danger">删除</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><div class="route-alias"><span class="pin off"></span><div><code>B/gpt-6.2-sol</code><small>备用上游</small></div><button class="copy">复制</button></div></td>
+                      <td><div class="upstream"><span class="arrow">→</span><code>gpt-6.2-sol</code><button class="copy">复制</button></div></td>
+                      <td><div class="cap-main"><span>CTX</span> 256k　<span>OUT</span> 32k</div><div class="cap-tags"><span class="tag">工具 · 支持(上游)</span><span class="tag">视觉 · 支持(默认)</span><span class="tag">思考 · 未知</span></div></td>
+                      <td><span class="switch"></span><div class="state-text off">已禁用</div></td>
+                      <td><div class="row-actions"><button class="link-btn">配置</button><button class="link-btn danger">删除</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><div class="route-alias"><span class="pin"></span><div><code>A/claude-sonnet-4</code><small>研究上游</small></div><button class="copy">复制</button></div></td>
+                      <td><div class="upstream"><span class="arrow">→</span><code>claude-sonnet-4-20250514</code><button class="copy">复制</button></div></td>
+                      <td><div class="cap-main"><span>CTX</span> 200k　<span>OUT</span> 32k</div><div class="cap-tags"><span class="tag">工具 · 支持(手工)</span><span class="tag">视觉 · 支持(上游)</span><span class="tag">思考 · 支持(上游)</span></div></td>
+                      <td><span class="switch on"></span><div class="state-text on">已启用 · 将同步</div></td>
+                      <td><div class="row-actions"><button class="link-btn">配置</button><button class="link-btn danger">删除</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><div class="route-alias"><span class="pin"></span><div><code>A/gemini-2.5-pro</code><small>研究上游</small></div><button class="copy">复制</button></div></td>
+                      <td><div class="upstream"><span class="arrow">→</span><code>gemini-2.5-pro-preview-06-05</code><button class="copy">复制</button></div></td>
+                      <td><div class="cap-main"><span>CTX</span> 未知　<span>OUT</span> 未知</div><div class="cap-tags"><span class="tag">工具 · 未知</span><span class="tag">视觉 · 未知</span><span class="tag">思考 · 未知</span></div></td>
+                      <td><span class="switch on"></span><div class="state-text on">已启用 · 将同步</div></td>
+                      <td><div class="row-actions"><button class="link-btn">配置</button><button class="link-btn danger">删除</button></div></td>
+                    </tr>
+                    <tr>
+                      <td><div class="route-alias"><span class="pin"></span><div><code>B/deepseek-chat</code><small>备用上游</small></div><button class="copy">复制</button></div></td>
+                      <td><div class="upstream"><span class="arrow">→</span><code>deepseek-chat</code><button class="copy">复制</button></div></td>
+                      <td><div class="cap-main"><span>CTX</span> 64k　<span>OUT</span> 8k</div><div class="cap-tags"><span class="tag">工具 · 支持(默认)</span><span class="tag">视觉 · 未知</span><span class="tag">思考 · 未知</span></div></td>
+                      <td><span class="switch on"></span><div class="state-text on">已启用 · 将同步</div></td>
+                      <td><div class="row-actions"><button class="link-btn">配置</button><button class="link-btn danger">删除</button></div></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </main>
+
+            <aside class="config-rail">
+              <div class="config-head"><div class="eyebrow">CONFIGURATION ROUTE</div><h2>从定义到可用配置</h2><p>每一步独立确认，不自动推进。</p></div>
+              <div class="version-track">
+                <div class="version-node"><div class="num">01 · SAVED</div><h3>已保存</h3><div class="version-value">v12</div><div class="version-state">本地配置已持久化</div><div class="version-detail">最新定义；尚未自动应用或同步。</div></div>
+                <div class="version-node pending"><div class="num">02 · GATEWAY</div><h3>网关应用</h3><div class="version-value">v11</div><div class="version-state">与已保存版本不同，待应用</div><div class="version-detail">最后确认应用 v11；网关运行中是独立事实。</div></div>
+                <div class="version-node pending"><div class="num">03 · WORKBUDDY</div><h3>WorkBuddy 文件</h3><div class="version-value">v10</div><div class="version-state">与已保存版本不同，待同步</div><div class="version-detail">最后确认同步 v10；客户端刷新尚未确认。</div></div>
+              </div>
+              <div class="config-actions">
+                <div class="sync-count"><span>下次同步范围</span><strong>4 条</strong></div>
+                <button class="btn full">应用到网关 <span>02</span></button>
+                <button class="btn primary full">同步到 WorkBuddy <span>03</span></button>
+                <div class="rail-note">关闭管理页不会停止网关。保存只承诺持久化，不自动应用或同步。</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+
+      <!-- Import dialog -->
+      <div class="artboard view" data-view="import" hidden>
+        <div class="app" style="opacity:.72">
+          <header class="system-bar"><div class="brand"><div class="brand-mark">◆</div><div class="brand-name">BuddyMux</div></div></header>
+          <div class="body-grid" style="grid-template-columns:232px 1fr 304px"></div>
+        </div>
+        <div class="overlay">
+          <div class="sheet">
+            <div class="sheet-head"><div><div class="eyebrow">MODEL DISCOVERY · A</div><h2>从上游导入模型</h2></div><button class="btn icon">×</button></div>
+            <div class="sheet-body">
+              <div class="sheet-section-title"><h3>选择模型 → 确认 alias 映射</h3><span class="sheet-note">模型列表不是能力实测；能力声明可导入后再手工调整。</span></div>
+              <div class="import-grid">
+                <div class="model-pane">
+                  <div class="field">⌕　搜索模型 ID</div>
+                  <div class="sheet-note" style="margin:10px 0 4px;display:flex;justify-content:space-between"><span>已选 3 项 / 找到 28 项</span><button class="link-btn">仅选当前筛选结果</button></div>
+                  <div class="model-list">
+                    <div class="model-row sel"><span class="check on">✓</span><code>gpt-6.2-sol</code></div>
+                    <div class="model-row sel"><span class="check on">✓</span><code>claude-sonnet-4-20250514</code></div>
+                    <div class="model-row"><span class="check"></span><code>o3</code></div>
+                    <div class="model-row sel"><span class="check on">✓</span><code>gemini-2.5-pro-preview-06-05</code><span class="added">已添加</span></div>
+                    <div class="model-row"><span class="check"></span><code>deepseek-chat</code></div>
+                    <div class="model-row"><span class="check"></span><code>qwen-plus</code></div>
+                    <div class="model-row"><span class="check"></span><code>glm-4.5</code></div>
+                  </div>
+                </div>
+                <div class="mapping-pane">
+                  <div class="sheet-section-title"><h3>确认映射</h3><span class="sheet-note">上游 ID 与 modelCode 独立</span></div>
+                  <div class="mapping-list">
+                    <div class="mapping-card"><label>上游 ID</label><code>gpt-6.2-sol</code><div class="mapping-arrow">↓ 可编辑 modelCode</div><div class="mapping-code">gpt-6.2-sol</div><div class="alias-preview">完整 alias：<code>A/gpt-6.2-sol</code></div></div>
+                    <div class="mapping-card"><label>上游 ID</label><code>claude-sonnet-4-20250514</code><div class="mapping-arrow">↓ 可编辑 modelCode</div><div class="mapping-code">claude-sonnet-4</div><div class="alias-preview">完整 alias：<code>A/claude-sonnet-4</code></div></div>
+                    <div class="mapping-card"><label>上游 ID</label><code>gemini-2.5-pro-preview-06-05</code><div class="mapping-arrow">↓ 可编辑 modelCode</div><div class="mapping-code">gemini-2.5-pro</div><div class="alias-preview">完整 alias：<code>A/gemini-2.5-pro</code> · <span style="color:var(--pending)">会覆盖现有 code，需修改</span></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="sheet-foot"><span class="sheet-note">本次将添加 3 个模型 · 新路由默认启用</span><div class="sheet-foot-right"><button class="btn">关闭</button><button class="btn primary">添加 3 个模型</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Capability drawer -->
+      <div class="artboard view" data-view="capability" hidden>
+        <div class="app" style="opacity:.72">
+          <header class="system-bar"><div class="brand"><div class="brand-mark">◆</div><div class="brand-name">BuddyMux</div></div></header>
+          <div class="body-grid" style="grid-template-columns:232px 1fr 304px"></div>
+        </div>
+        <div class="drawer-overlay">
+          <div class="drawer">
+            <div class="sheet-head"><div><div class="eyebrow">ROUTE CAPABILITIES</div><h2>配置能力</h2></div><button class="btn icon">×</button></div>
+            <div class="drawer-body">
+              <div class="identity"><code>A/gpt-6.2-sol</code><p>上游 ID：<code>gpt-6.2-sol</code></p></div>
+              <div class="notice">这里记录能力声明，不代表已通过真实请求验证。保存只修改操作过的字段，并保留其它字段的来源。</div>
+              <div class="form-section"><h3>01 · 上下文与输出</h3><div class="form-grid"><div class="form-field"><label>上下文上限（token）</label><input value="128000" /><div class="source"><span>来源</span><b>上游声明</b></div></div><div class="form-field"><label>最大输出（token）</label><input value="16000" /><div class="source"><span>来源</span><b>手工 · 未保存</b></div></div></div></div>
+              <div class="form-section"><h3>02 · 输入与输出模态</h3><div class="form-field"><label>输入模态</label><select><option>text, image</option></select><div class="source"><span>来源</span><b>模型默认</b></div></div><div class="form-field" style="margin-top:12px"><label>输出模态</label><select><option>text</option></select><div class="source"><span>来源</span><b>未知</b></div></div></div>
+              <div class="form-section"><h3>03 · 工具与思考</h3><div class="form-field"><label>工具调用</label><select><option>支持</option></select><div class="source"><span>来源 · 上游声明</span><button class="link-btn">设为手工</button></div></div><div class="form-field" style="margin-top:12px"><label>思考支持</label><select><option>支持</option></select><div class="source"><span>来源 · 手工</span><button class="link-btn">设为手工</button></div></div><div style="margin-top:12px"><span class="eyebrow">可接受的思考强度</span><div class="choice-row" style="margin-top:8px"><span class="choice">low</span><span class="choice active">medium</span><span class="choice active">high</span></div></div></div>
+            </div>
+            <div class="sheet-foot"><span class="sheet-note">有未保存更改；保存不会自动应用或同步。</span><div class="sheet-foot-right"><button class="btn">放弃更改</button><button class="btn primary">保存能力</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile -->
+      <div class="artboard mobile-board view" data-view="mobile" hidden>
+        <div class="mobile-app">
+          <div class="mobile-bar"><div class="mobile-brand"><div class="brand-name" style="font-size:16px">BuddyMux</div><span class="mode-badge">DEMO</span></div><div class="mobile-gateway"><span style="font-size:11px;color:var(--ink-2)">● 网关运行中</span><div><button class="btn small">停止</button> <button class="btn small icon">⚙</button></div></div></div>
+          <div class="mobile-demo">演示模式 · 临时数据与模拟回执，不修改真实 WorkBuddy。</div>
+          <div class="mobile-versions"><div class="mobile-version"><span>01 已保存</span><strong>v12</strong></div><div class="mobile-version"><span>02 网关应用</span><strong class="pending">v11 · 待应用</strong></div><div class="mobile-version"><span>03 WorkBuddy</span><strong class="pending">v10 · 待同步</strong></div></div>
+          <div class="mobile-main">
+            <div class="eyebrow">ROUTE REGISTRY</div><h1>所有路由</h1>
+            <div class="mobile-search">⌕　搜索 alias 或上游模型 ID</div>
+            <div class="route-card"><header><code class="alias">A/gpt-6.2-sol</code><button class="copy">复制</button></header><div class="upstream-box">→ <code>gpt-6.2-sol</code></div><div class="mobile-caps">CTX 128k · OUT 16k<br/>工具 支持(上游) · 视觉 未知 · 思考 支持(手工)</div><footer><span style="font-size:10px;color:#256a4f;font-weight:700">已启用 · 将同步</span><span><button class="link-btn">配置</button><button class="link-btn danger">删除</button></span></footer></div>
+            <div class="route-card"><header><code class="alias">B/gpt-6.2-sol</code><button class="copy">复制</button></header><div class="upstream-box">→ <code>gpt-6.2-sol</code></div><div class="mobile-caps">CTX 256k · OUT 32k<br/>工具 支持(上游) · 视觉 支持(默认) · 思考 未知</div><footer><span style="font-size:10px;color:var(--ink-2);font-weight:700">已禁用</span><span><button class="link-btn">配置</button><button class="link-btn danger">删除</button></span></footer></div>
+          </div>
+          <div class="mobile-dock"><div style="font-size:10px;color:var(--ink-2)">将同步 4 条已启用路由 · 客户端刷新未确认</div><button class="btn">应用到网关</button><button class="btn primary">同步到 WorkBuddy</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="prototype-note">说明：这是静态高保真设计稿，用内嵌 CSS 保证离线可直接查看；正式 Vue 实现将使用 Tailwind CSS 工具类，并保留 <code>bm-route-row</code>、<code>bm-version-node</code> 等业务语义类。演示数据仅用于表达视觉与交互层级，不代表真实运行回执。</p>
+  </div>
+  <script>
+    const tabs = [...document.querySelectorAll('[data-view-target]')];
+    const views = [...document.querySelectorAll('.view')];
+    function show(name) {
+      tabs.forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.viewTarget === name)));
+      views.forEach(view => { view.hidden = view.dataset.view !== name; });
+      fit();
+    }
+    tabs.forEach(tab => tab.addEventListener('click', () => show(tab.dataset.viewTarget)));
+
+    function fit() {
+      const stage = document.getElementById('stage');
+      const active = views.find(view => !view.hidden);
+      if (!active) return;
+      const available = stage.clientWidth;
+      const baseWidth = active.classList.contains('mobile-board') ? 390 : 1440;
+      const scale = Math.min(1, available / baseWidth);
+      active.style.transform = `scale(${scale})`;
+      let wrap = active.parentElement.querySelector('.stage-wrap');
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.className = 'stage-wrap';
+        active.parentNode.insertBefore(wrap, active);
+        wrap.appendChild(active);
+      }
+      wrap.style.width = `${baseWidth * scale}px`;
+      wrap.style.height = `${active.offsetHeight * scale}px`;
+    }
+    window.addEventListener('resize', fit);
+    show('main');
+  </script>
+</body>
+</html>

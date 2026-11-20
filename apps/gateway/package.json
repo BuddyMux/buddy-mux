@@ -1,0 +1,8 @@
+{
+  "name": "@buddymux/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/app.ts", "./*": "./src/*.ts" },
+  "dependencies": { "@buddymux/contracts": "workspace:*", "@buddymux/core": "workspace:*", "fastify": "5.12.8" }
+}

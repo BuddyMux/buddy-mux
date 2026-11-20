@@ -1,0 +1,79 @@
+# ============================================================
+# BuddyMux — pnpm monorepo / Node 22 + TypeScript / Vite + Vue 3
+# 说明：pnpm-lock.yaml 是确定性安装依据，必须提交，勿忽略。
+# ============================================================
+
+# --- 依赖 ---
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+
+# --- 构建产物（apps/web 经 vite build 输出到 dist）---
+dist/
+build/
+out/
+apps/*/dist/
+packages/*/dist/
+*.tsbuildinfo
+
+# --- 日志 ---
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- 本地运行态 / SQLite（可能含本机网关 token，属私密文件）---
+# 演示与真实模式都会在 dataDir 下生成 state.db 及其 WAL/SHM
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+data/
+.data/
+runtime/
+state.db
+
+# --- 环境变量与私密配置 ---
+# 真实上游 API Key 存系统凭据库；WorkBuddy 配置与备份含本机 token
+.env
+.env.*
+!.env.example
+!.env.sample
+*.local
+*.local.*
+config.local.json
+
+# --- 测试 / 覆盖率 / 缓存暂存 ---
+coverage/
+.nyc_output/
+.vite/
+.tmp/
+tmp/
+temp/
+
+# --- 编辑器与 IDE（保留团队共享的扩展推荐）---
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# --- 操作系统 ---
+.DS_Store
+.DS_Store?
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# --- 密钥类文件兜底（如误落入仓库）---
+*.pem
+*.key

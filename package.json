@@ -1,0 +1,20 @@
+{
+  "name": "buddymux",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.0.4",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "start": "tsx apps/cli/src/index.ts start",
+    "dev": "tsx apps/cli/src/index.ts start --demo",
+    "doctor": "tsx apps/cli/src/index.ts doctor",
+    "build": "pnpm --filter @buddymux/web build",
+    "test": "node scripts/test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
