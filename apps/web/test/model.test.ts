@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { capabilitiesDraft, deriveDefaultEffort, filterRoutes, loadView, mappingErrors, parseModelIds, providerDraft, routeInput, serializeCapabilities, serializeProvider, suggestModelCode, versionState } from '../src/model.ts';
+import { capabilitiesDraft, configurationStatus, deriveDefaultEffort, filterRoutes, loadView, mappingErrors, parseModelIds, providerDraft, routeInput, savedFeedback, serializeCapabilities, serializeProvider, suggestModelCode, versionState } from '../src/model.ts';
+import type { AppState } from '../src/api.ts';
 
 import type { CapabilityKey, CapabilitySource, ModelRoute } from '@buddymux/contracts';
 import * as model from '../src/model.ts';
@@ -12,6 +13,115 @@ const route = { id: 'r1', providerId: 'p1', modelCode: 'org-model', upstreamMode
 test('版本只比较相等，未应用与旧快照不伪装对齐', () => {
   assert.deepEqual(versionState({ saved: 2, applied: 3, synced: null }), { applied: 'different', synced: 'never', aligned: false });
   assert.deepEqual(versionState({ saved: 2, applied: 2, synced: 2 }), { applied: 'same', synced: 'same', aligned: true });
+});
+
+function configurationFixture(): AppState {
+  return {
+    mode: 'real', providers: [], routes: [], versions: { saved: 2, applied: 2, synced: 2 },
+    gateway: { state: 'running', version: 2, port: 0, error: null, configurationError: null },
+    workbuddy: { path: '', lastBackup: null, lastError: null, clientRefresh: 'unverified' }, lastError: null,
+  };
+}
+
+test('网关只有运行中且运行快照和应用回执都匹配才确认生效', () => {
+  const state = configurationFixture();
+  assert.deepEqual(configurationStatus(state).gateway, { label: '更改已生效', detail: '网关已确认使用当前配置。', tone: 'success', needsRetry: false });
+  for (const [version, applied] of [[null, 2], [2, null], [1, 2], [2, 1], [3, 2], [2, 3]] as const) {
+    state.gateway.version = version;
+    state.versions.applied = applied;
+    const status = configurationStatus(state).gateway;
+    assert.equal(status.label, '更新待确认');
+    assert.equal(status.tone, 'pending');
+    assert.equal(status.needsRetry, true);
+  }
+});
+
+test('网关配置失败优先于旧回执，不保证旧配置继续服务', () => {
+  const state = configurationFixture();
+  state.gateway.configurationError = '未收到应用回执';
+  for (const gatewayState of ['running', 'error', 'stopped'] as const) {
+    state.gateway.state = gatewayState;
+    const status = configurationStatus(state).gateway;
+    assert.equal(status.label, '更改未生效');
+    assert.equal(status.tone, 'danger');
+    assert.match(status.detail, /^配置已保存，但网关未确认更新。未收到应用回执$/);
+    assert.doesNotMatch(status.detail, /旧版|继续运行/);
+    assert.equal(status.needsRetry, gatewayState === 'running');
+  }
+});
+
+test('网关停止、过渡和不可用状态不借历史回执宣称生效', () => {
+  const state = configurationFixture();
+  state.gateway.state = 'stopped';
+  assert.deepEqual(configurationStatus(state).gateway, { label: '已停止', detail: '配置已保存，启动网关时会加载。', tone: 'neutral', needsRetry: false });
+  for (const gatewayState of ['starting', 'stopping'] as const) {
+    state.gateway.state = gatewayState;
+    const status = configurationStatus(state).gateway;
+    assert.equal(status.label, gatewayState === 'starting' ? '正在启动' : '正在停止');
+    assert.equal(status.tone, 'pending');
+    assert.equal(status.needsRetry, false);
+  }
+  state.gateway.state = 'error';
+  state.gateway.error = '网关启动失败';
+  assert.equal(configurationStatus(state).gateway.label, '网关不可用');
+  assert.match(configurationStatus(state).gateway.detail, /网关启动失败/);
+});
+
+test('WorkBuddy以无需更新表达配置投影一致，错误先于相等回执', () => {
+  const state = configurationFixture();
+  assert.deepEqual(configurationStatus(state).workbuddy, { label: '无需更新', detail: '当前配置无需再次写入 WorkBuddy。', tone: 'success', needsRetry: false });
+  assert.doesNotMatch(configurationStatus(state).workbuddy.detail, /已刷新|已加载|已同步/);
+  for (const synced of [null, 1, 3]) {
+    state.versions.synced = synced;
+    assert.equal(configurationStatus(state).workbuddy.label, synced === null ? '尚未接入' : '需要更新');
+  }
+  for (const synced of [null, 1, 2]) {
+    state.versions.synced = synced;
+    state.workbuddy.lastError = '目标文件正忙';
+    const status = configurationStatus(state).workbuddy;
+    assert.equal(status.label, '更新未完成');
+    assert.equal(status.tone, 'danger');
+    assert.equal(status.needsRetry, true);
+    assert.match(status.detail, /尚未确认 WorkBuddy 配置更新成功。目标文件正忙/);
+  }
+});
+
+test('保存反馈区分已保存、网关生效与WorkBuddy部分失败', () => {
+  const state = configurationFixture();
+  assert.deepEqual(savedFeedback(state), { message: '更改已保存。网关更改已生效；WorkBuddy 配置无需更新。', tone: 'success' });
+  state.gateway.configurationError = '应用未确认';
+  assert.equal(savedFeedback(state, '模型能力').tone, 'error');
+  assert.match(savedFeedback(state, '模型能力').message, /^模型能力已保存。网关未确认更新/);
+  assert.doesNotMatch(savedFeedback(state).message, /更改已生效/);
+  state.workbuddy.lastError = '目标文件正忙';
+  assert.match(savedFeedback(state).message, /网关未确认更新.*WorkBuddy 配置更新未完成/);
+  state.gateway.configurationError = null;
+  assert.equal(savedFeedback(state).tone, 'error');
+  assert.match(savedFeedback(state).message, /网关更改已生效.*WorkBuddy 配置更新未完成/);
+});
+
+test('保存到已停止的网关是正常保存，待确认不伪装为生效', () => {
+  const state = configurationFixture();
+  state.gateway.state = 'stopped';
+  state.versions.synced = null;
+  assert.equal(savedFeedback(state).tone, 'success');
+  assert.match(savedFeedback(state).message, /启动时会加载.*WorkBuddy 尚未接入/);
+  state.gateway.state = 'running';
+  state.gateway.version = null;
+  state.versions.synced = 1;
+  assert.match(savedFeedback(state).message, /网关更新待确认.*WorkBuddy 配置需要更新/);
+  state.gateway.state = 'error';
+  assert.equal(savedFeedback(state).tone, 'error');
+  assert.match(savedFeedback(state).message, /更改已保存。网关不可用/);
+});
+
+test('演示状态及保存反馈明确标记临时配置', () => {
+  const state = configurationFixture();
+  state.mode = 'demo';
+  const status = configurationStatus(state);
+  assert.match(status.gateway.detail, /^演示模式：/);
+  assert.match(status.workbuddy.detail, /仅临时演示配置，不是你的 WorkBuddy 配置/);
+  assert.match(savedFeedback(state).message, /^演示模式：更改已保存/);
 });
 
 test('首次读取失败与真实空配置分开', () => {

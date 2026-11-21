@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api, parseAppState, type AppState } from '../api';
-import { confirmDiscard, errorMessage } from '../model';
+import { configurationStatus, confirmDiscard, errorMessage, savedFeedback } from '../model';
 import { confirm, notify } from '../feedback';
 import { appearancePreference, appearanceSaveError, resolvedAppearance, setAppearancePreference } from '../appearance';
 import UiButton from './UiButton.vue';
@@ -122,7 +122,8 @@ async function importConfig() {
     const next = parseAppState(await api.post<AppState>('/api/import', payload));
     emit('imported', next);
     importText.value = '';
-    notify(`${props.state.mode === 'demo' ? '演示配置' : '配置'}已导入并保存；尚需检查应用与同步版本。`);
+    const feedback = savedFeedback(next, props.state.mode === 'demo' ? '演示配置导入' : '配置导入');
+    notify(feedback.message, feedback.tone);
   } catch (cause) { error.value = `导入未完成，输入已保留。${errorMessage(cause)}`; }
   finally { busy.value = ''; }
 }
@@ -163,7 +164,7 @@ async function importConfig() {
         <p v-if="state.mode === 'demo'" class="mt-2 text-caption text-bm-pending">临时演示配置，不是你的 WorkBuddy 配置。</p>
         <div class="bm-readonly mt-4"><span class="block text-caption font-semibold">当前同步目标（CLI 指定，只读）</span><code class="bm-break-anywhere mt-2 block text-caption">{{ state.workbuddy.path || '未指定同步路径' }}</code><UiButton v-if="state.workbuddy.path" variant="quiet" size="sm" class="mt-2" @click="copy(state.workbuddy.path)">复制路径</UiButton></div>
         <p class="bm-field-help">要更改同步目标，请使用 CLI 的同步路径参数重新启动。界面不会修改同步位置。</p>
-        <dl class="mt-4 bm-settings-facts grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] gap-y-4 text-caption"><dt class="text-bm-secondary">最后同步版本</dt><dd class="m-0">{{ state.versions.synced === null ? '尚未同步' : `v${state.versions.synced}` }}</dd><dt class="text-bm-secondary">真实备份回执</dt><dd class="bm-break-anywhere m-0 font-mono">{{ state.workbuddy.lastBackup || '尚无备份回执' }}<UiButton v-if="state.workbuddy.lastBackup" variant="quiet" size="sm" class="ml-2" @click="copy(state.workbuddy.lastBackup)">复制备份位置</UiButton></dd><dt class="text-bm-secondary">客户端刷新</dt><dd class="m-0">尚未确认</dd></dl>
+        <dl class="mt-4 bm-settings-facts grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] gap-y-4 text-caption"><dt class="text-bm-secondary">接入状态</dt><dd class="m-0">{{ configurationStatus(state).workbuddy.label }}</dd><dt class="text-bm-secondary">真实备份回执</dt><dd class="bm-break-anywhere m-0 font-mono">{{ state.workbuddy.lastBackup || '尚无备份回执' }}<UiButton v-if="state.workbuddy.lastBackup" variant="quiet" size="sm" class="ml-2" @click="copy(state.workbuddy.lastBackup)">复制备份位置</UiButton></dd><dt class="text-bm-secondary">客户端刷新</dt><dd class="m-0">尚未确认</dd></dl>
         <p v-if="state.workbuddy.lastError" class="bm-break-anywhere mt-3 text-caption text-bm-danger">未确认上次同步成功：{{ state.workbuddy.lastError }}</p>
       </section>
 

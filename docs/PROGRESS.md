@@ -1,11 +1,11 @@
 # 实施记录
 
-## 2026-11-21 · 思考模型同步策略
+## 2026-11-21 · 思考开关排查与撤回错误实现
 
 - 只读核对真实 `models.json`：`ddd/gpt-6.1-sol`、`ddd/gpt-6.1-terra`、`ddd/gpt-6.2-astra` 均已声明支持思考和默认强度 high；`ddd/gpt-6.2-sol` 无已知能力。未记录凭据或安装 owner。
-- 读取已安装 WorkBuddy 客户端消费代码：`defaultEffort` 仅定义强度；可切换模型生成 off/on 两项，菜单去重优先 off，手动开关另存按模型的偏好。仅支持思考模式 `onlyReasoning` 会隐藏关闭入口；用户已明确选择支持思考的始终开启。
-- `createEntries` 为已知支持思考的路由投影 `onlyReasoning: true`，并加入受管字段以便后续 false/unknown 时清理旧值。不猜测未知模型，不修改上游能力与网关透传。新增回归覆盖开启、否定、未知、旧字段清理、外部条目保留与原始能力不变。
-- 聚焦验证：`node scripts/test.mjs packages/workbuddy-adapter/test/adapter.test.ts` **20/20 通过**。未运行 build/typecheck、Git、部署或真实推理。真实配置写入与客户端刷新验收单独处理，不计入本轮测试结果。
+- 已安装客户端消费代码表明：`defaultEffort` 仅定义强度；可切换模型生成 off/on 两项，菜单去重优先 off；手动开关和强度另存按模型的客户端偏好。`onlyReasoning` 会隐藏关闭入口，不能替代“首次默认开、以后可关闭”。未读取真实客户端偏好，未实测刷新或真实请求。
+- 曾误把用户的首次默认开启意图实现为每次投影 `onlyReasoning: true`。用户澄清最终使用以 WorkBuddy 为准，后续同步不得重置其开关/强度；已撤回该源码、测试及架构变更，恢复原有同步行为，首次默认开启方案未实现。
+- 真实配置仅创建了完整备份，尚未写入任何模型字段；最终与本轮备份逐字节比对一致。撤回后重新运行 `node scripts/test.mjs packages/workbuddy-adapter/test/adapter.test.ts`，原有 **19/19 通过**。适配器 20/20 是撤回前的临时实现测试结果，不作为最终版本验收。未运行 build/typecheck、Git、部署或真实推理。
 
 ## 2026-11-21 · 设置截图反馈修正
 

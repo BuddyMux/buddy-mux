@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { DropdownMenuItem } from 'reka-ui';
 import type { ModelRoute, PublicProvider } from '@buddymux/contracts';
 import { api, parseAppState, type AppState } from './api';
-import { errorMessage, filterRoutes, loadView, versionState } from './model';
+import { configurationStatus, errorMessage, filterRoutes, loadView, savedFeedback, versionState } from './model';
 import { confirm, notify } from './feedback';
 import ProviderDialog from './components/ProviderDialog.vue';
 import DiscoverDialog from './components/DiscoverDialog.vue';
@@ -55,8 +55,10 @@ const view = computed(() => loadView(state.value, loading.value, readError.value
 const selectedProvider = computed(() => state.value?.providers.find(provider => provider.id === selected.value));
 const providerRoutes = computed(() => state.value?.routes.filter(route => !selected.value || route.providerId === selected.value) ?? []);
 const visibleRoutes = computed(() => filterRoutes(state.value?.routes ?? [], { providerId: selected.value, query: query.value, status: status.value }));
-const enabledCount = computed(() => state.value?.routes.filter(route => route.enabled).length ?? 0);
+const enabledCount = computed(() => state.value?.routes.filter(route => route.enabled && state.value?.providers.some(provider => provider.id === route.providerId && provider.enabled)).length ?? 0);
 const versions = computed(() => state.value ? versionState(state.value.versions) : null);
+const connection = computed(() => state.value ? configurationStatus(state.value) : null);
+const syncLabel = computed(() => actionErrors.sync || state.value?.workbuddy.lastError ? '重试同步…' : versions.value?.synced === 'same' ? '重新同步…' : state.value?.mode === 'demo' ? '演示同步…' : '同步到 WorkBuddy…');
 const modalOpen = computed(() => providerOpen.value || !!discovering.value || !!editingRoute.value || settingsOpen.value || syncOpen.value || providerPicker.value || mobileNav.value);
 const gatewayLabels = { stopped: '已停止', starting: '启动中…', running: '运行中', stopping: '停止中…', error: '启动失败 / 状态待确认' };
 const gatewayBusy = computed(() => !!actionBusy.start || !!actionBusy.stop || !!actionBusy.apply || state.value?.gateway.state === 'starting' || state.value?.gateway.state === 'stopping');
@@ -64,16 +66,15 @@ const defaultEndpoint = computed(() => state.value?.mode === 'demo' ? state.valu
 const selectedProtocol = computed(() => selectedProvider.value?.protocol === 'responses' ? 'OpenAI Responses' : 'OpenAI Chat Completions');
 const applyDisabledReason = computed(() => {
   if (!state.value) return '配置尚未读取';
-  if (gatewayBusy.value) return '网关操作进行中';
-  if (state.value.gateway.state !== 'running') return '网关未运行，请先启动';
-  if (modalOpen.value) return '请先关闭当前弹窗';
-  if (versions.value?.applied === 'same' && !actionErrors.apply) return '已应用到当前保存版本';
+  if (gatewayBusy.value || mutations.value > 0) return '正在处理配置';
+  if (state.value.gateway.state !== 'running') return '请启动网关以使用已保存配置';
+  if (modalOpen.value) return '请先完成当前编辑';
   return '';
 });
 const syncDisabledReason = computed(() => {
   if (!state.value) return '配置尚未读取';
   if (modalOpen.value) return '请先关闭当前弹窗';
-  if (actionBusy.sync) return '正在同步';
+  if (actionBusy.sync || gatewayBusy.value || mutations.value > 0) return '正在处理配置';
   if (!state.value.workbuddy.path) return 'CLI 未指定同步路径';
   return '';
 });
@@ -133,7 +134,12 @@ function schedulePoll() {
 }
 function createProvider() { mobileNav.value = false; editingProvider.value = null; providerOpen.value = true; }
 function editProvider() { if (!selectedProvider.value) return; editingProvider.value = JSON.parse(JSON.stringify(selectedProvider.value)) as PublicProvider; providerOpen.value = true; }
-async function providerSaved(id?: string) { providerOpen.value = false; editingProvider.value = null; if (id) selected.value = id; await refresh(); notify('Provider 已保存。网关应用与文件同步分别记录。'); }
+function notifySaved(subject: string) {
+  if (!state.value) return;
+  const feedback = savedFeedback(state.value, subject);
+  notify(feedback.message, feedback.tone);
+}
+async function providerSaved(id?: string) { providerOpen.value = false; editingProvider.value = null; if (id) selected.value = id; notifySaved('Provider'); await refresh(); }
 function chooseProvider(id: string) { selected.value = id; mobileNav.value = false; query.value = ''; }
 function addModels(manual: boolean) {
   if (!state.value?.providers.length) { createProvider(); return; }
@@ -150,7 +156,7 @@ function confirmProviderPicker() {
   discovering.value = { provider, manual: pendingManual.value };
 }
 function openRoute(route: ModelRoute) { editingRoute.value = JSON.parse(JSON.stringify(route)) as ModelRoute; }
-async function routeSaved() { editingRoute.value = null; await refresh(); notify('能力声明已保存；不代表上游已验证。'); }
+async function routeSaved() { editingRoute.value = null; notifySaved('能力声明'); await refresh(); }
 async function copy(value: string, successMessage = '已复制完整原值') {
   try { await navigator.clipboard.writeText(value); notify(successMessage); }
   catch { operationError.value = '无法访问剪贴板，请选中文字手动复制。'; }
@@ -173,7 +179,7 @@ async function changeRoute(route: ModelRoute, field: 'enabled', value: boolean) 
   try {
     await api.request<AppState>(`/api/routes/${encodeURIComponent(route.id)}`, { method: 'PUT', body: JSON.stringify({ [field]: value }) });
     await refresh();
-    notify(value ? '已启用：该路由将进入网关与 WorkBuddy，请查看应用与同步版本。' : '已停用：该路由将从网关与下次同步的 WorkBuddy 配置中移除。');
+    notifySaved(value ? '启用设置' : '停用设置');
   } catch (cause) { rowErrors[route.id] = `保存失败，保留最后确认状态。${errorMessage(cause)}`; }
   finally { rowBusy[route.id] = false; }
 }
@@ -181,7 +187,7 @@ async function removeRoute(route: ModelRoute) {
   if (rowBusy[route.id]) return;
   const ok = await confirm({
     title: `删除 ${route.alias}？`,
-    message: '将删除保存的路由。网关需应用、WorkBuddy 需同步后才更新；不会立即撤销外部状态。',
+    message: '删除后，运行中的网关将自动更新，新请求不能再使用此路由。同步到 WorkBuddy 后，才会移除客户端配置中的本工具条目。',
     confirmLabel: '删除路由',
     cancelLabel: '保留路由',
     tone: 'danger',
@@ -192,7 +198,7 @@ async function removeRoute(route: ModelRoute) {
   try {
     await api.request<AppState>(`/api/routes/${encodeURIComponent(route.id)}`, { method: 'DELETE' });
     await refresh();
-    notify('保存的路由已删除；请检查应用与同步版本。');
+    notifySaved('路由删除');
     document.querySelector<HTMLElement>('#routes-workspace')?.focus();
   } catch (cause) { rowErrors[route.id] = `删除未获确认，保留最后显示状态。${errorMessage(cause)}`; }
   finally { rowBusy[route.id] = false; }
@@ -214,7 +220,7 @@ async function removeProvider() {
   try {
     await api.request<AppState>(`/api/providers/${encodeURIComponent(provider.id)}`, { method: 'DELETE' });
     await refresh();
-    notify('Provider 及关联路由已从保存配置删除。');
+    notifySaved('Provider 及关联路由删除');
     document.querySelector<HTMLElement>('#routes-workspace')?.focus();
   } catch (cause) { operationError.value = `Provider 删除未完成。${errorMessage(cause)}`; }
   finally { actionBusy.deleteProvider = false; }
@@ -236,7 +242,7 @@ async function gatewayAction(action: 'start' | 'stop' | 'apply') {
   try {
     const result = await api.post<AppState>(`/api/gateway/${action}`);
     await refresh();
-    if (action === 'apply') notify(result.versions.applied === null ? '已收到应用回执，请查看版本状态。' : `网关已应用 v${result.versions.applied}。`);
+    if (action === 'apply') { actionErrors.start = ''; notify('网关已确认使用最新配置。'); }
     else if (action === 'start') notify(result.gateway.state === 'running' ? '网关已确认运行。关闭此页面不会停止网关。' : '已收到启动回执，请查看网关状态。');
     else notify(result.gateway.state === 'stopped' ? '网关已停止，已写入 WorkBuddy 的条目保留。' : '已收到停止回执，请查看网关状态。');
   } catch (cause) {
@@ -320,7 +326,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
               </div>
             </div>
 
-            <section v-if="!state.providers.length" class="border-t border-bm-line px-6 py-16"><h2 class="mt-5 text-[26px] font-semibold tracking-[-0.035em]">先连接一家上游服务</h2><p class="mt-3 max-w-[560px] text-[14px] leading-7 text-bm-secondary">添加 Provider 后，再选择要提供给 WorkBuddy 的模型。保存、应用到网关、同步文件会分别记录。</p><UiButton variant="primary" class="mt-7" @click="createProvider"><UiIcon name="plus" :size="14" />添加 Provider</UiButton><p v-if="state.mode === 'demo'" class="bm-break-anywhere mt-6 max-w-[600px] text-caption leading-6 text-bm-pending">{{ defaultEndpoint ? '已保留本会话确认的 mock 端点，添加 Provider 时会自动填入。' : '本次尚无可用 mock 地址。请停止并重新启动 CLI 演示环境，再从新登录链接进入；不要填写真实端点。' }}</p></section>
+            <section v-if="!state.providers.length" class="border-t border-bm-line px-6 py-16"><h2 class="mt-5 text-[26px] font-semibold tracking-[-0.035em]">先连接一家上游服务</h2><p class="mt-3 max-w-[560px] text-[14px] leading-7 text-bm-secondary">添加 Provider 后，再选择要提供给 WorkBuddy 的模型。保存后自动更新运行中的网关，再同步模型到 WorkBuddy。</p><UiButton variant="primary" class="mt-7" @click="createProvider"><UiIcon name="plus" :size="14" />添加 Provider</UiButton><p v-if="state.mode === 'demo'" class="bm-break-anywhere mt-6 max-w-[600px] text-caption leading-6 text-bm-pending">{{ defaultEndpoint ? '已保留本会话确认的 mock 端点，添加 Provider 时会自动填入。' : '本次尚无可用 mock 地址。请停止并重新启动 CLI 演示环境，再从新登录链接进入；不要填写真实端点。' }}</p></section>
 
             <template v-else>
               <div class="flex flex-wrap items-center gap-3 px-6 pb-5">
@@ -340,21 +346,26 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
         </div>
 
         <footer v-if="state" class="bm-command-dock shrink-0 border-t border-bm-line bg-bm-canvas px-6 py-4 workspace:hidden">
-          <div class="flex flex-wrap items-center gap-3"><div class="min-w-0 flex-1"><strong class="block text-caption">将同步全部已启用路由：{{ enabledCount }} 条</strong><span class="mt-0.5 block text-caption text-bm-secondary">{{ state.versions.synced === null ? '尚未同步' : `最后确认同步 v${state.versions.synced}` }} · 客户端刷新尚未确认</span></div><div class="flex gap-2"><UiButton :loading="actionBusy.apply" :disabled="!!applyDisabledReason" :title="applyDisabledReason || '应用当前保存版本到网关'" @click="gatewayAction('apply')">{{ actionErrors.apply ? '重试应用' : '应用到网关' }}</UiButton><UiButton variant="primary" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">{{ actionErrors.sync ? '重试同步' : versions?.synced === 'same' ? state.mode === 'demo' ? '重新演示同步…' : '重新同步…' : state.mode === 'demo' ? '演示同步…' : '同步到 WorkBuddy…' }}</UiButton></div></div>
-          <p v-if="applyDisabledReason || syncDisabledReason" class="mt-2 text-caption leading-4 text-bm-secondary">应用：{{ applyDisabledReason || '可操作' }} · 同步：{{ syncDisabledReason || '可操作' }}</p>
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="min-w-0 flex-1"><strong class="block text-caption">{{ connection?.workbuddy.label }} · {{ enabledCount }} 条可同步路由</strong><span class="mt-1 block text-caption text-bm-secondary">保存后自动更新运行中的网关</span></div>
+            <UiButton v-if="connection?.gateway.needsRetry && state.gateway.state === 'running'" :loading="actionBusy.apply" :disabled="!!applyDisabledReason" @click="gatewayAction('apply')">重试更新网关</UiButton>
+            <UiButton variant="primary" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">{{ syncLabel }}</UiButton>
+          </div>
+          <p v-if="syncDisabledReason" class="mt-2 text-caption text-bm-secondary">{{ syncDisabledReason }}</p>
           <p v-if="actionErrors.apply || actionErrors.sync" class="bm-break-anywhere mt-2 text-caption text-bm-danger" role="alert">{{ actionErrors.apply || actionErrors.sync }}</p>
         </footer>
       </main>
 
-      <aside v-if="state" class="bm-configuration-rail hidden w-[280px] shrink-0 flex-col border-l border-bm-line bg-bm-canvas workspace:flex" aria-label="配置应用与同步">
-        <div class="border-b border-bm-line px-5 py-5"><h2 class="text-ui font-semibold">配置状态</h2><p class="mt-1.5 text-caption leading-5 text-bm-secondary">保存、应用和同步分别确认。</p></div>
-        <div class="min-h-0 flex-1 overflow-y-auto"><StatusStrip orientation="vertical" :state="state" :apply-error="actionErrors.apply || ''" :sync-error="actionErrors.sync || ''" /></div>
+      <aside v-if="state" class="bm-configuration-rail hidden w-[280px] shrink-0 flex-col border-l border-bm-line bg-bm-canvas workspace:flex" aria-label="运行与接入">
+        <div class="border-b border-bm-line px-5 py-5"><h2 class="text-ui font-semibold">运行与接入</h2><p class="mt-1.5 text-caption leading-5 text-bm-secondary">保存即更新，无需手动应用。</p></div>
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <StatusStrip orientation="vertical" :state="state" :apply-error="actionErrors.apply || ''" :sync-error="actionErrors.sync || ''" />
+          <div v-if="connection?.gateway.needsRetry && state.gateway.state === 'running'" class="px-5 pb-5"><UiButton class="w-full" :loading="actionBusy.apply" :disabled="!!applyDisabledReason" @click="gatewayAction('apply')">重试更新网关</UiButton></div>
+          <div v-else-if="state.gateway.state === 'stopped' || state.gateway.state === 'error'" class="px-5 pb-5"><UiButton class="w-full" :loading="actionBusy.start" :disabled="gatewayBusy || modalOpen || mutations > 0" @click="gatewayAction('start')">{{ state.gateway.state === 'error' ? '重新启动网关' : '启动网关' }}</UiButton></div>
+        </div>
         <div class="border-t border-bm-line bg-bm-surface p-5">
-          <div class="mb-4 border-b border-bm-line pb-3"><div class="flex items-baseline justify-between"><span class="text-caption font-semibold">全部已启用路由</span><strong class="font-mono text-[20px] tracking-[-0.04em]">{{ enabledCount }}<span class="ml-1 text-caption font-normal text-bm-secondary">条</span></strong></div><p class="mt-1 text-caption leading-4 text-bm-secondary">不是本次新增数量；同步会写入当前全部启用路由。</p></div>
-          <UiButton v-if="state.gateway.state !== 'running'" class="mb-2 w-full" :loading="actionBusy.start" :disabled="gatewayBusy || modalOpen" @click="gatewayAction('start')">启动网关</UiButton>
-          <UiButton class="mb-1 w-full" :loading="actionBusy.apply" :disabled="!!applyDisabledReason" :title="applyDisabledReason || '应用当前保存版本到网关'" @click="gatewayAction('apply')">应用到网关</UiButton>
-          <p v-if="applyDisabledReason" class="mb-3 text-caption leading-4 text-bm-secondary">原因：{{ applyDisabledReason }}</p>
-          <UiButton variant="primary" class="w-full" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">{{ actionErrors.sync ? '重试同步' : versions?.synced === 'same' ? state.mode === 'demo' ? '重新演示同步…' : '重新同步…' : state.mode === 'demo' ? '演示同步…' : '同步到 WorkBuddy…' }}</UiButton>
+          <p class="mb-3 text-caption text-bm-secondary">{{ enabledCount }} 条路由可提供给 WorkBuddy</p>
+          <UiButton variant="primary" class="w-full" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">{{ syncLabel }}</UiButton>
           <p v-if="syncDisabledReason" class="mt-1 text-caption leading-4 text-bm-secondary">原因：{{ syncDisabledReason }}</p>
           <p v-if="actionErrors.apply || actionErrors.sync" class="bm-break-anywhere mt-3 text-caption leading-5 text-bm-danger" role="alert">{{ actionErrors.apply || actionErrors.sync }}</p>
           <p class="mt-4 border-t border-bm-line pt-3 text-caption leading-5 text-bm-secondary">关闭管理页不会停止网关。同步文件不代表客户端已刷新。</p>
@@ -381,7 +392,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
       <div v-if="state.mode === 'demo'" class="bm-alert bm-alert--warning mb-4"><span class="bm-alert-mark">!</span><span>演示操作：只更新临时配置，不是你的 WorkBuddy 配置。</span></div>
       <div v-if="state.gateway.state !== 'running'" class="bm-alert bm-alert--warning mb-4"><span class="bm-alert-mark">!</span><span>网关当前未运行；即使同步文件，WorkBuddy 暂时也无法调用这些路由。可以继续同步。</span></div>
       <div class="bm-readonly"><span class="block text-caption font-semibold">同步目标（CLI 指定，只读）</span><code class="bm-break-anywhere mt-2 block text-caption">{{ state.workbuddy.path || '未指定同步路径' }}</code></div>
-      <div class="my-5 grid grid-cols-2 border-y border-bm-line py-4"><div><span class="block text-caption text-bm-secondary">已保存版本</span><strong class="mt-1 block font-mono text-[20px]">v{{ state.versions.saved }}</strong></div><div class="border-l border-bm-line pl-5"><span class="block text-caption text-bm-secondary">已启用路由</span><strong class="mt-1 block font-mono text-[20px]">{{ enabledCount }} 条</strong></div></div>
+      <p class="my-5 border-y border-bm-line py-4 text-ui">将同步当前全部 <strong>{{ enabledCount }} 条</strong>可用路由（模型与所属 Provider 均已启用）。</p>
       <p class="text-ui leading-6 text-bm-secondary">仅替换本工具条目，保留其他配置。同步不代表客户端界面已经刷新。</p>
       <p v-if="enabledCount === 0" class="mt-3 text-caption leading-6 text-bm-pending">当前没有启用的路由；同步将清理本工具管理的条目（如有）。</p>
       <div v-if="actionErrors.sync" class="bm-alert bm-alert--error mt-4" role="alert"><span class="bm-alert-mark">!</span><span>{{ actionErrors.sync }}</span></div>

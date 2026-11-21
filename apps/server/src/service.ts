@@ -36,6 +36,7 @@ export class ManagementService {
   private lastError: string | null = null;
   private lastBackup: string | null = null;
   private syncError: string | null = null;
+  private configurationError: string | null = null;
   constructor(
     private readonly repo: Repository,
     private readonly store: CredentialStore,
@@ -56,12 +57,34 @@ export class ManagementService {
     this.tail = result.catch(() => {});
     return result;
   }
+  private workbuddyEntries(definitions: Definitions, version: number, port: number) {
+    const snapshot: RuntimeSnapshot = { version, token: this.token, routes: definitions.routes, providers: definitions.providers.map(provider => ({ ...provider, credentials: { apiKey: '', headers: {} } })) };
+    return createEntries(snapshot, this.repo.installationId(), `http://127.0.0.1:${port}`);
+  }
+  private mutateDefinitions(operation: () => Promise<void> | void) {
+    return this.queued(async () => {
+      const before = this.repo.definitions();
+      const versions = this.repo.versions();
+      const port = this.gateway.status().port;
+      await operation();
+      const version = this.repo.versions().saved;
+      // 已确认投影未变时延续同步水位，不代表写入过新的客户端文件。
+      if (versions.saved === versions.synced && JSON.stringify(this.workbuddyEntries(before, versions.saved, port)) === JSON.stringify(this.workbuddyEntries(this.repo.definitions(), version, port))) {
+        this.repo.markSynced(version);
+      }
+      if (this.gateway.status().state === 'running') {
+        try { await this.applyLatest('apply'); }
+        catch { /* 定义已持久化；应用错误由独立网关状态呈现。 */ }
+      }
+      return this.state();
+    });
+  }
   state() {
     const definitions = this.repo.definitions();
     const gateway = this.gateway.status();
     return {
       mode: this.mode, providers: definitions.providers.map(publicProvider), routes: definitions.routes,
-      versions: this.repo.versions(), gateway: { ...gateway, error: gateway.error ? '网关操作失败，请重试' : null },
+      versions: this.repo.versions(), gateway: { ...gateway, error: gateway.error ? '网关操作失败，请重试' : null, configurationError: this.configurationError },
       workbuddy: { path: this.workbuddyPath, lastBackup: this.lastBackup, lastError: this.syncError, clientRefresh: 'unverified' as const },
       lastError: this.lastError,
     };
@@ -103,17 +126,16 @@ export class ManagementService {
     if (bundle !== undefined && previous?.credentialRef !== newRef) await this.cleanup(previous?.credentialRef ?? null);
   }
   createProvider(input: unknown) {
-    return this.queued(async () => {
+    return this.mutateDefinitions(async () => {
       const data = parse<ReturnType<typeof providerInputSchema.parse>>(providerInputSchema, input);
       this.checkEndpoint(data.endpoint);
       const definitions = this.repo.definitions();
       if (definitions.providers.some(item => item.code === data.code)) conflict();
       await this.saveProvider(definitions, { id: randomUUID(), code: data.code, name: data.name, endpoint: data.endpoint, protocol: data.protocol, enabled: data.enabled, credentialRef: null, headerNames: [], hasCredentials: false }, { apiKey: data.apiKey ?? '', headers: data.headers ?? {} });
-      return this.state();
     });
   }
   updateProvider(id: string, input: unknown) {
-    return this.queued(async () => {
+    return this.mutateDefinitions(async () => {
       const data = parse<ReturnType<typeof providerUpdateSchema.parse>>(providerUpdateSchema, input);
       const definitions = this.repo.definitions();
       const previous = definitions.providers.find(item => item.id === id) ?? missing('Provider');
@@ -128,22 +150,20 @@ export class ManagementService {
       }
       const { apiKey: _, headers: __, ...fields } = data;
       await this.saveProvider(definitions, { ...previous, ...fields }, bundle, previous);
-      return this.state();
     });
   }
   deleteProvider(id: string) {
-    return this.queued(async () => {
+    return this.mutateDefinitions(async () => {
       const definitions = this.repo.definitions();
       const previous = definitions.providers.find(item => item.id === id) ?? missing('Provider');
       this.repo.replace({ providers: definitions.providers.filter(item => item.id !== id), routes: definitions.routes.filter(item => item.providerId !== id) });
       await this.cleanup(previous.credentialRef);
-      return this.state();
     });
   }
   createRoute(input: unknown) { return this.saveRoute(null, input); }
   updateRoute(id: string, input: unknown) { return this.saveRoute(id, input); }
   private saveRoute(id: string | null, input: unknown) {
-    return this.queued(() => {
+    return this.mutateDefinitions(() => {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError('INVALID_INPUT', '路由输入必须是对象');
       const definitions = this.repo.definitions();
       const previous = id ? definitions.routes.find(item => item.id === id) ?? missing('路由') : null;
@@ -173,15 +193,13 @@ export class ManagementService {
       const capabilities = capabilitiesSchema.parse({ ...baseCapabilities, ...supplied });
       const route = { ...data, id: id ?? randomUUID(), alias, capabilities, ...(capabilitySources === undefined ? {} : { capabilitySources }) };
       this.repo.replace({ ...definitions, routes: id ? definitions.routes.map(item => item.id === id ? route : item) : [...definitions.routes, route] });
-      return this.state();
     });
   }
   deleteRoute(id: string) {
-    return this.queued(() => {
+    return this.mutateDefinitions(() => {
       const definitions = this.repo.definitions();
       if (!definitions.routes.some(item => item.id === id)) missing('路由');
       this.repo.replace({ ...definitions, routes: definitions.routes.filter(item => item.id !== id) });
-      return this.state();
     });
   }
   async discoverModels(id: string, signal?: AbortSignal): Promise<{ endpoint: string; models: DiscoveredModel[] }> {
@@ -244,8 +262,8 @@ export class ManagementService {
   }
   startGateway() { return this.changeGateway('start'); }
   applyGateway() { return this.changeGateway('apply'); }
-  private changeGateway(method: 'start' | 'apply') {
-    return this.queued(async () => {
+  private async applyLatest(method: 'start' | 'apply') {
+    try {
       const definitions = this.repo.definitions();
       for (const provider of definitions.providers) this.checkEndpoint(provider.endpoint);
       const version = this.repo.versions().saved;
@@ -254,6 +272,16 @@ export class ManagementService {
       catch (error) { throw safeFailure(error, 'CREDENTIAL_STORE_UNAVAILABLE', '无法读取网关所需凭据'); }
       await this.gateway[method](snapshot);
       this.repo.markApplied(version);
+      this.configurationError = null;
+    } catch (error) {
+      const safe = safeFailure(error, 'GATEWAY_CONFIGURATION_FAILED', '网关配置未生效，请重试');
+      this.configurationError = safe.message;
+      throw safe;
+    }
+  }
+  private changeGateway(method: 'start' | 'apply') {
+    return this.queued(async () => {
+      await this.applyLatest(method);
       return this.state();
     });
   }
@@ -262,9 +290,10 @@ export class ManagementService {
     return this.queued(async () => {
       const definitions = this.repo.definitions();
       const version = this.repo.versions().saved;
-      const snapshot: RuntimeSnapshot = { version, token: this.token, routes: definitions.routes, providers: definitions.providers.map(provider => ({ ...provider, credentials: { apiKey: '', headers: {} } })) };
       try {
-        const entries = createEntries(snapshot, this.repo.installationId(), `http://127.0.0.1:${this.gateway.status().port}`);
+        const gateway = this.gateway.status();
+        if (gateway.state === 'running' && gateway.version !== version) await this.applyLatest('apply');
+        const entries = this.workbuddyEntries(definitions, version, gateway.port);
         const result = await syncConfig(this.workbuddyPath, entries, this.repo.installationId());
         this.repo.markSynced(version); this.lastBackup = result.backupPath; this.syncError = null;
         return this.state();
@@ -276,7 +305,7 @@ export class ManagementService {
     return { providers: definitions.providers.map(provider => ({ ...publicProvider(provider), headerNames: [], hasCredentials: false })), routes: definitions.routes };
   }
   importDefinitions(input: unknown) {
-    return this.queued(() => {
+    return this.mutateDefinitions(() => {
       if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['providers', 'routes'].includes(key))) throw new AppError('INVALID_INPUT', '导入格式无效');
       const value = input as { providers: unknown[]; routes: unknown[] };
       if (!Array.isArray(value.providers) || !Array.isArray(value.routes)) throw new AppError('INVALID_INPUT', '导入格式无效');
@@ -293,7 +322,6 @@ export class ManagementService {
       for (const provider of providers) { if (ids.has(provider.id) || codes.has(provider.code)) conflict(); ids.add(provider.id); codes.add(provider.code); }
       for (const route of routes) { if (ids.has(route.id) || aliases.has(route.alias)) conflict(); ids.add(route.id); aliases.add(route.alias); }
       this.repo.replace({ providers: [...definitions.providers, ...providers], routes: [...definitions.routes, ...routes] });
-      return this.state();
     });
   }
 }

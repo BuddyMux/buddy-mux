@@ -5,7 +5,7 @@ export interface AppState {
   providers: PublicProvider[];
   routes: ModelRoute[];
   versions: Versions;
-  gateway: { state: 'stopped' | 'starting' | 'running' | 'stopping' | 'error'; version: number | null; port: number; error: string | null };
+  gateway: { state: 'stopped' | 'starting' | 'running' | 'stopping' | 'error'; version: number | null; port: number; error: string | null; configurationError?: string | null };
   workbuddy: { path: string; lastBackup: string | null; lastError: string | null; clientRefresh: 'unverified' };
   lastError: string | null;
 }
@@ -17,7 +17,7 @@ export function parseAppState(value: unknown): AppState {
   const optionalVersion = (item: unknown) => item === null || version(item);
   const publicProviderSchema = providerSchema.omit({ credentialRef: true });
   const routes = Array.isArray(state?.routes) ? state.routes.map(route => routeSchema.safeParse(route)) : null;
-  if (!state || !['demo', 'real'].includes(state.mode) || !Array.isArray(state.providers) || state.providers.some(provider => !publicProviderSchema.safeParse(provider).success) || !routes?.every(route => route.success) || !state.versions || !version(state.versions.saved) || !optionalVersion(state.versions.applied) || !optionalVersion(state.versions.synced) || !state.gateway || !['stopped', 'starting', 'running', 'stopping', 'error'].includes(state.gateway.state) || !optionalVersion(state.gateway.version) || !Number.isSafeInteger(state.gateway.port) || state.gateway.port < 0 || state.gateway.port > 65535 || !textOrNull(state.gateway.error) || !state.workbuddy || typeof state.workbuddy.path !== 'string' || !textOrNull(state.workbuddy.lastBackup) || !textOrNull(state.workbuddy.lastError) || state.workbuddy.clientRefresh !== 'unverified' || !textOrNull(state.lastError)) throw new Error('本地服务状态响应格式不完整，已保留最后确认状态，请重试');
+  if (!state || !['demo', 'real'].includes(state.mode) || !Array.isArray(state.providers) || state.providers.some(provider => !publicProviderSchema.safeParse(provider).success) || !routes?.every(route => route.success) || !state.versions || !version(state.versions.saved) || !optionalVersion(state.versions.applied) || !optionalVersion(state.versions.synced) || !state.gateway || !['stopped', 'starting', 'running', 'stopping', 'error'].includes(state.gateway.state) || !optionalVersion(state.gateway.version) || !Number.isSafeInteger(state.gateway.port) || state.gateway.port < 0 || state.gateway.port > 65535 || !textOrNull(state.gateway.error) || (state.gateway.configurationError !== undefined && !textOrNull(state.gateway.configurationError)) || !state.workbuddy || typeof state.workbuddy.path !== 'string' || !textOrNull(state.workbuddy.lastBackup) || !textOrNull(state.workbuddy.lastError) || state.workbuddy.clientRefresh !== 'unverified' || !textOrNull(state.lastError)) throw new Error('本地服务状态响应格式不完整，已保留最后确认状态，请重试');
   return { ...state, routes: routes.map(route => route.data) };
 }
 

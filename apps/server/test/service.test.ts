@@ -9,11 +9,22 @@ import type { CredentialBundle, RuntimeSnapshot } from '@buddymux/contracts';
 
 const loaded = await import('../src/service.ts').catch(() => ({})) as any;
 class Gateway {
-  value = { state: 'stopped', version: null as number | null, port: 4322, error: null };
+  value = { state: 'stopped', version: null as number | null, port: 4322, error: null as string | null };
   fail = false;
-  async start(snapshot: RuntimeSnapshot) { if (this.fail) throw new Error('secret-upstream-error'); this.value = { ...this.value, state: 'running', version: snapshot.version }; }
-  async apply(snapshot: RuntimeSnapshot) { await this.start(snapshot); }
-  async stop() { this.value.state = 'stopped'; }
+  calls: Array<{ method: 'start' | 'apply'; snapshot: RuntimeSnapshot }> = [];
+  acknowledge: (() => Promise<void>) | null = null;
+  private async change(method: 'start' | 'apply', snapshot: RuntimeSnapshot) {
+    this.calls.push({ method, snapshot });
+    if (this.acknowledge) await this.acknowledge();
+    if (this.fail) {
+      this.value = { ...this.value, state: 'error', version: null, error: 'secret-upstream-error' };
+      throw new Error('secret-upstream-error');
+    }
+    this.value = { ...this.value, state: 'running', version: snapshot.version, error: null };
+  }
+  async start(snapshot: RuntimeSnapshot) { await this.change('start', snapshot); }
+  async apply(snapshot: RuntimeSnapshot) { await this.change('apply', snapshot); }
+  async stop() { this.value = { ...this.value, state: 'stopped', version: null, error: null }; }
   status() { return { ...this.value }; }
 }
 async function setup(t: any, store = new MemoryCredentialStore()) {
@@ -235,7 +246,7 @@ test('异步凭据等待期间并发保存串行，不丢 Provider', async t => 
   assert.equal(service.state().versions.saved, 2);
 });
 
-test('保存、回执应用、同步独立；同步不读取上游凭据且停止不撤销文件', async t => {
+test('运行时保存等待自动应用；一致或停止时同步不读取凭据且停止不撤销文件', async t => {
   class Store extends MemoryCredentialStore {
     fail = false;
     override async get(ref: string) { if (this.fail) throw new Error('no credentials'); return super.get(ref); }
@@ -253,12 +264,178 @@ test('保存、回执应用、同步独立；同步不读取上游凭据且停�
   await service.updateRoute(service.state().routes[0].id, { ...route(service.state().providers[0].id), name: '新模型' });
   store.fail = true;
   await service.syncWorkBuddy();
-  assert.deepEqual(repo.versions(), { saved: 3, applied: 2, synced: 3 });
+  assert.deepEqual(repo.versions(), { saved: 3, applied: 3, synced: 3 });
   const file = await readFile(join(dir, 'models.json'), 'utf8');
   assert.ok(file.includes('local-token-secret'));
   assert.ok(!file.includes('upstream-secret'));
   await service.stopGateway();
   assert.equal(await readFile(join(dir, 'models.json'), 'utf8'), file);
+  await service.updateRoute(service.state().routes[0].id, { capabilities: { tools: true } });
+  await service.syncWorkBuddy();
+  assert.deepEqual(repo.versions(), { saved: 4, applied: 3, synced: 4 });
+  assert.equal(service.state().gateway.state, 'stopped');
+});
+
+test('所有定义 mutation 在运行时自动应用最新快照，停止或错误状态不自启', async t => {
+  const { service, repo, gateway, dir } = await setup(t);
+  await service.createProvider(provider);
+  assert.equal(gateway.calls.length, 0);
+  gateway.value.state = 'error';
+  await service.updateProvider(service.state().providers[0].id, { name: '离线改名' });
+  assert.equal(gateway.calls.length, 0);
+  await service.startGateway();
+  const verify = async (operation: () => Promise<any>) => {
+    const previous = gateway.calls.length;
+    const state = await operation();
+    assert.equal(gateway.calls.length, previous + 1);
+    assert.equal(gateway.calls.at(-1)?.method, 'apply');
+    assert.equal(gateway.calls.at(-1)?.snapshot.version, state.versions.saved);
+    assert.equal(state.versions.applied, state.versions.saved);
+    assert.equal(state.gateway.version, state.versions.saved);
+    assert.equal(state.gateway.configurationError, null);
+    return state;
+  };
+  const added = await verify(() => service.createProvider({ ...provider, code: 'B' }));
+  const id = added.providers.find((item: any) => item.code === 'B').id;
+  await verify(() => service.updateProvider(id, { name: '更新 B', enabled: false }));
+  await verify(() => service.createRoute(route(id)));
+  const routeId = service.state().routes[0].id;
+  await verify(() => service.updateRoute(routeId, { enabled: false }));
+  await verify(() => service.deleteRoute(routeId));
+  await verify(() => service.deleteProvider(id));
+  const exported = service.exportDefinitions();
+  const importedProvider = { ...exported.providers[0], id: 'imported-provider', code: 'C' };
+  await verify(() => service.importDefinitions({ providers: [importedProvider], routes: [] }));
+  assert.equal(repo.versions().synced, null);
+  await assert.rejects(readFile(join(dir, 'models.json')), { code: 'ENOENT' });
+});
+
+test('自动应用等待回执后才推进版本，并发 mutation 与同步串行无嵌套队列死锁', { timeout: 5000 }, async t => {
+  const { service, repo, gateway } = await setup(t);
+  await service.createProvider(provider);
+  await service.startGateway();
+  let release!: () => void;
+  let entered!: () => void;
+  const applying = new Promise<void>(resolve => { entered = resolve; });
+  const acknowledgment = new Promise<void>(resolve => { release = resolve; });
+  gateway.acknowledge = async () => { entered(); await acknowledgment; };
+  let resolved = false;
+  const first = service.createRoute(route(service.state().providers[0].id)).then((state: any) => { resolved = true; return state; });
+  await applying;
+  const second = service.createProvider({ ...provider, code: 'B' });
+  const sync = service.syncWorkBuddy();
+  assert.equal(resolved, false);
+  assert.deepEqual(repo.versions(), { saved: 2, applied: 1, synced: null });
+  assert.equal(service.state().providers.length, 1);
+  release();
+  const [created, added, synced] = await Promise.all([first, second, sync]);
+  assert.equal(created.versions.applied, 2);
+  assert.equal(added.versions.applied, 3);
+  assert.deepEqual(synced.versions, { saved: 3, applied: 3, synced: 3 });
+  assert.deepEqual(gateway.calls.map(call => call.snapshot.version), [1, 2, 3]);
+});
+
+test('自动应用失败返回保存部分成功，脱敏错误持续到重试启动成功', async t => {
+  const { service, repo, gateway } = await setup(t);
+  await service.createProvider(provider);
+  await service.startGateway();
+  gateway.fail = true;
+  const saved = await service.createRoute(route(service.state().providers[0].id));
+  assert.deepEqual(saved.versions, { saved: 2, applied: 1, synced: null });
+  assert.equal(saved.routes.length, 1);
+  assert.equal(saved.lastError, null);
+  assert.ok(saved.gateway.configurationError);
+  assert.equal(saved.gateway.state, 'error');
+  assert.ok(!JSON.stringify(saved).includes('secret-upstream-error'));
+  await service.updateProvider(saved.providers[0].id, { name: '再次保存' });
+  assert.equal(gateway.calls.length, 2);
+  assert.equal(service.state().gateway.configurationError, saved.gateway.configurationError);
+  await service.stopGateway();
+  assert.equal(service.state().gateway.configurationError, saved.gateway.configurationError);
+  gateway.fail = false;
+  const recovered = await service.startGateway();
+  assert.equal(recovered.gateway.configurationError, null);
+  assert.equal(recovered.versions.applied, repo.versions().saved);
+});
+
+test('快照凭据读取失败不回滚保存，恢复后手工重试应用清除独立错误', async t => {
+  class Store extends MemoryCredentialStore {
+    fail = false;
+    override async get(ref: string) { if (this.fail) throw new Error('upstream-secret'); return super.get(ref); }
+  }
+  const store = new Store();
+  const { service, gateway } = await setup(t, store);
+  await service.createProvider(provider);
+  await service.startGateway();
+  store.fail = true;
+  const saved = await service.createRoute(route(service.state().providers[0].id));
+  assert.equal(saved.versions.saved, 2);
+  assert.equal(saved.versions.applied, 1);
+  assert.equal(saved.lastError, null);
+  assert.ok(saved.gateway.configurationError);
+  assert.equal(gateway.calls.length, 1);
+  assert.ok(!JSON.stringify(saved).includes('upstream-secret'));
+  store.fail = false;
+  const applied = await service.applyGateway();
+  assert.equal(applied.gateway.configurationError, null);
+  assert.equal(applied.versions.applied, 2);
+});
+
+test('同步前按网关实际版本应用最新快照，失败不写文件且可重试恢复', async t => {
+  const { service, repo, gateway, dir } = await setup(t);
+  await service.createProvider(provider);
+  await service.createRoute(route(service.state().providers[0].id));
+  await service.startGateway();
+  await service.syncWorkBuddy();
+  const path = join(dir, 'models.json');
+  const before = await readFile(path, 'utf8');
+  const lastBackup = service.state().workbuddy.lastBackup;
+  await service.updateRoute(service.state().routes[0].id, { capabilities: { tools: true } });
+  gateway.value.version = 1;
+  gateway.fail = true;
+  await assert.rejects(service.syncWorkBuddy(), error => !String(error).includes('secret-upstream-error'));
+  assert.equal(await readFile(path, 'utf8'), before);
+  assert.equal(service.state().workbuddy.lastBackup, lastBackup);
+  assert.deepEqual(repo.versions(), { saved: 3, applied: 3, synced: 2 });
+  assert.ok(service.state().workbuddy.lastError);
+  assert.ok(service.state().gateway.configurationError);
+  gateway.fail = false;
+  gateway.value = { ...gateway.value, state: 'running', version: 1, error: null };
+  const synced = await service.syncWorkBuddy();
+  assert.deepEqual(synced.versions, { saved: 3, applied: 3, synced: 3 });
+  assert.equal(synced.gateway.configurationError, null);
+  assert.equal(synced.workbuddy.lastError, null);
+  assert.notEqual(await readFile(path, 'utf8'), before);
+});
+
+test('投影未变的 key 或端点修改延续已确认同步水位，不写文件也不跳过待同步变更', async t => {
+  const { repo, store, gateway, dir } = await setup(t);
+  const path = join(dir, 'models.json');
+  const service = new loaded.ManagementService(repo, store, gateway, 'real', path, 'fixture-token');
+  await service.createProvider(provider);
+  await service.createRoute(route(service.state().providers[0].id));
+  await service.syncWorkBuddy();
+  const before = await readFile(path, 'utf8');
+  const backup = service.state().workbuddy.lastBackup;
+  const id = service.state().providers[0].id;
+  const key = await service.updateProvider(id, { apiKey: 'replacement-secret' });
+  assert.equal(key.versions.synced, key.versions.saved);
+  const endpoint = await service.updateProvider(id, { endpoint: 'http://127.0.0.1:12346/v1' });
+  assert.equal(endpoint.versions.synced, endpoint.versions.saved);
+  assert.equal(await readFile(path, 'utf8'), before);
+  assert.equal(service.state().workbuddy.lastBackup, backup);
+  const changed = await service.updateRoute(service.state().routes[0].id, { capabilities: { tools: true } });
+  assert.notEqual(changed.versions.synced, changed.versions.saved);
+  const stillPending = await service.updateProvider(id, { apiKey: 'another-secret' });
+  assert.equal(stillPending.versions.synced, endpoint.versions.saved);
+  assert.equal(gateway.calls.length, 0);
+});
+
+test('首次未同步的空投影变更不能伪造同步成功', async t => {
+  const { service } = await setup(t);
+  const saved = await service.createProvider(provider);
+  const edited = await service.updateProvider(saved.providers[0].id, { apiKey: 'replacement-secret' });
+  assert.equal(edited.versions.synced, null);
 });
 
 test('demo 拒绝真实 endpoint，包括修改与导入；安全导入不覆盖且丢弃凭据元数据', async t => {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
 import type { ModelRoute, PublicProvider } from '@buddymux/contracts';
-import { api, parseAppState } from '../api';
-import { buildModelRouteInput, cacheDiscoveryResponse, confirmDiscard, errorMessage, mappingErrors, parseModelIds, pendingMappings, suggestModelCode, type DiscoveryCache, type DiscoveryResponse, type ModelMapping } from '../model';
+import { api, parseAppState, type AppState } from '../api';
+import { buildModelRouteInput, cacheDiscoveryResponse, confirmDiscard, errorMessage, mappingErrors, parseModelIds, pendingMappings, savedFeedback, suggestModelCode, type DiscoveryCache, type DiscoveryResponse, type ModelMapping } from '../model';
 import { notify } from '../feedback';
 import UiButton from './UiButton.vue';
 import UiSheet from './UiSheet.vue';
@@ -139,13 +139,14 @@ async function save() {
   saving.value = true;
   error.value = '';
   let changed = false;
+  let latest: AppState | null = null;
   try {
     for (const input of submissions) {
       if (input === null || providerRevision !== revision) { error.value = endpointChanged; return; }
       const id = input.upstreamModelId;
       results[id] = { ok: false, error: '' };
       try {
-        parseAppState(await api.post('/api/routes', input));
+        latest = parseAppState(await api.post('/api/routes', input));
         changed = true;
         if (props.provider.id === provider.id) results[id] = { ok: true, error: '' };
       } catch (cause) {
@@ -157,7 +158,10 @@ async function save() {
       if (providerRevision !== revision) { error.value = endpointChanged; return; }
     }
     if (pending.value.some(row => results[row.upstreamModelId]?.error)) error.value = '部分模型未保存。成功项已保留；检查下方错误后只重试未成功项。';
-    else if (changed) notify(`已保存 ${completed.value} 条模型，新路由默认启用；请查看应用与同步版本。`);
+    else if (changed && latest) {
+      const feedback = savedFeedback(latest, `${completed.value} 条模型`);
+      notify(feedback.message, feedback.tone);
+    }
   } finally {
     saving.value = false;
     if (changed) emit('changed');
@@ -204,7 +208,7 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
         <div v-for="(row, index) in mappings" :key="row.upstreamModelId" class="border-b border-bm-line pb-4 last:border-b-0">
           <p class="mb-2"><span class="block text-caption text-bm-secondary">上游 ID</span><code class="bm-break-anywhere text-caption">{{ row.upstreamModelId }}</code></p>
           <label class="bm-field"><span class="bm-field-label">modelCode · 第 {{ index + 1 }} 项</span><input v-model="codes[row.upstreamModelId]" class="bm-input font-mono" spellcheck="false" :disabled="saving || !!alreadyAdded(row.upstreamModelId)" :aria-invalid="!!mappingError(row.upstreamModelId)" /><span class="bm-field-help">完整 alias：<code>{{ provider.code }}/{{ row.modelCode }}</code></span><span v-if="mappingError(row.upstreamModelId)" class="bm-field-error">{{ mappingError(row.upstreamModelId) }}</span></label>
-          <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-caption text-bm-success" role="status">此路由已保存并默认启用；请查看应用与同步版本。</p>
+          <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-caption text-bm-success" role="status">此路由已保存并默认启用；网关结果见运行状态，WorkBuddy 需单独同步。</p>
           <p v-else-if="alreadyAdded(row.upstreamModelId)" class="mt-2 text-caption text-bm-secondary">此上游模型已添加，不会重复保存。</p>
           <p v-else-if="results[row.upstreamModelId]?.error" class="bm-break-anywhere mt-2 text-caption text-bm-danger" role="alert">{{ results[row.upstreamModelId]?.error }}</p>
           <template v-if="!manualMode && !alreadyAdded(row.upstreamModelId) && !models?.includes(row.upstreamModelId)">

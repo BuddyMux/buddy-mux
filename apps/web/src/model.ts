@@ -1,5 +1,55 @@
 import { capabilitiesSchema, capabilityFieldsSchema, codeSchema, providerInputSchema, providerUpdateSchema, routeInputSchema, type Capabilities, type CapabilityKey, type CapabilitySource, type CapabilitySources, type DiscoveredModel, type ModelRoute, type ProviderInput, type ProviderUpdate, type PublicProvider, type RouteInput, type Versions } from '@buddymux/contracts';
+import type { AppState } from './api';
 import { confirm } from './feedback';
+
+export interface ConfigurationTargetStatus {
+  label: string;
+  detail: string;
+  tone: 'success' | 'pending' | 'danger' | 'neutral';
+  needsRetry: boolean;
+}
+
+export function configurationStatus(state: AppState): { gateway: ConfigurationTargetStatus; workbuddy: ConfigurationTargetStatus } {
+  const { gateway, versions, workbuddy } = state;
+  let gatewayStatus: ConfigurationTargetStatus;
+  if (gateway.configurationError) {
+    gatewayStatus = { label: '更改未生效', detail: `配置已保存，但网关未确认更新。${gateway.configurationError}`, tone: 'danger', needsRetry: gateway.state === 'running' };
+  } else if (gateway.state === 'error') {
+    gatewayStatus = { label: '网关不可用', detail: `配置已保存。${gateway.error || '请检查网关状态后重试启动。'}`, tone: 'danger', needsRetry: false };
+  } else if (gateway.state === 'stopped') {
+    gatewayStatus = { label: '已停止', detail: '配置已保存，启动网关时会加载。', tone: 'neutral', needsRetry: false };
+  } else if (gateway.state === 'starting' || gateway.state === 'stopping') {
+    gatewayStatus = { label: gateway.state === 'starting' ? '正在启动' : '正在停止', detail: '配置已保存，等待网关状态确认。', tone: 'pending', needsRetry: false };
+  } else if (gateway.version === versions.saved && versions.applied === versions.saved) {
+    gatewayStatus = { label: '更改已生效', detail: '网关已确认使用当前配置。', tone: 'success', needsRetry: false };
+  } else {
+    gatewayStatus = { label: '更新待确认', detail: '配置已保存，但网关尚未确认使用当前配置。', tone: 'pending', needsRetry: true };
+  }
+
+  let workbuddyStatus: ConfigurationTargetStatus;
+  if (workbuddy.lastError) {
+    workbuddyStatus = { label: '更新未完成', detail: `配置已保存，但尚未确认 WorkBuddy 配置更新成功。${workbuddy.lastError}`, tone: 'danger', needsRetry: true };
+  } else if (versions.synced === null) {
+    workbuddyStatus = { label: '尚未接入', detail: '接入后，可在 WorkBuddy 中使用已启用的模型。', tone: 'neutral', needsRetry: false };
+  } else if (versions.synced !== versions.saved) {
+    workbuddyStatus = { label: '需要更新', detail: '已保存的配置有变化，请更新 WorkBuddy 配置。', tone: 'pending', needsRetry: false };
+  } else {
+    workbuddyStatus = { label: '无需更新', detail: '当前配置无需再次写入 WorkBuddy。', tone: 'success', needsRetry: false };
+  }
+  if (state.mode === 'demo') {
+    gatewayStatus = { ...gatewayStatus, detail: `演示模式：${gatewayStatus.detail}` };
+    workbuddyStatus = { ...workbuddyStatus, detail: `仅临时演示配置，不是你的 WorkBuddy 配置。${workbuddyStatus.detail}` };
+  }
+  return { gateway: gatewayStatus, workbuddy: workbuddyStatus };
+}
+
+export function savedFeedback(state: AppState, subject = '更改'): { message: string; tone: 'success' | 'error' } {
+  const { gateway, workbuddy } = configurationStatus(state);
+  const prefix = state.mode === 'demo' ? '演示模式：' : '';
+  const gatewayMessage = gateway.tone === 'success' ? '网关更改已生效' : gateway.label === '已停止' ? '网关已停止，启动时会加载' : gateway.tone === 'danger' ? gateway.label === '更改未生效' ? '网关未确认更新，请检查状态并重试' : '网关不可用，请检查状态后重试启动' : '网关更新待确认';
+  const workbuddyMessage = workbuddy.tone === 'danger' ? 'WorkBuddy 配置更新未完成，请检查状态并重试' : workbuddy.label === '需要更新' ? 'WorkBuddy 配置需要更新' : workbuddy.label === '尚未接入' ? 'WorkBuddy 尚未接入' : 'WorkBuddy 配置无需更新';
+  return { message: `${prefix}${subject}已保存。${gatewayMessage}；${workbuddyMessage}。`, tone: gateway.tone === 'danger' || workbuddy.tone === 'danger' ? 'error' : 'success' };
+}
 
 export function versionState(versions: Versions) {
   const compare = (value: number | null) => value === null ? 'never' : value === versions.saved ? 'same' : 'different';
