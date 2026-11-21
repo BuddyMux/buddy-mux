@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { Repository } from '@buddymux/core/repository';
 import { MemoryCredentialStore } from '@buddymux/core/credentials';
 const modules = await Promise.all([import('../src/app.ts').catch(() => ({})), import('../src/service.ts').catch(() => ({}))]) as any[];
-async function setup(t: any) {
+async function setup(t: any, origin = 'http://127.0.0.1:4321') {
   assert.equal(typeof modules[0].createManagementApp, 'function', '管理 API 必须执行会话和跨站边界检查');
   const repo = new Repository(':memory:');
   const gateway = { status: () => ({ state: 'stopped', version: null, port: 4322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
   const service = new modules[1].ManagementService(repo, new MemoryCredentialStore(), gateway, 'demo', '/tmp/unused-buddymux-test.json', 'gateway-secret', 'http://127.0.0.1:12345/v1');
-  const app = await modules[0].createManagementApp({ service, origin: 'http://127.0.0.1:4321', bootstrapToken: 'one-time-secret' });
+  const app = await modules[0].createManagementApp({ service, origin, bootstrapToken: 'one-time-secret' });
   t.after(async () => { await app.close(); repo.close(); });
-  const inject = (options: any) => app.inject({ ...options, headers: { host: '127.0.0.1:4321', ...options.headers } });
+  const inject = (options: any) => app.inject({ ...options, headers: { host: new URL(origin).host, ...options.headers } });
   return { app, inject };
 }
 async function login(inject: any) {
@@ -29,6 +29,18 @@ test('bootstrap 一次消费，已有会话可重取 CSRF，未登录不可读�
   assert.equal((await inject({ url: '/api/session?bootstrap=one-time-secret' })).statusCode, 401);
   assert.equal((await inject({ url: '/api/session', headers: { cookie } })).json().csrfToken, csrf);
   assert.equal((await inject({ url: '/api/state', headers: { cookie } })).statusCode, 200);
+});
+
+test('不同管理端口使用独立会话 Cookie，并行实例可同时登录', async t => {
+  const stable = await setup(t, 'http://127.0.0.1:4321');
+  const dev = await setup(t, 'http://127.0.0.1:4331');
+  const stableLogin = await login(stable.inject);
+  const devLogin = await login(dev.inject);
+  assert.match(stableLogin.cookie, /^buddymux_session_4321=/);
+  assert.match(devLogin.cookie, /^buddymux_session_4331=/);
+  assert.equal((await stable.inject({ url: '/api/state', headers: { cookie: stableLogin.cookie } })).statusCode, 200);
+  assert.equal((await dev.inject({ url: '/api/state', headers: { cookie: devLogin.cookie } })).statusCode, 200);
+  assert.equal((await stable.inject({ url: '/api/state', headers: { cookie: devLogin.cookie } })).statusCode, 401);
 });
 
 test('本机网关凭据仅在登录后的显式请求中可见，不进入常规 state 回执', async t => {

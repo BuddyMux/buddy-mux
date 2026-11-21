@@ -56,8 +56,10 @@ export class GatewayController {
   }
 
   private spawn() {
-    const child = fork(fileURLToPath(new URL('./index.ts', import.meta.url)), [], {
-      execArgv: ['--import', 'tsx'], cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+    const compiled = import.meta.url.endsWith('.js');
+    const child = fork(fileURLToPath(new URL(compiled ? './index.js' : './index.ts', import.meta.url)), [], {
+      execArgv: compiled ? [] : ['--import', 'tsx'],
+      cwd: fileURLToPath(new URL(compiled ? '../../../../' : '../../../', import.meta.url)),
       stdio: ['ignore', 'ignore', process.env.BUDDYMUX_DIAGNOSTICS === '1' ? 'inherit' : 'ignore', 'ipc'],
     });
     this.child = child;

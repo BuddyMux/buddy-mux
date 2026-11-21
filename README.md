@@ -25,6 +25,8 @@ pnpm start --production
 
 仅想试用演示，请运行 `pnpm start --production --demo`；开发用 `pnpm dev`。演示数据临时保存，只允许演示上游，退出后不保留。不要把真实 API Key 填入演示。
 
+需要让 WorkBuddy 日常使用不受源码目录继续改动影响时，在根目录运行 `pnpm release:local`。它会构建前端、编译后端，并生成带独立依赖和运行入口的本机发布目录（默认 `releases/buddymux-<本地时间>`）。生成不会切换正在运行的实例；进入新目录执行 `./start` 才会启动该版本，参数透传给 CLI。`./start --demo --port 4331 --gateway-port 4332` 可在发布包上做隔离验证。切换稳定版前仍应避开在途请求；保存与应用是不同操作。并行实例必须使用不同管理端口；管理会话 Cookie 已按端口隔离，同一个浏览器可分别登录稳定版与开发版，但启动 URL 中的一次性 token 仍只能使用一次。
+
 安装依赖由用户完成。聚焦测试、build/typecheck 仅限 BuddyMux 项目，不操作 Teld，不执行 Git 或部署。真实 WorkBuddy 仅限本轮明确授权的测试项，且不得改变原有内容；默认用隔离演示与临时夹具。操作范围见 [AGENTS.md](AGENTS.md)，实际测试证据见 [PROGRESS](docs/PROGRESS.md)。
 
 ### 用户安装：pnpm 依赖脚本配置

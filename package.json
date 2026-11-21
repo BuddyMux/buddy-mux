@@ -7,9 +7,10 @@
   "engines": { "node": ">=22.13.0" },
   "scripts": {
     "start": "node --import tsx apps/cli/src/index.ts start",
-    "dev": "node --import tsx apps/cli/src/index.ts start --demo",
+    "dev": "node --import tsx apps/cli/src/index.ts start --demo  --port 4331 --gateway-port 4332",
     "doctor": "tsx apps/cli/src/index.ts doctor",
     "build": "pnpm --filter @buddymux/web build",
+    "release:local": "node scripts/release-local.mjs",
     "test": "node scripts/test.mjs"
   },
   "devDependencies": {

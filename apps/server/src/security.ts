@@ -2,19 +2,19 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '@buddymux/core/errors';
 
-const cookieName = 'buddymux_session';
 function equal(input: unknown, expected: string): boolean {
   if (typeof input !== 'string') return false;
   const actual = Buffer.from(input), target = Buffer.from(expected);
   return actual.length === target.length && timingSafeEqual(actual, target);
 }
-function cookie(request: FastifyRequest): string | undefined {
+function cookie(request: FastifyRequest, cookieName: string): string | undefined {
   const values = request.headers.cookie?.split(';').map(value => value.trim()).filter(value => value.startsWith(`${cookieName}=`));
   return values?.length === 1 ? values[0].slice(cookieName.length + 1) : undefined;
 }
 export function createSecurity(origin: string, bootstrapToken: string) {
   const expected = new URL(origin);
   if (expected.protocol !== 'http:' || expected.hostname !== '127.0.0.1' || expected.pathname !== '/' || expected.search || expected.hash) throw new AppError('INVALID_ORIGIN', '管理地址必须是本机回环 HTTP 源');
+  const cookieName = `buddymux_session_${expected.port}`;
   const session = randomBytes(32).toString('base64url');
   const csrfToken = randomBytes(32).toString('base64url');
   let consumed = false;
@@ -28,7 +28,7 @@ export function createSecurity(origin: string, bootstrapToken: string) {
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Content-Type-Options', 'nosniff');
     checkBoundary(request);
   }
-  function authenticated(request: FastifyRequest) { return equal(cookie(request), session); }
+  function authenticated(request: FastifyRequest) { return equal(cookie(request, cookieName), session); }
   function authorize(request: FastifyRequest) {
     if (!authenticated(request)) throw new AppError('UNAUTHENTICATED', '请使用命令行提供的一次性登录链接', 401);
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {

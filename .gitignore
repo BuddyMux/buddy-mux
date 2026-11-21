@@ -16,6 +16,9 @@ apps/*/dist/
 packages/*/dist/
 *.tsbuildinfo
 
+# --- 本机发布包（独立运行快照，不提交）---
+releases/
+
 # --- 日志 ---
 logs/
 *.log
