@@ -1,5 +1,6 @@
 import { createApp } from 'vue';
-import './styles.css';
 import App from './App.vue';
+import { initializeAppearance } from './appearance';
 
+initializeAppearance();
 createApp(App).mount('#app');

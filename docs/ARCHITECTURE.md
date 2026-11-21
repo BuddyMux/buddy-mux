@@ -33,7 +33,7 @@ endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）�
 
 文件写入用侧车 `wx` 锁、写前原始内容摘要比对、备份、0600 临时文件、同目录 rename 替换。锁不强制破除；外部编辑并不遵守本工具锁，因此摘要检查不能消除最后检查到 rename 间的所有外部竞态，此限制需公开。同步失败不标记成功，恢复由用户重试或手动选择备份；不自动覆盖还原。文件与备份虽然没有上游 key，但有本机网关 token，应作为私密文件保管。空文件与 BOM 空白按首启空配置处理，非空无效 JSON 拒绝覆盖。
 
-带新能力来源的路由仅投影已知字段（保留明确 `false`，省略未知可选支持标记）；无来源的历史路由不重算或改变原投影。能力映射的字段兼容性基于参考实现，实际 WorkBuddy 接受性、热加载和别名显示仍需在授权范围内实机确认，不以注释当实证。
+带新能力来源的路由仅投影已知字段（保留明确 `false`，省略未知可选支持标记）；无来源的历史路由不重算能力。2026-11-21 用户确认客户端策略：已知 `reasoning=true` 的条目同步 `onlyReasoning: true`，使 WorkBuddy 仅提供开启思考模式；明确不支持或未知不输出此字段，重新同步会清掉旧自有值。此为客户端使用策略，不改写 SQLite 内真实的 `canDisableReasoning` 能力，也不向网关注入参数。`defaultEffort` 仅表示开启时的强度，不是默认开关；已安装客户端代码的模型选项转换、去重与输入框开关均已只读核对。界面实际刷新、真实请求效果仍需用户验收，不把写入成功当作客户端已应用。
 
 ## ADR-007：安全和演示
 只绑定 `127.0.0.1`。管理端精确 Host 校验、同源 Origin/Fetch Metadata 检查、HttpOnly SameSite=Strict 会话 cookie + 写操作 CSRF。CLI 只输出带一次性 bootstrap token 的本机 URL；交换后用 history.replaceState 清 URL。推理端独立 Bearer token，存凭据库、IPC 下发，不允许浏览器读取。demo token 与真实凭据严格隔离，demo 网关只访问创建的 mock 上游。

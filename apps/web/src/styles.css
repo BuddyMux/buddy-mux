@@ -12,6 +12,7 @@
   --text-page--line-height: 1.3;
   --radius-control: 6px;
   --radius-panel: 12px;
+  --spacing-header: 64px;
   --spacing-control: 36px;
   --spacing-control-sm: 32px;
   --spacing-control-xs: 28px;
@@ -142,6 +143,10 @@
 .bm-sheet { position: fixed; z-index: 301; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(var(--bm-sheet-width, 640px), calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: 86dvh; display: flex; flex-direction: column; overflow: hidden; outline: none; border: 1px solid var(--bm-line-strong); border-radius: var(--radius-panel); background: var(--bm-surface); color: var(--bm-ink); box-shadow: var(--bm-shadow-sheet); }
 .bm-sheet--drawer { left: auto; right: 0; top: 0; height: 100dvh; max-height: none; transform: none; border-radius: 0; width: min(var(--bm-sheet-width, 560px), 100vw); }
 .bm-sheet-header { min-height: 72px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--bm-line); }
+.bm-sheet--drawer { border-top: 0; }
+.bm-sheet--drawer .bm-sheet-header { min-height: var(--spacing-header); padding-block: 0; }
+.bm-settings-facts > dt { align-self: center; }
+.bm-settings-facts > dd { min-width: 0; }
 .bm-sheet-close { width: var(--spacing-control); height: var(--spacing-control); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: var(--radius-control); background: transparent; color: var(--bm-secondary); cursor: pointer; }
 .bm-sheet-close:hover { background: var(--bm-hover); color: var(--bm-ink); }
 .bm-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 24px; overscroll-behavior: contain; }

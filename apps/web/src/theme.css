@@ -1,8 +1,8 @@
-/* InkGarden「黛蓝·远岫」配色参考；BuddyMux 的语义颜色唯一来源。
-   在 html 上使用 data-bm-theme，确保 Reka Portal 也继承同一主题。
-   当前仅提供 dai；后续主题覆盖同一组变量，不在业务组件中另配颜色。 */
+/* InkGarden「黛蓝·远岫」配色参考；明暗模式共用同一组语义变量。
+   html[data-bm-theme] 保存解析后的 light / dark，Reka Portal 同样继承。
+   用户的 system 偏好由 appearance.ts 解析，不在业务组件中另配颜色。 */
 :root,
-[data-bm-theme="dai"] {
+:root[data-bm-theme="light"] {
   color-scheme: light;
   --bm-canvas: #edeef1;
   --bm-surface: #f5f6f9;
@@ -38,3 +38,41 @@
   --bm-shadow-menu: 0 4px 8px rgb(27 30 38 / 4%), 0 16px 40px rgb(27 30 38 / 10%);
   --bm-shadow-sheet: 0 8px 24px rgb(27 30 38 / 8%), 0 24px 80px rgb(27 30 38 / 16%);
 }
+
+:root[data-bm-theme="dark"] {
+  color-scheme: dark;
+  --bm-canvas: #141921;
+  --bm-surface: #1b222d;
+  --bm-raised: #202936;
+  --bm-subtle: #283342;
+  --bm-ink: #dce3ed;
+  --bm-strong: #edf1f7;
+  --bm-secondary: #aab6c8;
+  --bm-on-accent: #192535;
+  --bm-accent: #a8bfdf;
+  --bm-accent-hover: #bdd0ea;
+  --bm-accent-soft: rgb(168 191 223 / 15%);
+  --bm-line: rgb(196 211 232 / 14%);
+  --bm-line-strong: rgb(196 211 232 / 46%);
+  --bm-focus: #b8cdef;
+  --bm-hover: rgb(196 211 232 / 8%);
+  --bm-success: #9bc7ac;
+  --bm-success-soft: rgb(155 199 172 / 12%);
+  --bm-pending: #dfbc88;
+  --bm-pending-soft: rgb(223 188 136 / 12%);
+  --bm-danger: #efa89b;
+  --bm-danger-soft: rgb(239 168 155 / 12%);
+  --bm-disabled: #303a48;
+  --bm-disabled-text: #8995a6;
+  --bm-switch-off: #67758a;
+  --bm-thumb: #192535;
+  --bm-scrim: rgb(7 10 15 / 66%);
+  --bm-selection: rgb(168 191 223 / 27%);
+  --bm-tag-bg: rgb(196 211 232 / 9%);
+  --bm-tag-text: #bac6d6;
+  --bm-shadow-menu: 0 4px 8px rgb(5 8 13 / 24%), 0 16px 40px rgb(5 8 13 / 42%);
+  --bm-shadow-sheet: 0 8px 24px rgb(5 8 13 / 32%), 0 24px 80px rgb(5 8 13 / 56%);
+}
+
+/* 入口样式表在 Vue 加载前即为页面画布着色。 */
+:root { background-color: var(--bm-canvas); color: var(--bm-ink); }

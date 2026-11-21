@@ -32,6 +32,7 @@ test('投影仅选 enabled（启用即发布）并分离上游秘密与本机 to
   assert.equal(entries[0].supportsToolCall, true);
   assert.equal(entries[0].supportsImages, true);
   assert.equal(entries[0].supportsReasoning, true);
+  assert.equal(entries[0].onlyReasoning, true);
   assert.deepEqual(entries[0].reasoning, { supportedEfforts: ['low', 'high'], defaultEffort: 'high', canDisableThinking: true });
   assert.deepEqual(entries[0].thinkingLevelMap, { minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null, off: 'none' });
   assert.deepEqual((entries[0].buddyMuxCapabilities as Record<string, unknown>).inputModalities, ['text', 'image']);
@@ -93,6 +94,33 @@ test('思考细项单独按来源投影，不补出未知强度或关闭能力',
   const [unknown] = createEntries(source, owner, 'http://127.0.0.1:18081');
   assert.equal(Object.hasOwn(unknown, 'supportsReasoning'), false);
   assert.deepEqual(unknown.buddyMuxCapabilities, {});
+});
+
+test('已知支持思考的客户端始终开启，否定与未知清理旧开关且不改上游能力', () => {
+  for (const state of ['supported', 'unsupported', 'unknown'] as const) {
+    const source = snapshot();
+    const route = source.routes[0];
+    route.capabilities.reasoning = state !== 'unsupported';
+    route.capabilitySources = { reasoning: state === 'unknown' ? 'unknown' : 'manual' };
+    const before = structuredClone(route);
+    const [projected] = createEntries(source, owner, 'http://127.0.0.1:18081');
+    const foreign = { id: 'external/model', onlyReasoning: false };
+    const original = { models: [foreign, { ...entry, onlyReasoning: true, customColor: 'blue' }] };
+    const result = projectConfig(original, [projected], owner) as { models: Record<string, unknown>[] };
+    assert.deepEqual(result.models[0], foreign);
+    assert.equal(result.models[1].customColor, 'blue');
+    assert.deepEqual(route, before);
+    if (state === 'supported') {
+      assert.equal(projected.onlyReasoning, true);
+      assert.equal(result.models[1].onlyReasoning, true);
+      assert.equal(Object.hasOwn(projected, 'reasoning'), false);
+      assert.equal(route.capabilities.canDisableReasoning, true);
+    } else {
+      assert.equal(Object.hasOwn(projected, 'onlyReasoning'), false);
+      assert.equal(Object.hasOwn(result.models[1], 'onlyReasoning'), false);
+      assert.equal(projected.supportsReasoning, state === 'unsupported' ? false : undefined);
+    }
+  }
 });
 
 test('投影只允许本地回环网关 URL', () => {

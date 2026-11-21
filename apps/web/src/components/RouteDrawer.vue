@@ -18,6 +18,8 @@ const fieldErrors = reactive<Record<string, string>>({});
 const conflict = computed(() => definitionChanged(baseline.value, props.latest));
 const dirty = computed(() => touched.size > 0);
 const defaultEffort = computed(() => deriveDefaultEffort(effortOptions.filter(effort => draft.reasoningEfforts.includes(effort))));
+const allEffortsSelected = computed(() => effortOptions.every(effort => draft.reasoningEfforts.includes(effort)));
+const someEffortsSelected = computed(() => draft.reasoningEfforts.some(effort => effortOptions.includes(effort)) && !allEffortsSelected.value);
 const modalities = ['text', 'image', 'audio', 'video', 'file', 'pdf'];
 const booleanFields = ['tools', 'reasoning', 'canDisableReasoning'] as const;
 type BooleanField = (typeof booleanFields)[number];
@@ -32,6 +34,10 @@ function setBoolean(key: BooleanField, value: unknown) {
   touched.add(key);
 }
 function markTouched(key: CapabilityKey) { touched.add(key); }
+function setAllEfforts(checked: boolean) {
+  draft.reasoningEfforts = checked ? [...effortOptions] : [];
+  markTouched('reasoningEfforts');
+}
 
 function validate(): boolean {
   for (const [key, label] of [['contextWindow', '上下文上限'], ['maxOutputTokens', '最大输出']] as const) {
@@ -108,7 +114,7 @@ async function save() {
       <section class="bm-form-section">
         <h3>思考配置</h3>
         <label class="bm-field mt-4"><span class="bm-field-label">思考支持</span><select :value="booleanValue('reasoning') ?? ''" class="bm-select" aria-label="思考支持" @change="setBoolean('reasoning', $event.target.value === '' ? undefined : $event.target.value === 'true')"><option value="" disabled>未知</option><option value="true">支持</option><option value="false">不支持</option></select><span class="bm-field-help">{{ sourceText('reasoning') }} <button v-if="showManualAction('reasoning')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('reasoning')">设为手工</button></span></label>
-        <fieldset class="mt-4" :disabled="!draft.reasoning"><legend class="bm-field-label">可接受的思考强度</legend><div class="bm-choice-row"><label v-for="effort in effortOptions" :key="effort" class="bm-choice flex items-center gap-2" :class="{ 'is-active': draft.reasoningEfforts.includes(effort) }"><input v-model="draft.reasoningEfforts" type="checkbox" :value="effort" class="accent-bm-accent" @change="markTouched('reasoningEfforts')" />{{ effort }}</label></div><p class="bm-field-help">{{ sourceText('reasoningEfforts') }} <button v-if="showManualAction('reasoningEfforts')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('reasoningEfforts')">设为手工</button></p></fieldset>
+        <fieldset class="mt-4" :disabled="!draft.reasoning"><legend class="bm-field-label flex w-full items-center justify-between gap-3"><span>可接受的思考强度</span><label class="flex cursor-pointer items-center gap-2 text-caption text-bm-secondary"><input type="checkbox" class="accent-bm-accent" :checked="allEffortsSelected" :indeterminate="someEffortsSelected" @change="setAllEfforts(($event.target as HTMLInputElement).checked)" />全选</label></legend><div class="bm-choice-row mt-3"><label v-for="effort in effortOptions" :key="effort" class="bm-choice flex items-center gap-2" :class="{ 'is-active': draft.reasoningEfforts.includes(effort) }"><input v-model="draft.reasoningEfforts" type="checkbox" :value="effort" class="accent-bm-accent" @change="markTouched('reasoningEfforts')" />{{ effort }}</label></div><p class="bm-field-help">{{ sourceText('reasoningEfforts') }} <button v-if="showManualAction('reasoningEfforts')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('reasoningEfforts')">设为手工</button></p></fieldset>
         <label class="bm-field mt-4"><span class="bm-field-label">允许关闭思考</span><select :value="booleanValue('canDisableReasoning') ?? ''" class="bm-select" :disabled="!draft.reasoning" aria-label="允许关闭思考" @change="setBoolean('canDisableReasoning', $event.target.value === '' ? undefined : $event.target.value === 'true')"><option value="" disabled>未知</option><option value="true">允许</option><option value="false">不允许</option></select><span class="bm-field-help">{{ sourceText('canDisableReasoning') }} <button v-if="showManualAction('canDisableReasoning')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('canDisableReasoning')">设为手工</button></span></label>
         <p class="bm-field-help">{{ !draft.reasoning ? '未声明支持思考时，强度和关闭选项不参与 WorkBuddy 投影；原值保留。' : defaultEffort ? `派生默认强度：${defaultEffort}。优先采用 high，否则取已选最高档。` : '没有已知的默认强度。' }}</p>
       </section>

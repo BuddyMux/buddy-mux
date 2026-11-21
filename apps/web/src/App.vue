@@ -269,7 +269,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
 <template>
   <a class="bm-skip-link" href="#routes-workspace">跳到路由工作区</a>
   <div class="bm-app-shell flex h-dvh min-h-0 flex-col overflow-hidden bg-bm-surface text-bm-ink">
-    <header class="bm-system-bar flex min-h-[64px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-bm-line bg-bm-raised px-4 py-3 sm:flex-nowrap sm:px-6 sm:py-0">
+    <header class="bm-system-bar flex min-h-header shrink-0 flex-wrap items-center justify-between gap-3 border-b border-bm-line bg-bm-raised px-4 py-3 sm:flex-nowrap sm:px-6 sm:py-0">
       <div class="flex min-w-0 items-center gap-3">
         <svg class="h-8 w-8 shrink-0 text-bm-accent" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="6" class="stroke-bm-line" /><path d="M9 11h7v7h11M9 25h7v-7h11" stroke="currentColor" stroke-width="2" /><rect x="7" y="8" width="5" height="5" fill="currentColor" /><rect x="24" y="15" width="5" height="5" fill="currentColor" /><rect x="7" y="23" width="5" height="5" fill="currentColor" /></svg>
         <span class="text-[18px] font-semibold tracking-tight">BuddyMux</span>

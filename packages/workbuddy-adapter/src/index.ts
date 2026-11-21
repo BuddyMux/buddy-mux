@@ -5,7 +5,7 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 function configError(): never { throw new AppError('INVALID_CONFIG', 'WorkBuddy 配置格式无效'); }
-const managedFields = new Set(['id', 'name', 'vendor', 'url', 'apiKey', 'api', 'buddyMuxOwner', 'maxInputTokens', 'maxOutputTokens', 'supportsToolCall', 'supportsImages', 'supportsReasoning', 'reasoning', 'thinkingLevelMap', 'buddyMuxCapabilities', 'contextWindow', 'inputModalities', 'outputModalities', 'tools', 'reasoningEfforts', 'canDisableReasoning']);
+const managedFields = new Set(['id', 'name', 'vendor', 'url', 'apiKey', 'api', 'buddyMuxOwner', 'maxInputTokens', 'maxOutputTokens', 'supportsToolCall', 'supportsImages', 'supportsReasoning', 'onlyReasoning', 'reasoning', 'thinkingLevelMap', 'buddyMuxCapabilities', 'contextWindow', 'inputModalities', 'outputModalities', 'tools', 'reasoningEfforts', 'canDisableReasoning']);
 export type ProjectionSnapshot = Pick<RuntimeSnapshot, 'routes' | 'token'> & { providers: Provider[] };
 
 export function projectConfig(input: unknown, entries: Record<string, unknown>[], owner: string): unknown {
@@ -78,6 +78,8 @@ export function createEntries(snapshot: ProjectionSnapshot, owner: string, gatew
       ...(known('tools') ? { supportsToolCall: capabilities.tools } : {}),
       ...(known('inputModalities') ? { supportsImages: capabilities.inputModalities.includes('image') } : {}),
       ...(known('reasoning') ? { supportsReasoning: capabilities.reasoning } : {}),
+      // WorkBuddy defaults switchable models to off; this is a client policy, not an upstream capability.
+      ...(known('reasoning') && capabilities.reasoning ? { onlyReasoning: true } : {}),
       ...(reasoning ? {
         reasoning,
         thinkingLevelMap: {

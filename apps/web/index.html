@@ -4,8 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="theme-color" content="#171a18" />
+    <meta name="theme-color" content="" />
     <title>BuddyMux · 本地路由工作台</title>
+    <script>
+      // Resolve the same preference as src/appearance.ts before loading styles.
+      (() => {
+        let preference;
+        try { preference = localStorage.getItem('buddymux.appearance'); } catch {}
+        let dark = preference === 'dark';
+        if (preference !== 'light' && preference !== 'dark') {
+          try { dark = matchMedia('(prefers-color-scheme: dark)').matches; } catch {}
+        }
+        document.documentElement.dataset.bmTheme = dark ? 'dark' : 'light';
+      })();
+    </script>
+    <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
     <div id="app"></div>
