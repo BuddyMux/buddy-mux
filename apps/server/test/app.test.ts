@@ -38,9 +38,11 @@ test('不同管理端口使用独立会话 Cookie，并行实例可同时登录'
   const devLogin = await login(dev.inject);
   assert.match(stableLogin.cookie, /^buddymux_session_4321=/);
   assert.match(devLogin.cookie, /^buddymux_session_4331=/);
-  assert.equal((await stable.inject({ url: '/api/state', headers: { cookie: stableLogin.cookie } })).statusCode, 200);
-  assert.equal((await dev.inject({ url: '/api/state', headers: { cookie: devLogin.cookie } })).statusCode, 200);
+  const cookie = `${stableLogin.cookie}; ${devLogin.cookie}`;
+  assert.equal((await stable.inject({ url: '/api/state', headers: { cookie } })).statusCode, 200);
+  assert.equal((await dev.inject({ url: '/api/state', headers: { cookie } })).statusCode, 200);
   assert.equal((await stable.inject({ url: '/api/state', headers: { cookie: devLogin.cookie } })).statusCode, 401);
+  assert.equal((await dev.inject({ url: '/api/state', headers: { cookie: stableLogin.cookie } })).statusCode, 401);
 });
 
 test('本机网关凭据仅在登录后的显式请求中可见，不进入常规 state 回执', async t => {
@@ -53,6 +55,40 @@ test('本机网关凭据仅在登录后的显式请求中可见，不进入常�
   assert.ok(!(await inject({ url: '/api/state', headers: { cookie } })).body.includes('gateway-secret'));
   assert.equal((await inject({ url: '/api/gateway/token', headers: { host: 'localhost:4321', cookie } })).statusCode, 403);
   assert.equal((await inject({ url: '/api/gateway/token', headers: { cookie, 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
+});
+
+test('Provider 编辑接口回填真实 Key，仅登录同源可读，不泄漏头值或进入 state', async t => {
+  const { inject } = await setup(t);
+  assert.equal((await inject({ url: '/api/providers/unknown/api-key' })).statusCode, 401);
+  const { cookie, csrf } = await login(inject);
+  const create = async (code: string, credentials: object) => {
+    const response = await inject({ method: 'POST', url: '/api/providers', headers: { cookie, 'x-csrf-token': csrf }, payload: { code, name: code, endpoint: 'http://127.0.0.1:12345/v1', ...credentials } });
+    assert.equal(response.statusCode, 200);
+    return response.json().providers.find((item: { code: string }) => item.code === code).id;
+  };
+  const withKey = await create('key', { apiKey: 'private-key-fixture', headers: { 'x-secret': 'private-header-fixture' } });
+  const headersOnly = await create('headers', { headers: { 'x-secret': 'private-header-fixture' } });
+  const anonymous = await create('anonymous', {});
+  for (const [id, apiKey] of [[withKey, 'private-key-fixture'], [headersOnly, ''], [anonymous, '']] as const) {
+    const response = await inject({ url: `/api/providers/${id}/api-key`, headers: { cookie } });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { apiKey });
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.doesNotMatch(response.body, /private-header-fixture|credentialRef/);
+  }
+  assert.doesNotMatch((await inject({ url: '/api/state', headers: { cookie } })).body, /private-key-fixture|private-header-fixture/);
+  assert.doesNotMatch((await inject({ method: 'POST', url: '/api/export', headers: { cookie, 'x-csrf-token': csrf } })).body, /private-key-fixture|private-header-fixture/);
+  const renamed = await inject({ method: 'PUT', url: `/api/providers/${withKey}`, headers: { cookie, 'x-csrf-token': csrf }, payload: { name: '名称修改' } });
+  assert.equal(renamed.statusCode, 200);
+  assert.deepEqual((await inject({ url: `/api/providers/${withKey}/api-key`, headers: { cookie } })).json(), { apiKey: 'private-key-fixture' });
+  const update = (apiKey: string) => inject({ method: 'PUT', url: `/api/providers/${withKey}`, headers: { cookie, 'x-csrf-token': csrf }, payload: { apiKey } });
+  assert.equal((await update('new-key-fixture')).statusCode, 200);
+  for (const apiKey of ['bad key', 'bad\nkey', 'bad\0key', 'x'.repeat(16385)]) assert.equal((await update(apiKey)).statusCode, 400);
+  assert.deepEqual((await inject({ url: `/api/providers/${withKey}/api-key`, headers: { cookie } })).json(), { apiKey: 'new-key-fixture' });
+  assert.equal((await update('')).statusCode, 200);
+  assert.deepEqual((await inject({ url: `/api/providers/${withKey}/api-key`, headers: { cookie } })).json(), { apiKey: '' });
+  assert.equal((await inject({ url: '/api/providers/unknown/api-key', headers: { cookie } })).statusCode, 404);
+  assert.equal((await inject({ url: `/api/providers/${withKey}/api-key`, headers: { cookie, 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
 });
 
 test('精确 Host、Origin、Fetch Metadata 与 CSRF 防护覆盖读写', async t => {

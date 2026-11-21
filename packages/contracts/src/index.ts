@@ -53,6 +53,8 @@ export interface DiscoveredModel {
   capabilitySources?: CapabilitySources;
 }
 
+export const apiKeySchema = z.string().max(16384, 'API Key 不能超过 16384 个字符')
+  .refine(value => value === '' || !/\s|[\x00-\x1f\x7f]/.test(value), 'API Key 不能包含空白或控制字符');
 export const credentialBundleSchema = z.strictObject({
   apiKey: headerValueSchema,
   headers: headersSchema,
@@ -66,17 +68,51 @@ export interface CredentialStore {
 
 export const providerProtocolSchema = z.enum(['chat', 'responses']);
 export type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
+
+export const uaClientSchema = z.enum(['dsh', 'opencode', 'zcode', 'codex', 'claude', 'hermes', 'openminis', 'workbuddy', 'cursor']);
+export type UaClientId = z.infer<typeof uaClientSchema>;
+export const uaClients = {
+  dsh: { label: 'DeepSeek Harness', prefix: 'deepseek-harness/' },
+  opencode: { label: 'OpenCode', prefix: 'opencode/' },
+  zcode: { label: 'ZCode', prefix: 'ZCode/' },
+  codex: { label: 'Codex CLI', prefix: 'codex_cli_rs/' },
+  claude: { label: 'Claude Code', prefix: 'claude-cli/' },
+  hermes: { label: 'Hermes Agent', prefix: 'HermesAgent/', note: '仅部分内置路由发送' },
+  openminis: { label: 'OpenMinis', prefix: 'Minis/' },
+  workbuddy: { label: 'WorkBuddy', prefix: 'WorkBuddy/', note: '桌面版默认，有例外' },
+  cursor: { label: 'Cursor', prefix: 'Cursor/', note: '桌面版自定义 API 实录' },
+} as const satisfies Record<UaClientId, { label: string; prefix: string; note?: string }>;
+const uaAllowlistSchema = z.array(uaClientSchema).max(uaClientSchema.options.length)
+  .refine(ids => new Set(ids).size === ids.length, '客户端不能重复');
+export const buddyMuxUserAgent = 'BuddyMux/0.1.0';
+
+export function resolveUserAgent(provider: Pick<Provider, 'uaAllowlist'>, incoming?: string): string {
+  if (!incoming?.trim()) return buddyMuxUserAgent;
+  const allowed = provider.uaAllowlist;
+  if (!allowed?.length) return incoming;
+  const product = incoming.trimStart().split(/\s/, 1)[0].toLowerCase();
+  return allowed.some(id => {
+    const prefix = uaClients[id].prefix.toLowerCase();
+    return product.length > prefix.length && product.startsWith(prefix);
+  }) ? incoming : buddyMuxUserAgent;
+}
+
+const providerHeadersSchema = headersSchema.refine(headers => !Object.keys(headers).some(name => name.toLowerCase() === 'user-agent'), 'User-Agent 由 Provider 的客户端透传策略管理');
 export const providerInputSchema = z.strictObject({
   code: codeSchema,
   name: nonemptyString,
   endpoint: endpointSchema,
   protocol: providerProtocolSchema.default('chat'),
   enabled: z.boolean().default(true),
-  apiKey: headerValueSchema.optional(),
-  headers: headersSchema.optional(),
+  uaAllowlist: uaAllowlistSchema.optional(),
+  apiKey: apiKeySchema.optional(),
+  headers: providerHeadersSchema.optional(),
 });
 export type ProviderInput = z.infer<typeof providerInputSchema>;
-export const providerUpdateSchema = providerInputSchema.omit({ code: true }).partial();
+export const providerUpdateSchema = providerInputSchema.omit({ code: true }).partial().extend({
+  protocol: providerProtocolSchema.optional(),
+  enabled: z.boolean().optional(),
+});
 export type ProviderUpdate = z.infer<typeof providerUpdateSchema>;
 
 export const providerSchema = z.strictObject({
@@ -89,6 +125,7 @@ export const providerSchema = z.strictObject({
   credentialRef: nonemptyString.nullable(),
   headerNames: z.array(headerNameSchema),
   hasCredentials: z.boolean(),
+  uaAllowlist: uaAllowlistSchema.optional(),
 });
 export type Provider = z.infer<typeof providerSchema>;
 export type PublicProvider = Omit<Provider, 'credentialRef'>;

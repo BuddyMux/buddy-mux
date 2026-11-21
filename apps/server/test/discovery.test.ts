@@ -13,8 +13,10 @@ const gateway = {
 
 test('发现区分列表路径错误、鉴权拒绝和无效 JSON，不回显上游正文', async t => {
   const paths: string[] = [];
+  const agents: Array<string | undefined> = [];
   const server = createServer((request, response) => {
     paths.push(request.url ?? '');
+    agents.push(request.headers['user-agent']);
     switch (request.url) {
       case '/v1/models': response.end(JSON.stringify({ data: [{ id: 'qwen3:8b' }] })); return;
       case '/auth/models': response.writeHead(401); break;
@@ -34,7 +36,7 @@ test('发现区分列表路径错误、鉴权拒绝和无效 JSON，不回显上
   const repo = new Repository(':memory:');
   t.after(async () => { repo.close(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const service = new ManagementService(repo, new MemoryCredentialStore(), gateway, 'real', '/tmp/unused-models.json', 'fixture-token');
-  const saved = await service.createProvider({ name: '本机服务', code: 'local', endpoint: base });
+  const saved = await service.createProvider({ name: '本机服务', code: 'local', endpoint: base, uaAllowlist: ['workbuddy'] });
   const id = saved.providers[0].id;
 
   await t.test('基础地址缺兼容路径时，明确报告 404 和修正方向，不试探其他路径', async () => {
@@ -45,6 +47,7 @@ test('发现区分列表路径错误、鉴权拒绝和无效 JSON，不回显上
     await service.updateProvider(id, { endpoint: `${base}/v1` });
     assert.deepEqual(await service.discoverModels(id), { endpoint: `${base}/v1`, models: [{ id: 'qwen3:8b' }] });
     assert.equal(paths.at(-1), '/v1/models');
+    assert.equal(agents.at(-1), 'BuddyMux/0.1.0');
   });
   for (const [label, prefix, code, message] of [
     ['凭据拒绝', '/auth', 'DISCOVERY_AUTH_FAILED', /401.*API Key/],

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue';
-import { codeSchema, endpointSchema, type PublicProvider } from '@buddymux/contracts';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { apiKeySchema, codeSchema, endpointSchema, uaClientSchema, uaClients, type PublicProvider } from '@buddymux/contracts';
 import { api, parseAppState } from '../api';
 import { confirmDiscard, definitionChanged, errorMessage, providerDraft, serializeProvider } from '../model';
 import { notify } from '../feedback';
@@ -13,13 +13,57 @@ const emit = defineEmits<{ close: []; saved: [id?: string] }>();
 const visible = ref(true);
 const draft = reactive(providerDraft(props.provider));
 if (!props.provider && props.mode === 'demo') draft.endpoint = props.defaultEndpoint;
-const initial = ref(JSON.stringify(draft));
+function draftWithoutApiKey() {
+  const { apiKey: _, ...fields } = draft;
+  return JSON.stringify(fields);
+}
+const initial = ref(draftWithoutApiKey());
+const loadedApiKey = ref('');
 const baseline = ref(props.provider ? JSON.parse(JSON.stringify(props.provider)) as PublicProvider : null);
 const conflict = computed(() => !!baseline.value && definitionChanged(baseline.value, props.latest));
-const dirty = computed(() => JSON.stringify(draft) !== initial.value);
+const dirty = computed(() => draft.apiKey !== loadedApiKey.value || draftWithoutApiKey() !== initial.value);
 const busy = ref(false);
 const error = ref('');
 const fieldErrors = reactive<Record<string, string>>({});
+const uaOptions = uaClientSchema.options.map(id => ({ id, ...uaClients[id] }));
+const hasLegacyUa = computed(() => baseline.value?.headerNames.some(name => name.toLowerCase() === 'user-agent'));
+const showApiKey = ref(false);
+const keyLoading = ref(!!props.provider?.hasCredentials);
+const keyError = ref('');
+let keyController: AbortController | undefined;
+
+async function loadApiKey() {
+  keyController?.abort();
+  showApiKey.value = false;
+  keyError.value = '';
+  if (!baseline.value?.hasCredentials) { keyLoading.value = false; return; }
+  const controller = new AbortController();
+  keyController = controller;
+  keyLoading.value = true;
+  try {
+    const result = await api.request<{ apiKey: string }>(`/api/providers/${encodeURIComponent(baseline.value.id)}/api-key`, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (typeof result.apiKey !== 'string') throw new Error('API Key 响应无效');
+    draft.apiKey = result.apiKey;
+    loadedApiKey.value = result.apiKey;
+    // 只更新密钥基线，保留用户读取期间对其他字段的修改状态。
+  } catch (cause) {
+    if (!controller.signal.aborted) keyError.value = `读取 API Key 失败，请重试。${errorMessage(cause)}`;
+  } finally {
+    if (!controller.signal.aborted) keyLoading.value = false;
+  }
+}
+
+function clearApiKey() {
+  keyController?.abort();
+  draft.apiKey = '';
+  loadedApiKey.value = '';
+  initial.value = '';
+  showApiKey.value = false;
+}
+
+onMounted(loadApiKey);
+onBeforeUnmount(clearApiKey);
 
 function validate(): boolean {
   fieldErrors.name = !draft.name.trim() ? '请填写显示名称' : draft.name.trim().length > 512 ? '显示名称不能超过 512 个字符' : '';
@@ -29,6 +73,8 @@ function validate(): boolean {
       : props.existingCodes.includes(draft.code) ? '此 Provider code 已存在' : '')
     : '';
   fieldErrors.endpoint = endpointSchema.safeParse(draft.endpoint.trim()).success ? '' : '请填写不含用户名、密码、查询或片段的 HTTP(S) 基础地址';
+  const keyValidation = apiKeySchema.safeParse(draft.apiKey);
+  fieldErrors.apiKey = keyValidation.success ? '' : keyValidation.error.issues[0]?.message ?? 'API Key 格式无效';
   for (const key of Object.keys(fieldErrors)) if (!fieldErrors[key]) delete fieldErrors[key];
   return Object.keys(fieldErrors).length === 0;
 }
@@ -40,7 +86,7 @@ async function copyCode() {
 
 async function close() {
   if (busy.value || !await confirmDiscard(dirty.value)) return;
-  draft.apiKey = '';
+  clearApiKey();
   draft.headers = [];
   visible.value = false;
   emit('close');
@@ -50,13 +96,15 @@ async function reloadLatest() {
   if (busy.value || !props.latest || !await confirmDiscard(dirty.value)) return;
   baseline.value = JSON.parse(JSON.stringify(props.latest)) as PublicProvider;
   Object.assign(draft, providerDraft(props.latest));
-  initial.value = JSON.stringify(draft);
+  loadedApiKey.value = '';
+  initial.value = draftWithoutApiKey();
+  void loadApiKey();
   error.value = '';
   for (const key of Object.keys(fieldErrors)) delete fieldErrors[key];
 }
 
 async function save() {
-  if (busy.value || conflict.value) return;
+  if (busy.value || conflict.value || keyLoading.value || keyError.value) return;
   error.value = '';
   if (!validate()) {
     await nextTick();
@@ -65,11 +113,11 @@ async function save() {
     return;
   }
   try {
-    const input = serializeProvider(draft, !!props.provider);
+    const input = serializeProvider(draft, !!props.provider, loadedApiKey.value);
     busy.value = true;
     const result = await api.request<import('../api').AppState>(props.provider ? `/api/providers/${encodeURIComponent(props.provider.id)}` : '/api/providers', { method: props.provider ? 'PUT' : 'POST', body: JSON.stringify(input) });
     parseAppState(result);
-    draft.apiKey = '';
+    clearApiKey();
     draft.headers = [];
     emit('saved', props.provider?.id ?? result.providers.find(provider => provider.code === draft.code)?.id);
     visible.value = false;
@@ -101,9 +149,35 @@ async function save() {
       </section>
 
       <section class="bm-form-section">
+        <fieldset aria-describedby="provider-ua-help">
+          <legend class="bm-field-label">客户端 UA 透传白名单</legend>
+          <p id="provider-ua-help" class="bm-field-help mt-1">不勾选则透传所有入站 UA；勾选后只透传匹配的客户端。未匹配、没有 UA 或由 BuddyMux 发起的模型发现请求使用 BuddyMux 自身 UA。此设置不是身份验证。</p>
+          <div class="mt-3 grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+            <label v-for="option in uaOptions" :key="option.id" class="flex cursor-pointer items-center gap-2 py-2 min-h-11 text-caption">
+              <input v-model="draft.uaAllowlist" :value="option.id" type="checkbox" class="accent-bm-accent" />
+              <span>{{ option.label }} <code class="text-bm-secondary">{{ option.prefix }}</code><span v-if="'note' in option" class="bm-field-help block">{{ option.note }}</span></span>
+            </label>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="bm-form-section">
         <h3>凭据与请求头</h3>
-        <label class="bm-field mt-4"><span class="bm-field-label">{{ baseline?.hasCredentials ? '替换 API Key（凭据已配置）' : 'API Key' }}</span><input v-model="draft.apiKey" type="password" class="bm-input" autocomplete="new-password" spellcheck="false" /><span class="bm-field-help">{{ provider ? '留空保留现有 API Key。已保存秘密不会回显，关闭窗口后清除本次输入。' : '无需认证时可留空；密钥不会保存到浏览器。' }}</span></label>
+        <div class="bm-field mt-4">
+          <label for="provider-api-key" class="bm-field-label">API Key</label>
+          <div class="relative">
+            <input id="provider-api-key" v-model="draft.apiKey" name="apiKey" :type="showApiKey ? 'text' : 'password'" class="bm-input w-full pr-12" :disabled="keyLoading || !!keyError || busy" maxlength="16384" autocomplete="new-password" spellcheck="false" autocapitalize="off" :aria-invalid="!!fieldErrors.apiKey" aria-describedby="provider-api-key-help provider-api-key-error" />
+            <UiButton variant="quiet" size="sm" icon class="absolute right-1 top-1/2 -translate-y-1/2" :disabled="keyLoading || !!keyError" :aria-label="showApiKey ? '隐藏 API Key' : '显示 API Key'" :title="showApiKey ? '隐藏 API Key' : '显示 API Key'" :aria-pressed="showApiKey" aria-controls="provider-api-key" @click="showApiKey = !showApiKey">
+              <svg v-if="showApiKey" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A12 12 0 0 1 12 5c7 0 10 7 10 7a16 16 0 0 1-3.1 4.2M6.1 6.1C3.4 8.1 2 12 2 12s3 7 10 7a12 12 0 0 0 5.9-1.5" /></svg>
+              <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+            </UiButton>
+          </div>
+          <span id="provider-api-key-help" class="bm-field-help">{{ keyLoading ? '正在读取 API Key…' : '直接编辑，保存后更新；清空并保存将移除 API Key。' }}</span>
+          <span v-if="fieldErrors.apiKey" id="provider-api-key-error" class="bm-field-error">{{ fieldErrors.apiKey }}</span>
+          <span v-if="keyError" class="bm-field-error" role="alert">{{ keyError }}<button type="button" class="ml-2 underline" @click="loadApiKey">重试</button></span>
+        </div>
         <div class="mt-5 border-t border-bm-line pt-5"><h3>自定义请求头</h3><p class="bm-field-help">{{ baseline?.headerNames.length ? `已存名称：${baseline.headerNames.join('、')}。头值不会回显。` : '尚无已存自定义请求头。' }}</p>
+          <p class="bm-field-help">User-Agent 由客户端透传设置管理，不接受自定义值。<template v-if="hasLegacyUa">已保存的同名请求头不会发送。</template></p>
           <label class="mt-3 flex items-center gap-2 text-caption"><input v-model="draft.replaceHeaders" type="checkbox" class="accent-bm-accent" />{{ provider ? '整体替换已存请求头' : '配置请求头' }}</label>
           <p v-if="draft.replaceHeaders && provider" class="bm-field-help">只保存下面列出的头；空列表将清除已存自定义头，不影响 API Key。</p>
           <div v-if="draft.replaceHeaders" class="mt-4 space-y-3">
@@ -122,6 +196,6 @@ async function save() {
         <div class="mt-4"><UiSwitch v-model="draft.enabled" label="启用 Provider" :description="draft.enabled ? '已启用' : '已禁用'" /><p class="bm-field-help ml-11">影响此 Provider 下所有路由，并决定其路由是否进入同步配置。</p></div>
       </section>
     </form>
-    <template #footer><span v-if="dirty" class="text-caption text-bm-secondary">有未保存更改；保存不会自动应用或同步。</span><div class="bm-sheet-actions"><UiButton :disabled="busy" @click="close">{{ provider ? '放弃更改' : '取消' }}</UiButton><UiButton variant="primary" :loading="busy" :disabled="conflict" @click="save">{{ busy ? '正在保存…' : provider ? '保存更改' : '保存 Provider' }}</UiButton></div></template>
+    <template #footer><span v-if="dirty" class="text-caption text-bm-secondary">有未保存更改；保存不会自动应用或同步。</span><div class="bm-sheet-actions"><UiButton :disabled="busy" @click="close">{{ provider ? '放弃更改' : '取消' }}</UiButton><UiButton variant="primary" :loading="busy" :disabled="conflict || keyLoading || !!keyError" @click="save">{{ busy ? '正在保存…' : provider ? '保存更改' : '保存 Provider' }}</UiButton></div></template>
   </UiSheet>
 </template>

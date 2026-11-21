@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { capabilitiesSchema, credentialBundleSchema, providerInputSchema, providerUpdateSchema, providerSchema, publicProvider, routeInputSchema, routeSchema, type CredentialBundle, type CredentialStore, type Definitions, type Provider, type RuntimeSnapshot } from '@buddymux/contracts';
+import { capabilitiesSchema, credentialBundleSchema, providerInputSchema, providerUpdateSchema, providerSchema, publicProvider, resolveUserAgent, routeInputSchema, routeSchema, type CredentialBundle, type CredentialStore, type Definitions, type Provider, type RuntimeSnapshot } from '@buddymux/contracts';
 import { Repository } from '@buddymux/core/repository';
 import { AppError } from '@buddymux/core/errors';
 import { buildSnapshot } from '@buddymux/core/routing';
@@ -104,6 +104,11 @@ export class ManagementService {
       return parse<CredentialBundle>(credentialBundleSchema, value);
     } catch (error) { throw safeFailure(error, 'CREDENTIAL_STORE_UNAVAILABLE', '凭据库不可用，旧配置未更改'); }
   }
+  async providerApiKey(id: string): Promise<{ apiKey: string }> {
+    const provider = this.repo.definitions().providers.find(item => item.id === id) ?? missing('Provider');
+    const bundle = await this.credentials(provider);
+    return { apiKey: bundle.apiKey };
+  }
   private async cleanup(ref: string | null) {
     if (!ref) return;
     try { await this.store.delete(ref); }
@@ -131,7 +136,7 @@ export class ManagementService {
       this.checkEndpoint(data.endpoint);
       const definitions = this.repo.definitions();
       if (definitions.providers.some(item => item.code === data.code)) conflict();
-      await this.saveProvider(definitions, { id: randomUUID(), code: data.code, name: data.name, endpoint: data.endpoint, protocol: data.protocol, enabled: data.enabled, credentialRef: null, headerNames: [], hasCredentials: false }, { apiKey: data.apiKey ?? '', headers: data.headers ?? {} });
+      await this.saveProvider(definitions, { id: randomUUID(), code: data.code, name: data.name, endpoint: data.endpoint, protocol: data.protocol, enabled: data.enabled, credentialRef: null, headerNames: [], hasCredentials: false, uaAllowlist: data.uaAllowlist ?? [] }, { apiKey: data.apiKey ?? '', headers: data.headers ?? {} });
     });
   }
   updateProvider(id: string, input: unknown) {
@@ -141,11 +146,11 @@ export class ManagementService {
       const previous = definitions.providers.find(item => item.id === id) ?? missing('Provider');
       this.checkEndpoint(data.endpoint ?? previous.endpoint);
       let bundle: CredentialBundle | undefined;
-      if (data.apiKey || data.headers !== undefined) {
-        if (data.apiKey && data.headers !== undefined) bundle = { apiKey: data.apiKey, headers: data.headers };
+      if (data.apiKey !== undefined || data.headers !== undefined) {
+        if (data.apiKey !== undefined && data.headers !== undefined) bundle = { apiKey: data.apiKey, headers: data.headers };
         else {
           const old = await this.credentials(previous);
-          bundle = { apiKey: data.apiKey || old.apiKey, headers: data.headers ?? old.headers };
+          bundle = { apiKey: data.apiKey ?? old.apiKey, headers: data.headers ?? old.headers };
         }
       }
       const { apiKey: _, headers: __, ...fields } = data;
@@ -208,9 +213,13 @@ export class ManagementService {
       const provider = this.repo.definitions().providers.find(item => item.id === id) ?? missing('Provider');
       this.checkEndpoint(provider.endpoint);
       const bundle = await this.credentials(provider);
+      const userAgent = resolveUserAgent(provider);
       timeout = AbortSignal.timeout(10_000);
+      const modelHeaders = new Headers(bundle.headers);
+      modelHeaders.set('user-agent', userAgent);
+      if (bundle.apiKey) modelHeaders.set('authorization', `Bearer ${bundle.apiKey}`);
       const response = await fetch(`${provider.endpoint.replace(/\/+$/, '')}/models`, {
-        headers: { ...bundle.headers, ...(bundle.apiKey ? { authorization: `Bearer ${bundle.apiKey}` } : {}) },
+        headers: modelHeaders,
         redirect: 'manual', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       if (!response.ok) {
@@ -237,9 +246,12 @@ export class ManagementService {
         for (const modelId of grouped.keys()) {
           if (signal?.aborted) throw signal.reason;
           try {
+            const detailHeaders = new Headers(bundle.headers);
+            detailHeaders.set('user-agent', userAgent);
+            detailHeaders.set('content-type', 'application/json');
             const detail = await fetch(`${ollamaBase}/api/show`, {
               method: 'POST',
-              headers: { ...bundle.headers, 'content-type': 'application/json' },
+              headers: detailHeaders,
               body: JSON.stringify({ model: modelId }),
               redirect: 'manual',
               signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -310,7 +322,7 @@ export class ManagementService {
       const value = input as { providers: unknown[]; routes: unknown[] };
       if (!Array.isArray(value.providers) || !Array.isArray(value.routes)) throw new AppError('INVALID_INPUT', '导入格式无效');
       const providers = value.providers.map(item => {
-        if (!item || typeof item !== 'object' || Object.keys(item).some(key => !['id', 'code', 'name', 'endpoint', 'protocol', 'enabled', 'headerNames', 'hasCredentials'].includes(key))) throw new AppError('INVALID_INPUT', '导入不得包含凭据引用或秘密');
+        if (!item || typeof item !== 'object' || Object.keys(item).some(key => !['id', 'code', 'name', 'endpoint', 'protocol', 'enabled', 'headerNames', 'hasCredentials', 'uaAllowlist'].includes(key))) throw new AppError('INVALID_INPUT', '导入不得包含凭据引用或秘密');
         const provider = parse<Provider>(providerSchema, { ...item, credentialRef: null, headerNames: [], hasCredentials: false });
         this.checkEndpoint(provider.endpoint); return provider;
       });

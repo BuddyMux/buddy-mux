@@ -12,6 +12,8 @@ export function startupErrorMessage(error: unknown) {
     : code === 'WEB_DIST_MISSING' ? '未找到生产界面 dist；请去掉 --production 使用开发模式，不会自动构建'
     : code === 'CREDENTIAL_STORE_UNAVAILABLE' ? '系统凭据库不可用，真实模式不会明文降级；请修复后重试'
     : code === 'EADDRINUSE' ? '管理端口已被占用；请通过 --port 选择其他端口'
+    : code === 'DATA_DIR_IN_USE' ? '真实数据目录已被另一个 BuddyMux 实例占用；请停止旧实例，或使用 pnpm dev 并行开发'
+    : code === 'DATA_DIR_LOCK_FAILED' ? '无法锁定真实数据目录；请检查该目录与 instance-lock.db 的权限'
     : code === 'UNSUPPORTED_DATABASE_FORMAT' ? '数据目录中的 state.db 含无法自动迁移的更旧格式；原文件已保留，请使用全新隔离数据目录或直接报告此错误'
     : 'BuddyMux 启动失败，请检查端口、界面依赖或系统凭据库；未进行明文降级';
 }

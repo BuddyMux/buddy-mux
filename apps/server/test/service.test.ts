@@ -7,7 +7,7 @@ import { Repository } from '@buddymux/core/repository';
 import { MemoryCredentialStore } from '@buddymux/core/credentials';
 import type { CredentialBundle, RuntimeSnapshot } from '@buddymux/contracts';
 
-const loaded = await import('../src/service.ts').catch(() => ({})) as any;
+const loaded = await import('../src/service.ts');
 class Gateway {
   value = { state: 'stopped', version: null as number | null, port: 4322, error: null as string | null };
   fail = false;
@@ -71,6 +71,26 @@ test('Provider 与路由 CRUD 保持稳定 code、精确 alias、能力默认与
   await service.deleteProvider(id);
   assert.deepEqual(repo.definitions(), { providers: [], routes: [] });
   assert.ok(definition.credentialRef);
+});
+
+test('Provider UA 设置默认不限，更新保留，进入运行快照且可导入导出和清空', async t => {
+  const { service, repo, gateway } = await setup(t);
+  await service.createProvider(provider);
+  const id = service.state().providers[0].id;
+  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, []);
+
+  await service.updateProvider(id, { uaAllowlist: ['opencode', 'codex'] });
+  await service.updateProvider(id, { name: '保留 UA 设置' });
+  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, ['opencode', 'codex']);
+  await service.startGateway();
+  assert.deepEqual(gateway.calls.at(-1)?.snapshot.providers[0]?.uaAllowlist, ['opencode', 'codex']);
+  const exported = service.exportDefinitions();
+  assert.deepEqual(exported.providers[0].uaAllowlist, ['opencode', 'codex']);
+  await service.deleteProvider(id);
+  await service.importDefinitions(exported);
+  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, ['opencode', 'codex']);
+  await service.updateProvider(id, { uaAllowlist: [] });
+  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, []);
 });
 
 test('新路由只为实际提供的能力登记来源并按精确上游 ID 补齐', async t => {
@@ -181,17 +201,22 @@ test('更换精确上游身份不沿用旧身份的自动声明', async t => {
   assert.equal(edited.capabilities.tools, false);
 });
 
-test('空 key 保留，未传 headers 保留，空对象清除并替换旧凭据引用', async t => {
+test('未传 key 保留，显式空 key 清除，未传 headers 保留，空对象清除全部凭据', async t => {
   const { service, repo, store } = await setup(t);
   await service.createProvider(provider);
   const original = repo.definitions().providers[0];
+  await service.updateProvider(original.id, { name: '仅修改名称' });
+  assert.deepEqual(await store.get(original.credentialRef!), { apiKey: 'upstream-secret', headers: { 'x-secret': 'header-secret' } });
   await service.updateProvider(original.id, { apiKey: '' });
   let current = repo.definitions().providers[0];
-  assert.deepEqual(await store.get(current.credentialRef!), { apiKey: 'upstream-secret', headers: { 'x-secret': 'header-secret' } });
+  assert.deepEqual(await store.get(current.credentialRef!), { apiKey: '', headers: { 'x-secret': 'header-secret' } });
+  assert.equal(await store.get(original.credentialRef!), null);
+  const headersRef = current.credentialRef!;
   await service.updateProvider(original.id, { headers: {} });
   current = repo.definitions().providers[0];
-  assert.deepEqual(await store.get(current.credentialRef!), { apiKey: 'upstream-secret', headers: {} });
-  assert.equal(await store.get(original.credentialRef!), null);
+  assert.equal(current.credentialRef, null);
+  assert.equal(current.hasCredentials, false);
+  assert.equal(await store.get(headersRef), null);
 });
 
 test('凭据写入与读取失败都不覆盖旧定义，错误不含秘密', async t => {

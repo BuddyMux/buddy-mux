@@ -9,6 +9,7 @@ interface StateRow { saved: number; applied: number | null; synced: number | nul
 interface ProviderRow {
   id: string; code: string; name: string; endpoint: string; protocol: string; enabled: number;
   credential_ref: string | null; header_names: string; has_credentials: number;
+  ua_allowlist: string;
 }
 interface RouteRow {
   id: string; provider_id: string; model_code: string; upstream_model_id: string;
@@ -53,7 +54,8 @@ export class Repository {
         enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), credential_ref TEXT,
         header_names TEXT NOT NULL CHECK(json_valid(header_names)),
         has_credentials INTEGER NOT NULL CHECK(has_credentials IN (0,1)),
-        position INTEGER NOT NULL
+        position INTEGER NOT NULL,
+        ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))
       );
       CREATE TABLE IF NOT EXISTS routes (
         id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL REFERENCES providers(id),
@@ -66,7 +68,8 @@ export class Repository {
     const providerColumns = this.database.prepare('PRAGMA table_info(providers)').all();
     const hasPublished = routeColumns.some(column => column.name === 'published');
     const hasProtocol = providerColumns.some(column => column.name === 'protocol');
-    if (hasPublished || !hasProtocol) {
+    const hasUaAllowlist = providerColumns.some(column => column.name === 'ua_allowlist');
+    if (hasPublished || !hasProtocol || !hasUaAllowlist) {
       if (path === ':memory:') {
         this.database.close();
         throw new AppError('UNSUPPORTED_DATABASE_FORMAT', '内存数据库格式不受支持');
@@ -75,8 +78,17 @@ export class Repository {
       const backup = `${path}.backup-${stamp}`;
       copyFileSync(path, backup);
       chmodSync(backup, 0o600);
-      if (hasPublished) this.database.exec('ALTER TABLE routes DROP COLUMN published');
-      if (!hasProtocol) this.database.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'chat'");
+      this.database.exec('BEGIN IMMEDIATE');
+      try {
+        if (hasPublished) this.database.exec('ALTER TABLE routes DROP COLUMN published');
+        if (!hasProtocol) this.database.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'chat'");
+        if (!hasUaAllowlist) this.database.exec("ALTER TABLE providers ADD COLUMN ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))");
+        this.database.exec('COMMIT');
+      } catch (error) {
+        this.database.exec('ROLLBACK');
+        this.database.close();
+        throw error;
+      }
     }
     this.database.prepare('INSERT OR IGNORE INTO state(id,saved,installation_id) VALUES(1,0,?)').run(randomUUID());
   }
@@ -91,6 +103,7 @@ export class Repository {
         id: row.id, code: row.code, name: row.name, endpoint: row.endpoint,
         protocol: row.protocol, enabled: row.enabled === 1, credentialRef: row.credential_ref,
         headerNames: JSON.parse(row.header_names), hasCredentials: row.has_credentials === 1,
+        uaAllowlist: JSON.parse(row.ua_allowlist),
       })),
       routes: routes.map(row => ({
         id: row.id, providerId: row.provider_id, modelCode: row.model_code,
@@ -115,9 +128,9 @@ export class Repository {
         if (old && old.code !== provider.code) throw new AppError('PROVIDER_CODE_IMMUTABLE', 'Provider code 创建后不可修改');
       }
       this.database.exec('DELETE FROM routes; DELETE FROM providers;');
-      const insertProvider = this.database.prepare('INSERT INTO providers(id,code,name,endpoint,protocol,enabled,credential_ref,header_names,has_credentials,position) VALUES(?,?,?,?,?,?,?,?,?,?)');
+      const insertProvider = this.database.prepare('INSERT INTO providers(id,code,name,endpoint,protocol,enabled,credential_ref,header_names,has_credentials,position,ua_allowlist) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
       parsed.data.providers.forEach((provider, position) => {
-        insertProvider.run(provider.id, provider.code, provider.name, provider.endpoint, provider.protocol, Number(provider.enabled), provider.credentialRef, JSON.stringify(provider.headerNames), Number(provider.hasCredentials), position);
+        insertProvider.run(provider.id, provider.code, provider.name, provider.endpoint, provider.protocol, Number(provider.enabled), provider.credentialRef, JSON.stringify(provider.headerNames), Number(provider.hasCredentials), position, JSON.stringify(provider.uaAllowlist ?? []));
       });
       const insertRoute = this.database.prepare('INSERT INTO routes(id,provider_id,model_code,upstream_model_id,name,alias,enabled,capabilities,position) VALUES(?,?,?,?,?,?,?,?,?)');
       parsed.data.routes.forEach((route, position) => {

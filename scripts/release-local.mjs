@@ -1,104 +1,107 @@
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, readFile, readlink, lstat, symlink, writeFile, chmod, rm } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { access, chmod, cp, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const releasesRoot = process.env.BUDDYMUX_RELEASES_DIR
-  ? resolve(process.env.BUDDYMUX_RELEASES_DIR)
-  : join(root, 'releases');
-const now = new Date();
-const pad = value => String(value).padStart(2, '0');
-const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-const target = join(releasesRoot, `buddymux-${timestamp}`);
-const buildDir = join(root, 'build');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const workspacePackages = [
+  ['@buddymux/cli', 'apps/cli', null],
+  ['@buddymux/server', 'apps/server', 'src/index.js'],
+  ['@buddymux/gateway', 'apps/gateway', 'src/app.js'],
+  ['@buddymux/contracts', 'packages/contracts', 'src/index.js'],
+  ['@buddymux/core', 'packages/core', 'src/index.js'],
+  ['@buddymux/workbuddy-adapter', 'packages/workbuddy-adapter', 'src/index.js'],
+];
+const runtimeDependencies = [
+  ['commander', 'apps/cli'], ['fastify', 'apps/server'], ['@fastify/static', 'apps/server'],
+  ['@napi-rs/keyring', 'packages/core'], ['zod', 'packages/contracts'],
+];
 
-async function linkDependency(name, sourceRelative) {
-  const source = join(root, sourceRelative);
-  const targetPath = join(target, 'node_modules', name);
-  await mkdir(dirname(targetPath), { recursive: true });
-  const info = await lstat(source);
-  if (info.isSymbolicLink()) {
-    const linkTarget = await readlink(source);
-    const absolute = resolve(dirname(source), linkTarget);
-    await symlink(relative(dirname(targetPath), absolute), targetPath, 'dir');
-    return;
-  }
-  await cp(source, targetPath, { recursive: true, verbatimSymlinks: true });
+function within(root, path) {
+  const rel = relative(root, path);
+  return !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
-async function writeReleaseManifest(sourceRelative, entry) {
-  const source = JSON.parse(await readFile(join(root, sourceRelative, 'package.json'), 'utf8'));
-  const manifest = {
-    name: source.name,
-    version: source.version,
-    private: true,
-    type: 'module',
-    exports: entry === null ? undefined : { '.': `./${entry}`, './*': `./src/*.js` },
-    dependencies: Object.fromEntries(Object.entries(source.dependencies ?? {}).filter(([key]) => !key.startsWith('@buddymux/'))),
-  };
-  if (!manifest.exports) delete manifest.exports;
-  if (!Object.keys(manifest.dependencies).length) delete manifest.dependencies;
-  const destination = join(target, 'build', sourceRelative, 'package.json');
-  await mkdir(dirname(destination), { recursive: true });
-  await writeFile(destination, `${JSON.stringify(manifest, null, 2)}\n`);
+async function link(path, destination) {
+  await mkdir(dirname(path), { recursive: true });
+  await symlink(relative(dirname(path), destination), path, 'dir');
+}
+
+async function validateLinks(root, directory = root) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) await validateLinks(root, path);
+    if (entry.isSymbolicLink()) {
+      // Reject absolute links, even if they happen to work before the staging directory is moved.
+      const target = await readlink(path);
+      const resolved = isAbsolute(target) || !within(root, resolve(directory, target))
+        ? undefined : await realpath(path).catch(() => undefined);
+      if (!resolved || !within(root, resolved)) throw new Error(`发布包存在不可迁移或失效的链接：${relative(root, path)}`);
+    }
+  }
+}
+
+async function assembleDependencies(stage) {
+  const sourceStore = await realpath(join(root, 'node_modules/.pnpm'));
+  const modules = join(stage, 'node_modules');
+  const packagedStore = join(modules, '.pnpm');
+  // pnpm 的 hoist 目录还包含指回源码 workspace 的别名；发布态只从编译目录加载内部包。
+  const hoistedWorkspace = join(sourceStore, 'node_modules/@buddymux');
+  await cp(sourceStore, packagedStore, {
+    recursive: true, verbatimSymlinks: true, filter: path => path !== hoistedWorkspace,
+  });
+  for (const [name, directory] of runtimeDependencies) {
+    const installed = await realpath(join(root, directory, 'node_modules', name));
+    if (!within(sourceStore, installed) || installed === sourceStore) throw new Error(`不支持的 pnpm 依赖布局：${name}`);
+    await link(join(modules, name), join(packagedStore, relative(sourceStore, installed)));
+  }
+  for (const [name, directory, entry] of workspacePackages) {
+    const source = JSON.parse(await readFile(join(root, directory, 'package.json'), 'utf8'));
+    const compiled = join(stage, 'build', directory);
+    const manifest = { name, version: source.version, private: true, type: 'module' };
+    if (entry !== null) manifest.exports = { '.': `./${entry}`, './*': './src/*.js' };
+    await writeFile(join(compiled, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    await link(join(modules, name), compiled);
+  }
 }
 
 async function main() {
-  await rm(buildDir, { recursive: true, force: true });
-  execFileSync('pnpm', ['--filter', '@buddymux/web', 'build'], { cwd: root, stdio: 'inherit' });
-  execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', join(root, 'tsconfig.release.json')], { cwd: root, stdio: 'inherit' });
+  const releasesRoot = process.env.BUDDYMUX_RELEASES_DIR ? resolve(process.env.BUDDYMUX_RELEASES_DIR) : join(root, 'releases');
+  await mkdir(releasesRoot, { recursive: true });
+  const stage = await mkdtemp(join(await realpath(releasesRoot), '.buddymux-stage-'));
+  let published = false;
+  try {
+    const out = join(stage, 'build');
+    const node = (entry, args, cwd) => execFileSync(process.execPath, [join(root, entry), ...args], { cwd, stdio: 'inherit' });
+    node('apps/web/node_modules/vite/bin/vite.js', ['build', '--outDir', join(out, 'apps/web/dist'), '--emptyOutDir'], join(root, 'apps/web'));
+    node('node_modules/typescript/bin/tsc', ['-p', join(root, 'tsconfig.release.json'), '--outDir', out, '--tsBuildInfoFile', join(out, '.tsbuildinfo')], root);
+    await assembleDependencies(stage);
 
-  await mkdir(target, { recursive: true });
-  await cp(join(root, 'build'), join(target, 'build'), { recursive: true, force: true, verbatimSymlinks: true });
-  await cp(join(root, 'apps/web/dist'), join(target, 'build/apps/web/dist'), { recursive: true, force: true, verbatimSymlinks: true });
-  await cp(join(root, 'node_modules/.pnpm'), join(target, 'node_modules/.pnpm'), { recursive: true, force: true, verbatimSymlinks: true });
+    const rootPackage = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+    const manifest = { name: 'buddymux-local-release', version: rootPackage.version, private: true, type: 'module', scripts: { start: 'node build/apps/cli/src/index.js start --production' } };
+    await writeFile(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    const start = join(stage, 'start');
+    await writeFile(start, '#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\nexec node build/apps/cli/src/index.js start --production "$@"\n');
+    await chmod(start, 0o755);
 
-  await writeReleaseManifest('apps/cli', null);
-  await writeReleaseManifest('apps/server', 'src/index.js');
-  await writeReleaseManifest('apps/gateway', 'src/app.js');
-  await writeReleaseManifest('packages/contracts', 'src/index.js');
-  await writeReleaseManifest('packages/core', 'src/index.js');
-  await writeReleaseManifest('packages/workbuddy-adapter', 'src/index.js');
+    for (const entry of ['apps/cli/src/index.js', 'apps/gateway/src/index.js', 'apps/web/dist/index.html']) await access(join(out, entry));
+    await validateLinks(stage);
+    execFileSync(process.execPath, [join(out, 'apps/cli/src/index.js'), 'start', '--help'], { cwd: stage, stdio: ['ignore', 'ignore', 'inherit'] });
 
-  for (const [name, source] of [
-    ['@buddymux/cli', 'apps/cli'],
-    ['@buddymux/server', 'apps/server'],
-    ['@buddymux/gateway', 'apps/gateway'],
-    ['@buddymux/contracts', 'packages/contracts'],
-    ['@buddymux/core', 'packages/core'],
-    ['@buddymux/workbuddy-adapter', 'packages/workbuddy-adapter'],
-  ]) {
-    const linkPath = join(target, 'node_modules', name);
-    const packageDir = join(target, 'build', source);
-    await mkdir(dirname(linkPath), { recursive: true });
-    await symlink(relative(dirname(linkPath), packageDir), linkPath, 'dir');
+    const now = new Date();
+    const pad = value => String(value).padStart(2, '0');
+    const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const suffix = stage.slice(stage.lastIndexOf('-') + 1);
+    const target = join(dirname(stage), `buddymux-${timestamp}-${suffix}`);
+    await rename(stage, target);
+    published = true;
+    process.stdout.write(`本机发布包已生成：${target}\n进入该目录执行 ./start 即可启动；隔离试跑：./start --demo --port 4391 --gateway-port 4392。\n`);
+  } finally {
+    if (!published) await rm(stage, { recursive: true, force: true });
   }
-
-  await linkDependency('commander', 'apps/cli/node_modules/commander');
-  await linkDependency('fastify', 'apps/server/node_modules/fastify');
-  await linkDependency('@fastify/static', 'apps/server/node_modules/@fastify/static');
-  await linkDependency('@napi-rs/keyring', 'packages/core/node_modules/@napi-rs/keyring');
-  await linkDependency('zod', 'packages/contracts/node_modules/zod');
-
-  const packageJson = {
-    name: 'buddymux-local-release',
-    version: JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version,
-    private: true,
-    type: 'module',
-    scripts: { start: 'node build/apps/cli/src/index.js start --production' },
-  };
-  await writeFile(join(target, 'package.json'), `${JSON.stringify(packageJson, null, 2)}\n`);
-
-  const startScript = '#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\nexec node build/apps/cli/src/index.js start --production "$@"\n';
-  const startPath = join(target, 'start');
-  await writeFile(startPath, startScript);
-  await chmod(startPath, 0o755);
-
-  process.stdout.write(`本机发布包已生成：${target}\n进入该目录执行 ./start 即可启动；参数透传给 CLI，例如 ./start --port 4331 --gateway-port 4332。\n`);
 }
 
 main().catch(error => {
-  process.stderr.write(`生成发布包失败：${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+  process.stderr.write(`生成发布包失败：${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });

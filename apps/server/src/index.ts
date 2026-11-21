@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { GatewayController } from '../../gateway/src/controller.ts';
 import { createManagementApp } from './app.ts';
 import { ManagementService } from './service.ts';
 import { createMockUpstream } from './mock.ts';
+import { lockRealData } from './data-lock.ts';
 
 export { createManagementApp } from './app.ts';
 export { ManagementService } from './service.ts';
@@ -35,6 +36,7 @@ export async function loadLocalToken(store: CredentialStore, installationId: str
     return token;
   } catch { throw new AppError('CREDENTIAL_STORE_UNAVAILABLE', '无法读取或保存本机网关凭据；真实模式不会明文降级', 503); }
 }
+
 export async function createRuntime(options: RuntimeOptions) {
   if (!Number.isInteger(options.gatewayPort) || options.gatewayPort < 1 || options.gatewayPort > 65535) throw new AppError('INVALID_PORT', '网关端口无效');
   if (options.mode === 'demo' && (options.workbuddyPath || options.dataDir)) throw new AppError('DEMO_PATH_OVERRIDE', '演示模式不可覆盖真实配置或数据路径');
@@ -43,8 +45,19 @@ export async function createRuntime(options: RuntimeOptions) {
   let repo: Repository | undefined;
   let mock: Awaited<ReturnType<typeof createMockUpstream>> | undefined;
   let gateway: GatewayController | undefined;
+  let unlock: (() => void) | undefined;
+  async function closeData() {
+    try { repo?.close(); }
+    finally {
+      unlock?.();
+      if (options.mode === 'demo') await rm(dataDir, { recursive: true, force: true });
+    }
+  }
   try {
-    if (options.mode === 'real') await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    if (options.mode === 'real') {
+      await mkdir(dataDir, { recursive: true, mode: 0o700 });
+      unlock = lockRealData(await realpath(dataDir));
+    }
     repo = new Repository(join(dataDir, 'state.db'));
     const store = options.mode === 'demo' ? new MemoryCredentialStore() : new SystemCredentialStore();
     const token = options.mode === 'demo' ? randomBytes(32).toString('base64url') : await loadLocalToken(store, repo.installationId());
@@ -66,7 +79,7 @@ export async function createRuntime(options: RuntimeOptions) {
           try { await service.stopGateway(); }
           finally {
             try { await mock?.close(); }
-            finally { repo!.close(); if (options.mode === 'demo') await rm(dataDir, { recursive: true, force: true }); }
+            finally { await closeData(); }
           }
         })();
         return closing;
@@ -75,8 +88,7 @@ export async function createRuntime(options: RuntimeOptions) {
   } catch (error) {
     await gateway?.stop().catch(() => {});
     await mock?.close().catch(() => {});
-    repo?.close();
-    if (options.mode === 'demo') await rm(dataDir, { recursive: true, force: true });
+    await closeData();
     throw error;
   }
 }

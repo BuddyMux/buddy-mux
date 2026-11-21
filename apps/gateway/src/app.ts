@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
-import type { RuntimeSnapshot } from '@buddymux/contracts';
+import { resolveUserAgent, type RuntimeSnapshot } from '@buddymux/contracts';
 import { AppError, resolveRoute } from '@buddymux/core';
 import { convertRequest, convertResponse, responsesStreamToChat, upstreamPath } from './protocol.ts';
 
@@ -181,8 +181,7 @@ export function createGatewayApp({ snapshot, headersTimeoutMs = 30_000, requestT
 
     try {
       const headers = new Headers(provider.credentials.headers);
-      // Provider 自定义 User-Agent 优先；默认值不代表每个上游都接受。
-      if (!headers.has('user-agent')) headers.set('user-agent', 'Claude-Code/2.0');
+      headers.set('user-agent', resolveUserAgent(provider, request.headers['user-agent']));
       headers.set('content-type', 'application/json');
       if (provider.credentials.apiKey) headers.set('authorization', `Bearer ${provider.credentials.apiKey}`);
       const upstreamBody = convertRequest(protocol, body as Json, route.upstreamModelId);

@@ -143,16 +143,35 @@ test('建议 code 合法但不修改大小写或上游 ID，冲突不自动改�
   assert.match(mappingErrors([{ upstreamModelId: 'x', modelCode: 'org/x' }], [])[0]!, /合法/);
 });
 
-test('Provider 编辑不发送不可变 code，不回填秘密，空密钥保留旧值', () => {
+test('Provider 编辑不发送不可变 code，回填 Key 未改不发送，直接修改或清空均提交', () => {
   const draft = providerDraft(provider);
   assert.equal(draft.apiKey, '');
   assert.deepEqual(draft.headers, []);
-  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat', enabled: false });
+  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat', enabled: false, uaAllowlist: [] });
+  draft.apiKey = 'stored-key';
+  assert.equal('apiKey' in serializeProvider(draft, true, 'stored-key'), false);
+  draft.apiKey = '';
+  assert.equal(serializeProvider(draft, true, 'stored-key').apiKey, '');
+  for (const apiKey of ['bad key', 'bad\nkey', 'bad\0key', 'x'.repeat(16385)]) {
+    assert.throws(() => serializeProvider({ ...draft, apiKey }, true, 'stored-key'));
+  }
   draft.apiKey = 'new-secret';
   draft.replaceHeaders = true;
   draft.headers = [{ name: 'X-New', value: 'private-value' }];
-  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat', enabled: false, apiKey: 'new-secret', headers: { 'X-New': 'private-value' } });
+  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat', enabled: false, uaAllowlist: [], apiKey: 'new-secret', headers: { 'X-New': 'private-value' } });
   assert.throws(() => serializeProvider({ ...draft, endpoint: 'https://user:secret@example.test/v1' }, true));
+});
+
+test('Provider 草稿保留客户端白名单，取消所有勾选也会保存', () => {
+  const saved = { ...provider, uaAllowlist: ['workbuddy', 'opencode'] as Array<'workbuddy' | 'opencode'> };
+  const draft = providerDraft(saved);
+  assert.deepEqual(serializeProvider(draft, true).uaAllowlist, ['workbuddy', 'opencode']);
+  draft.uaAllowlist.splice(0);
+  assert.deepEqual(saved.uaAllowlist, ['workbuddy', 'opencode']);
+  assert.deepEqual(serializeProvider(draft, true).uaAllowlist, []);
+  draft.replaceHeaders = true;
+  draft.headers = [{ name: ' User-Agent ', value: 'Example/1.0' }];
+  assert.throws(() => serializeProvider(draft, true), /User-Agent/);
 });
 
 test('请求头整体替换需显式选择且拒绝重复或受控头', () => {
@@ -163,7 +182,7 @@ test('请求头整体替换需显式选择且拒绝重复或受控头', () => {
   draft.headers = [{ name: 'Authorization', value: 'secret' }];
   assert.throws(() => serializeProvider(draft, true));
   draft.headers = [];
-  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: provider.endpoint, protocol: 'chat', enabled: false, headers: {} });
+  assert.deepEqual(serializeProvider(draft, true), { name: '研究上游', endpoint: provider.endpoint, protocol: 'chat', enabled: false, uaAllowlist: [], headers: {} });
 });
 
 test('能力表单保留 null，验证正整数且不提交派生默认强度', () => {

@@ -28,6 +28,7 @@ export async function createManagementApp({ service, origin, bootstrapToken, web
   app.get('/api/session', (request, reply) => security.exchange(request, reply));
   app.get('/api/state', () => service.state());
   app.get('/api/gateway/token', () => service.gatewayToken());
+  app.get<{ Params: { id: string } }>('/api/providers/:id/api-key', request => service.providerApiKey(request.params.id));
   app.post('/api/providers', request => service.createProvider(request.body));
   app.put<{ Params: { id: string } }>('/api/providers/:id', request => service.updateProvider(request.params.id, request.body));
   app.delete<{ Params: { id: string } }>('/api/providers/:id', request => service.deleteProvider(request.params.id));

@@ -13,7 +13,7 @@ import { AppError, publicError } from '../src/errors.ts';
 function definitions(): Definitions {
   const capabilities = { contextWindow: 128000, maxOutputTokens: 8192, inputModalities: ['text'], outputModalities: ['text'], tools: true, reasoning: false, reasoningEfforts: [], canDisableReasoning: false };
   return {
-    providers: ['A', 'B'].map(code => ({ id: code, code, name: `供应商${code}`, endpoint: `https://${code.toLowerCase()}.example.test/v1`, protocol: 'chat' as const, enabled: true, credentialRef: `ref-${code}`, headerNames: ['x-version'], hasCredentials: true })),
+    providers: ['A', 'B'].map(code => ({ id: code, code, name: `供应商${code}`, endpoint: `https://${code.toLowerCase()}.example.test/v1`, protocol: 'chat' as const, enabled: true, credentialRef: `ref-${code}`, headerNames: ['x-version'], hasCredentials: true, uaAllowlist: [] })),
     routes: ['A', 'B'].map(code => ({ id: `r-${code}`, providerId: code, modelCode: 'shared', upstreamModelId: 'org/shared', name: `模型${code}`, alias: `${code}/shared`, enabled: true, capabilities: structuredClone(capabilities) })),
   };
 }
@@ -77,15 +77,17 @@ test('SQLite 重开保留定义、安装 ID 与彼此独立的三态版本且不
     let repo = new Repository(path);
     assert.deepEqual(repo.versions(), { saved: 0, applied: null, synced: null });
     const id = repo.installationId();
-    assert.equal(repo.replace(definitions()), 1);
+    const savedDefinitions = definitions();
+    savedDefinitions.providers[0].uaAllowlist = ['opencode', 'codex'];
+    assert.equal(repo.replace(savedDefinitions), 1);
     repo.markApplied(1);
-    assert.equal(repo.replace(definitions()), 2);
+    assert.equal(repo.replace(savedDefinitions), 2);
     repo.markSynced(2);
     repo.close();
     repo = new Repository(path);
     assert.equal(repo.installationId(), id);
     assert.deepEqual(repo.versions(), { saved: 2, applied: 1, synced: 2 });
-    assert.deepEqual(repo.definitions(), definitions());
+    assert.deepEqual(repo.definitions(), savedDefinitions);
     repo.close();
     assert.equal((await readFile(path)).includes(Buffer.from('key-A')), false);
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -110,6 +112,7 @@ test('SQLite 自动迁移 published 旧列并补充 protocol，迁移前生成 0
     try {
       const state = repo.definitions();
       assert.equal(state.providers[0].protocol, 'chat');
+      assert.deepEqual(state.providers[0].uaAllowlist, []);
       assert.deepEqual(repo.versions(), { saved: 3, applied: null, synced: null });
       assert.equal('published' in state.routes[0], false);
       assert.equal(state.routes[0].enabled, true);
@@ -117,7 +120,9 @@ test('SQLite 自动迁移 published 旧列并补充 protocol，迁移前生成 0
     const check = new DatabaseSync(path);
     try {
       assert.equal(check.prepare('PRAGMA table_info(routes)').all().some((column: any) => column.name === 'published'), false);
-      assert.equal(check.prepare('PRAGMA table_info(providers)').all().some((column: any) => column.name === 'protocol'), true);
+      const providerColumns = check.prepare('PRAGMA table_info(providers)').all().map((column: any) => column.name);
+      assert.equal(providerColumns.includes('protocol'), true);
+      assert.equal(providerColumns.includes('ua_allowlist'), true);
     } finally { check.close(); }
     const backups = (await readdir(dir)).filter(name => name.startsWith('state.sqlite.backup-'));
     assert.equal(backups.length, 1);
