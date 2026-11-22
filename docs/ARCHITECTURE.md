@@ -43,15 +43,29 @@ endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）�
 
 以上为可识别的自然请求标识，不保证实际版本一定发送，也不是任一 Provider 的兼容性验收。
 
-## ADR-005：三阶段状态
-业务变更事务递增 savedVersion；应用快照只在子进程回执后更新 appliedVersion；WorkBuddy 文件原子替换后更新 syncedVersion。修改默认不自动写 WorkBuddy，用户显式点击“同步 WorkBuddy”，投影范围是全部已启用路由（只有 `enabled`，启用即发布）。网关运行时可以显式“应用配置”。停止网关不会清除启用状态/文件条目；关闭状态下 applied 不等同在线。同步后 UI 仍提示客户端刷新未验证。
+## ADR-005：自动更新网关与目标级文件状态
+业务变更事务递增 savedVersion；运行中保存后自动发送最新快照，只有子进程回执后更新 appliedVersion；失败保留保存结果并显示独立重试入口，停止时不自启。显式启动仍加载最新保存定义；后台恢复按最后成功配置属后续路线图。常规流程没有独立「应用」步骤。
+
+工具接入持久化于 `client_targets` / `client_target_meta`，独立于 definitions 与 saved 版本。按目标模型分配及工具字段生成期望投影，receipt保存投影摘要、alias/providerId元数据、时间及备份位置，不存上游秘密或完整含token投影。实际内容未变化无需重写，但不代表重新读取外部文件；显式预览才核对外部状态。历史 `versions.synced` 只保留原WorkBuddy兼容水位，不代表多个工具已经更新。
+
+预览令牌绑定目标revision、物理位置、期望投影及原文摘要，5分钟有效且单次使用；写前重复检查，使用锁、私密备份、临时文件及原子替换。父目录不存在不自动创建；拒绝末级链接和重复物理文件。macOS/Windows对大小写路径变体保守识别，可能拒绝敏感卷case-only不同文件。外部进程不遵守锁，最终检查与rename仍有残余竞态；不宣称绝对隔离。
+
+停用Provider/路由保留分配；删除路由只裁剪真正失效的稳定ID，不能因definitions整表重建丢分配。停止网关不清除文件。文件写入与SQLite回执非跨资源原子事务，记录失败单独告知文件可能已写。HTTP旧WorkBuddy同步入口复用目标流程并要求预览approvalId；不保留第二条无检查写入路径。
 
 ## ADR-006：WorkBuddy 投影
 投影条目使用 `id/name/vendor/url/apiKey` 与能力字段；`id` 与 `name` 都使用完整 alias（例如 `xingchi/gpt-6.1-sol`），保证客户端下拉直接显示路由坐标，不再出现“上游名:alias”的重复文案。url 是完整本地 `/v1/chat/completions`，apiKey 是本机网关 token（不是上游 key），owner 字段 `buddyMuxOwner` 值为安装实例 ID。只替换当前 owner 条目，同 alias 非自有项拒绝覆盖；自有条目未知字段保留；未知顶层/非自有条目保持。数组输入保持数组形态，对象保留对象形态。availableModels 缺失或空不创建白名单；非空白名单增减当前 owner ID。
 
+归属冲突仍返回 `CONFIG_CONFLICT`，附白名单结构化详情 `{kind:model_ownership_conflict, scope:duplicate_id|managed_history, conflicts:[{id,reason}]}`，reason 区分 `missing_owner`、`different_owner`、`invalid_owner`。一次汇总当前校验范围内的冲突，按 ID/原因去重；只公开模型 ID 和原因，不携带实际 owner、凭据、URL 或配置正文。公开错误及前端均严格校验详情，未知详情丢弃并回退通用提示；不改变精确 ID/owner 校验或引入自动接管。
+
 文件写入用侧车 `wx` 锁、写前原始内容摘要比对、备份、0600 临时文件、同目录 rename 替换。锁不强制破除；外部编辑并不遵守本工具锁，因此摘要检查不能消除最后检查到 rename 间的所有外部竞态，此限制需公开。同步失败不标记成功，恢复由用户重试或手动选择备份；不自动覆盖还原。文件与备份虽然没有上游 key，但有本机网关 token，应作为私密文件保管。空文件与 BOM 空白按首启空配置处理，非空无效 JSON 拒绝覆盖。
 
 带新能力来源的路由仅投影已知字段（保留明确 `false`，省略未知可选支持标记）；无来源的历史路由不重算或改变原投影。能力映射的字段兼容性基于参考实现，实际 WorkBuddy 接受性、热加载和别名显示仍需在授权范围内实机确认，不以注释当实证。
+
+### CodeBuddy CN 首轮字段合同
+
+基线为本机 `/Applications/CodeBuddy CN.app` **4.12.4** 安装包静态代码；该本机版本已实机验证配置同步可用，字段投影仍以静态代码为依据。共享JSON合并及安全写入机制；独立字段投影固定 `vendor:user`、保留完整alias、完整本机Chat URL和本机Bearer。省略无消费证据的 `thinkingLevelMap` 与WorkBuddy内部能力包，不恢复 `onlyReasoning`，不改变上游协议转换。
+
+模型路径为用户Home下 `.codebuddy/models.json`，项目同名模型和availableModels可覆盖；不因 `--user-data-dir` 就宣称模型文件隔离。CodeBuddy自带编辑界面重建当前条目可能丢owner；历史回执对应条目若归属丢失，预览拒绝覆盖/清理，不自动接管。仅停止管理始终保留文件；清理退出必须可证明归属。
 
 ## ADR-007：安全和演示
 只绑定 `127.0.0.1`。管理端精确 Host 校验、同源 Origin/Fetch Metadata 检查、HttpOnly SameSite=Strict 会话 cookie + 写操作 CSRF。CLI 只输出带一次性 bootstrap token 的本机 URL；交换后用 history.replaceState 清 URL。推理端独立 Bearer token，存凭据库、IPC 下发，不允许浏览器读取。demo token 与真实凭据严格隔离，demo 网关只访问创建的 mock 上游。

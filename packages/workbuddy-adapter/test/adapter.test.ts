@@ -152,6 +152,26 @@ test('同 ID 非自有冲突拒绝而不覆盖', () => {
   assert.throws(() => projectConfig([], [entry, entry], owner), { code: 'CONFIG_CONFLICT' });
 });
 
+test('一次报告全部同 ID 归属冲突，区分缺失、其他实例和无效标记且不泄密', () => {
+  const source = { models: [
+    { id: 'A/new', apiKey: 'existing-key-fixture', url: 'https://private.test' },
+    { id: 'B/model', buddyMuxOwner: 'private-other-owner' },
+    { id: 'C/model', buddyMuxOwner: { value: 'private-invalid-owner' } },
+    { id: 'unrelated', buddyMuxOwner: 'unrelated-owner' },
+    { id: 'A/new', buddyMuxOwner: '' },
+  ] };
+  const before = structuredClone(source);
+  assert.throws(() => projectConfig(source, [entry, { id: 'B/model' }, { id: 'C/model' }], owner), (error: any) => {
+    assert.equal(error.code, 'CONFIG_CONFLICT');
+    assert.deepEqual(error.details, { kind: 'model_ownership_conflict', scope: 'duplicate_id', conflicts: [
+      { id: 'A/new', reason: 'missing_owner' }, { id: 'B/model', reason: 'different_owner' }, { id: 'C/model', reason: 'invalid_owner' },
+    ] });
+    assert.doesNotMatch(JSON.stringify(error.details), /private-|existing-key|apiKey|url/);
+    return true;
+  });
+  assert.deepEqual(source, before);
+});
+
 test('无效输入形态拒绝而不清空未知配置', () => {
   for (const invalid of [null, 'text', { models: null }, { models: {} }, { models: [null] }, { models: [], availableModels: 'all' }]) {
     assert.throws(() => projectConfig(invalid, [entry], owner), { code: 'INVALID_CONFIG' });

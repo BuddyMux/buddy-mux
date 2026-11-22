@@ -20,7 +20,7 @@ test('所有定义及运行写入都协调开始、真实回执、结束，发�
   release?.();
   await saving;
   assert.deepEqual(events, ['start', 'commit:2', 'finish']);
-  for (const [path, method] of [['/api/providers', 'POST'], ['/api/providers/p1', 'PUT'], ['/api/routes/r1', 'DELETE'], ['/api/gateway/start', 'POST'], ['/api/workbuddy/sync', 'POST'], ['/api/import', 'POST']] as const) {
+  for (const [path, method] of [['/api/providers', 'POST'], ['/api/providers/p1', 'PUT'], ['/api/routes/r1', 'DELETE'], ['/api/gateway/start', 'POST'], ['/api/workbuddy/sync', 'POST'], ['/api/targets', 'POST'], ['/api/targets/t1', 'PUT'], ['/api/targets/t1', 'DELETE'], ['/api/targets/t1/commit', 'POST'], ['/api/import', 'POST']] as const) {
     events.length = 0;
     await client.request(path, { method });
     assert.deepEqual(events, ['start', 'commit:2', 'finish']);
@@ -28,6 +28,9 @@ test('所有定义及运行写入都协调开始、真实回执、结束，发�
   events.length = 0;
   await client.post('/api/providers/p1/discover');
   await client.post('/api/export');
+  await client.post('/api/targets/detect', { tool: 'codebuddy-cn' });
+  await client.post('/api/targets/t1/preview');
+  await client.request('/api/targets/presets');
   await client.request('/api/state');
   assert.deepEqual(events, []);
   stop();

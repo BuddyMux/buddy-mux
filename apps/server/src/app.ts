@@ -47,7 +47,14 @@ export async function createManagementApp({ service, origin, bootstrapToken, web
   app.post('/api/gateway/start', () => service.startGateway());
   app.post('/api/gateway/stop', () => service.stopGateway());
   app.post('/api/gateway/apply', () => service.applyGateway());
-  app.post('/api/workbuddy/sync', () => service.syncWorkBuddy());
+  app.post('/api/workbuddy/sync', request => service.syncWorkBuddy(request.body ?? {}));
+  app.get('/api/targets/presets', () => service.targetPresets());
+  app.post('/api/targets/detect', request => service.detectTargets(request.body));
+  app.post('/api/targets', request => service.createTarget(request.body));
+  app.put<{ Params: { id: string } }>('/api/targets/:id', request => service.updateTarget(request.params.id, request.body));
+  app.delete<{ Params: { id: string } }>('/api/targets/:id', request => service.removeTarget(request.params.id));
+  app.post<{ Params: { id: string } }>('/api/targets/:id/preview', request => service.previewTarget(request.params.id, request.body));
+  app.post<{ Params: { id: string } }>('/api/targets/:id/commit', request => service.commitTarget(request.params.id, request.body));
   app.post('/api/export', () => service.exportDefinitions());
   app.post('/api/import', request => service.importDefinitions(request.body));
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: '页面或接口不存在' } }));

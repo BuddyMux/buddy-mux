@@ -121,6 +121,6 @@ async function save() {
 
       <p class="bm-field-help mt-6 border-t border-bm-line pt-5">思考、多模态和厂商扩展不保证跨上游一致。下游接口为 Chat Completions，不表示上游协议或能力已验证兼容。</p>
     </div>
-    <template #footer><span v-if="dirty" class="text-caption text-bm-secondary">有未保存更改；保存不会自动应用或同步。</span><div class="bm-sheet-actions"><UiButton :disabled="busy" @click="close">放弃更改</UiButton><UiButton variant="primary" :loading="busy" :disabled="conflict || !dirty" @click="save">{{ busy ? '正在保存…' : '保存能力' }}</UiButton></div></template>
+    <template #footer><span v-if="dirty" class="text-caption text-bm-secondary">保存后自动更新运行中的网关，不会自动写入工具配置。</span><div class="bm-sheet-actions"><UiButton :disabled="busy" @click="close">放弃更改</UiButton><UiButton variant="primary" :loading="busy" :disabled="conflict || !dirty" @click="save">{{ busy ? '正在保存…' : '保存能力' }}</UiButton></div></template>
   </UiSheet>
 </template>

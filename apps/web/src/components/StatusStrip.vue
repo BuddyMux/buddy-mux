@@ -12,7 +12,11 @@ const status = computed(() => configurationStatus({
 }));
 const sections = computed(() => [
   { name: '本机网关', ...status.value.gateway },
-  { name: 'WorkBuddy', ...status.value.workbuddy },
+  ...(props.state.targets === undefined ? [{ name: 'WorkBuddy', ...status.value.workbuddy }] : props.state.targets.length ? props.state.targets.map(target => ({
+    name: target.name, label: target.lastError ? '更新未完成' : target.needsUpdate ? '需要预览更新' : '期望配置无变化',
+    detail: target.lastError || (target.receipt ? `上次写入 ${target.receipt.writtenAt}；外部文件未重新检查，客户端刷新未验证。` : target.legacySyncedVersion !== null ? '保留原 WorkBuddy 历史同步记录；需要重新检查目标文件。' : '接入尚未写入工具配置文件。'),
+    tone: target.lastError ? 'danger' as const : target.needsUpdate ? 'pending' as const : 'success' as const,
+  })) : [{ name: '工具接入', label: '尚无目标', detail: '在工具接入中添加 WorkBuddy 或 CodeBuddy。', tone: 'neutral' as const }]),
 ]);
 const toneClass = { success: 'text-bm-success', pending: 'text-bm-pending', danger: 'text-bm-danger', neutral: 'text-bm-secondary' };
 </script>

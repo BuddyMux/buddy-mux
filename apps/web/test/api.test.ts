@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ApiClient } from '../src/api.ts';
+import { ApiClient, ApiError } from '../src/api.ts';
 
 test('一次性 bootstrap 交换为 cookie 会话并清理 URL，写操作携带内存 CSRF', async () => {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -31,6 +31,26 @@ test('登录失败仍清理 bootstrap，不进行未授权写入', async () => {
   await assert.rejects(api.session('http://127.0.0.1/?bootstrap=secret', url => { cleaned = url; }), /登录链接已失效/);
   assert.equal(cleaned, '/');
   await assert.rejects(api.request('/api/routes', { method: 'POST' }), /会话/);
+});
+
+test('归属冲突保留类型化详情，其他或无效错误详情回退原错误文案', async () => {
+  const details = { kind: 'model_ownership_conflict', scope: 'duplicate_id', conflicts: [{ id: 'A/model', reason: 'missing_owner' }] };
+  for (const [code, value, expected] of [
+    ['CONFIG_CONFLICT', details, details],
+    ['OTHER_ERROR', details, undefined],
+    ['CONFIG_CONFLICT', { ...details, apiKey: 'should-not-be-kept' }, undefined],
+    ['CONFIG_CONFLICT', { ...details, conflicts: [{ id: 'A/model', reason: 'unknown' }] }, undefined],
+  ] as const) {
+    const api = new ApiClient(async () => new Response(JSON.stringify({ error: { code, message: '安全说明', details: value } }), { status: 409 }));
+    await assert.rejects(api.request('/api/state'), error => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, code);
+      assert.equal(error.status, 409);
+      assert.deepEqual(error.details, expected);
+      assert.match(error.message, /安全说明/);
+      return true;
+    });
+  }
 });
 
 test('后端错误保持错误码和安全说明，无法解析的错误不当作成功', async () => {

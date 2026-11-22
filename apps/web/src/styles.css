@@ -178,6 +178,19 @@
 }
 .bm-input:disabled, .bm-select:disabled, .bm-textarea:disabled { background: var(--bm-disabled); color: var(--bm-disabled-text); cursor: not-allowed; }
 .bm-input[aria-invalid="true"], .bm-select[aria-invalid="true"], .bm-textarea[aria-invalid="true"] { border-color: var(--bm-danger); }
+/* 去掉各浏览器原生下拉箭头（截图中的方形按钮），全项目统一为描边 chevron。箭头色跟随 --bm-secondary。 */
+.bm-select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%23585e6b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.25 7 8.75l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+.bm-select:not([multiple]):disabled { cursor: not-allowed; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%23949aa6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.25 7 8.75l3.5-3.5'/%3E%3C/svg%3E"); }
+:root[data-bm-theme="dark"] .bm-select:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%23aab6c8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.25 7 8.75l3.5-3.5'/%3E%3C/svg%3E"); }
+:root[data-bm-theme="dark"] .bm-select:not([multiple]):disabled { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%238995a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.25 7 8.75l3.5-3.5'/%3E%3C/svg%3E"); }
 .bm-search-field { display: flex; min-height: var(--spacing-control); align-items: center; gap: 8px; padding-inline: 11px; border: 1px solid var(--bm-line-strong); border-radius: var(--radius-control); background: var(--bm-surface); color: var(--bm-secondary); transition: border-color 140ms ease, box-shadow 140ms ease; }
 .bm-search-field:focus-within { border-color: var(--bm-focus); box-shadow: 0 0 0 3px var(--bm-accent-soft); }
 .bm-search-field input[type="search"] { width: 100%; min-width: 0; background: transparent; color: var(--bm-ink); font-size: var(--text-ui); outline: none; appearance: none; }

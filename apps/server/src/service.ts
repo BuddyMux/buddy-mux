@@ -3,7 +3,8 @@ import { capabilitiesSchema, credentialBundleSchema, providerInputSchema, provid
 import { Repository } from '@buddymux/core/repository';
 import { AppError } from '@buddymux/core/errors';
 import { buildSnapshot } from '@buddymux/core/routing';
-import { createEntries, syncConfig } from '@buddymux/workbuddy-adapter';
+import { createEntries } from '@buddymux/workbuddy-adapter';
+import { TargetManager } from './targets.ts';
 import { routePatchSchema, type Capabilities, type CapabilityKey, type CapabilitySources, type DiscoveredModel } from '@buddymux/contracts';
 import { catalogCapabilities, mergeDiscoveredCapabilities, readOllamaShowFields, readUpstreamFields } from './model-capabilities.ts';
 
@@ -37,6 +38,7 @@ export class ManagementService {
   private lastBackup: string | null = null;
   private syncError: string | null = null;
   private configurationError: string | null = null;
+  private readonly targets: TargetManager;
   constructor(
     private readonly repo: Repository,
     private readonly store: CredentialStore,
@@ -47,6 +49,9 @@ export class ManagementService {
     private readonly mockEndpoint?: string,
   ) {
     if (mode === 'demo' && !mockEndpoint) throw new AppError('DEMO_ENDPOINT_REQUIRED', '演示模式必须使用本次 mock 服务');
+    this.targets = new TargetManager(repo, token, mode, workbuddyPath, () => gateway.status().port, async () => {
+      if (this.gateway.status().state === 'running' && this.gateway.status().version !== this.repo.versions().saved) await this.applyLatest('apply');
+    });
   }
   private queued<T>(operation: () => Promise<T> | T): Promise<T> {
     const result = this.tail.then(async () => {
@@ -86,6 +91,7 @@ export class ManagementService {
       mode: this.mode, providers: definitions.providers.map(publicProvider), routes: definitions.routes,
       versions: this.repo.versions(), gateway: { ...gateway, error: gateway.error ? '网关操作失败，请重试' : null, configurationError: this.configurationError },
       workbuddy: { path: this.workbuddyPath, lastBackup: this.lastBackup, lastError: this.syncError, clientRefresh: 'unverified' as const },
+      targets: this.targets.state(),
       lastError: this.lastError,
     };
   }
@@ -298,16 +304,24 @@ export class ManagementService {
     });
   }
   stopGateway() { return this.queued(async () => { await this.gateway.stop(); return this.state(); }); }
-  syncWorkBuddy() {
+  targetPresets() { return this.targets.presets(); }
+  detectTargets(input: unknown) { return this.queued(() => this.targets.detect(input)); }
+  createTarget(input: unknown) { return this.queued(async () => { await this.targets.create(input); return this.state(); }); }
+  updateTarget(id: string, input: unknown) { return this.queued(() => { this.targets.update(id, input); return this.state(); }); }
+  removeTarget(id: string) { return this.queued(() => { this.targets.remove(id); return this.state(); }); }
+  previewTarget(id: string, input: unknown) { return this.queued(() => this.targets.preview(id, input)); }
+  commitTarget(id: string, input: unknown) { return this.queued(async () => { await this.targets.commit(id, input); return this.state(); }); }
+  syncWorkBuddy(input?: unknown) {
     return this.queued(async () => {
-      const definitions = this.repo.definitions();
-      const version = this.repo.versions().saved;
+      const legacy = this.repo.targets().find(target => target.id === 'workbuddy-default');
+      if (!legacy) throw new AppError('NOT_FOUND', '原 WorkBuddy 目标已停止管理，请在工具接入中选择目标', 404);
       try {
-        const gateway = this.gateway.status();
-        if (gateway.state === 'running' && gateway.version !== version) await this.applyLatest('apply');
-        const entries = this.workbuddyEntries(definitions, version, gateway.port);
-        const result = await syncConfig(this.workbuddyPath, entries, this.repo.installationId());
-        this.repo.markSynced(version); this.lastBackup = result.backupPath; this.syncError = null;
+        // Internal no-argument calls retain the original service contract; HTTP callers must approve a preview.
+        const approval = input as { approvalId?: unknown; confirmEmpty?: unknown } | null;
+        const preview = input === undefined ? await this.targets.preview(legacy.id, {}) : null;
+        await this.targets.commit(legacy.id, preview ? { approvalId: preview.approvalId, confirmEmpty: true } : { approvalId: approval?.approvalId, confirmEmpty: approval?.confirmEmpty });
+        this.lastBackup = this.repo.targets().find(target => target.id === legacy.id)?.receipt?.backupPath ?? null;
+        this.syncError = null;
         return this.state();
       } catch (error) { const safe = safeFailure(error); this.syncError = safe.message; throw safe; }
     });

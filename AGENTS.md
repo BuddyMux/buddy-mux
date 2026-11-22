@@ -27,4 +27,4 @@
 
 ## 变更入口
 
-先读 `docs/GOAL.md` 和 `docs/ARCHITECTURE.md`；后台日用、重启语义和可安装分发以 `docs/ROADMAP.md` 为产品范围；界面改动读 `docs/UI.md`。能力识别以 `docs/plans/2026-11-20-model-capability-discovery.md` 为实施入口，`docs/PLAN.md` 保留初始方案背景。实际验证、限制和结果写入 `docs/PROGRESS.md`，不把历史验证当作当前结果。保持完整 alias 精确匹配、能力来源判断、保存/应用/同步三态以及发布/启用分离的边界。
+先读 `docs/GOAL.md` 和 `docs/ARCHITECTURE.md`；后台日用、重启语义和可安装分发以 `docs/ROADMAP.md` 为产品范围；界面改动读 `docs/UI.md`。能力识别以 `docs/plans/2026-11-20-model-capability-discovery.md` 为实施入口，`docs/PLAN.md` 保留初始方案背景。实际验证、限制和结果写入 `docs/PROGRESS.md`，不把历史验证当作当前结果。保持完整 alias 精确匹配、能力来源判断、自动更新网关的真实回执、逐工具预览/确认写入及启用与模型分配分离的边界；不把历史全局synced水位当作多工具已写入。

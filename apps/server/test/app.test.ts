@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Repository } from '@buddymux/core/repository';
 import { MemoryCredentialStore } from '@buddymux/core/credentials';
+import { AppError } from '@buddymux/core/errors';
 const modules = await Promise.all([import('../src/app.ts').catch(() => ({})), import('../src/service.ts').catch(() => ({}))]) as any[];
 async function setup(t: any, origin = 'http://127.0.0.1:4321') {
   assert.equal(typeof modules[0].createManagementApp, 'function', '管理 API 必须执行会话和跨站边界检查');
@@ -11,7 +12,7 @@ async function setup(t: any, origin = 'http://127.0.0.1:4321') {
   const app = await modules[0].createManagementApp({ service, origin, bootstrapToken: 'one-time-secret' });
   t.after(async () => { await app.close(); repo.close(); });
   const inject = (options: any) => app.inject({ ...options, headers: { host: new URL(origin).host, ...options.headers } });
-  return { app, inject };
+  return { app, inject, service };
 }
 async function login(inject: any) {
   const response = await inject({ url: '/api/session?bootstrap=one-time-secret' });
@@ -21,6 +22,33 @@ async function login(inject: any) {
   const cookie = response.headers['set-cookie'].split(';')[0];
   return { cookie, csrf: response.json().csrfToken };
 }
+
+test('工具接入接口沿用会话及CSRF；旧同步HTTP入口不能绕过预览确认', async t => {
+  const { inject } = await setup(t);
+  assert.equal((await inject({ url: '/api/targets/presets' })).statusCode, 401);
+  const { cookie, csrf } = await login(inject);
+  assert.equal((await inject({ url: '/api/targets/presets', headers: { cookie } })).statusCode, 200);
+  assert.equal((await inject({ method: 'POST', url: '/api/targets', headers: { cookie }, payload: {} })).statusCode, 403);
+  assert.equal((await inject({ method: 'POST', url: '/api/workbuddy/sync', headers: { cookie, 'x-csrf-token': csrf } })).json().error.code, 'PREVIEW_EXPIRED');
+  const removed = await inject({ method: 'DELETE', url: '/api/targets/workbuddy-default', headers: { cookie, 'x-csrf-token': csrf } });
+  assert.equal(removed.statusCode, 200);
+  assert.deepEqual(removed.json().targets, []);
+  assert.equal(removed.headers['cache-control'], 'no-store');
+});
+
+test('工具预览HTTP错误返回可定位的归属冲突详情且仍禁止缓存', async t => {
+  const { inject, service } = await setup(t);
+  const { cookie, csrf } = await login(inject);
+  const details = { kind: 'model_ownership_conflict', scope: 'duplicate_id', conflicts: [
+    { id: 'A/model', reason: 'missing_owner' }, { id: 'B/model', reason: 'different_owner' },
+  ] } as const;
+  service.previewTarget = async () => { throw new AppError('CONFIG_CONFLICT', '目标模型归属冲突', 409, { ...details, conflicts: [...details.conflicts] }); };
+  const response = await inject({ method: 'POST', url: '/api/targets/workbuddy-default/preview', headers: { cookie, 'x-csrf-token': csrf }, payload: {} });
+  assert.equal(response.statusCode, 409);
+  assert.deepEqual(response.json().error.details, details);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.doesNotMatch(response.body, /gateway-secret|buddyMuxOwner|stack/);
+});
 
 test('bootstrap 一次消费，已有会话可重取 CSRF，未登录不可读取 state', async t => {
   const { inject } = await setup(t);

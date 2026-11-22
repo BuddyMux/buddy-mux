@@ -1,4 +1,4 @@
-import type { Provider, RuntimeSnapshot } from '@buddymux/contracts';
+import type { ModelOwnershipConflict, Provider, RuntimeSnapshot } from '@buddymux/contracts';
 import { AppError } from '@buddymux/core/errors';
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -7,6 +7,21 @@ function object(value: unknown): value is Record<string, unknown> {
 function configError(): never { throw new AppError('INVALID_CONFIG', 'WorkBuddy 配置格式无效'); }
 const managedFields = new Set(['id', 'name', 'vendor', 'url', 'apiKey', 'api', 'buddyMuxOwner', 'maxInputTokens', 'maxOutputTokens', 'supportsToolCall', 'supportsImages', 'supportsReasoning', 'reasoning', 'thinkingLevelMap', 'buddyMuxCapabilities', 'contextWindow', 'inputModalities', 'outputModalities', 'tools', 'reasoningEfforts', 'canDisableReasoning']);
 export type ProjectionSnapshot = Pick<RuntimeSnapshot, 'routes' | 'token'> & { providers: Provider[] };
+
+export function assertModelOwnership(models: Record<string, unknown>[], ids: Set<string>, owner: string, scope: ModelOwnershipConflict['scope']): void {
+  const conflicts: ModelOwnershipConflict['conflicts'] = [];
+  for (const model of models) {
+    if (typeof model.id !== 'string' || !ids.has(model.id) || model.buddyMuxOwner === owner) continue;
+    const marker = model.buddyMuxOwner;
+    const reason = marker === undefined || marker === null || (typeof marker === 'string' && !marker.trim())
+      ? 'missing_owner' : typeof marker === 'string' ? 'different_owner' : 'invalid_owner';
+    if (!conflicts.some(item => item.id === model.id && item.reason === reason)) conflicts.push({ id: model.id, reason });
+  }
+  if (conflicts.length) throw new AppError('CONFIG_CONFLICT', scope === 'managed_history'
+    ? '历史托管模型的归属标记已变化，无法安全更新或清理'
+    : '目标配置中已有同 ID 模型，无法确认由当前 BuddyMux 实例管理', 409,
+  { kind: 'model_ownership_conflict', scope, conflicts });
+}
 
 export function projectConfig(input: unknown, entries: Record<string, unknown>[], owner: string): unknown {
   const arrayInput = Array.isArray(input);
@@ -20,6 +35,7 @@ export function projectConfig(input: unknown, entries: Record<string, unknown>[]
     if (ids.has(entry.id as string)) throw new AppError('CONFIG_CONFLICT', '模型条目 ID 冲突', 409);
     ids.add(entry.id as string);
   }
+  assertModelOwnership(source as Record<string, unknown>[], ids, owner, 'duplicate_id');
   const ownEntries = new Map<string, Record<string, unknown>>();
   const ownIds = new Set<string>();
   const models: Record<string, unknown>[] = [];
@@ -30,7 +46,6 @@ export function projectConfig(input: unknown, entries: Record<string, unknown>[]
         ownIds.add(existing.id);
       }
     } else {
-      if (typeof existing.id === 'string' && ids.has(existing.id)) throw new AppError('CONFIG_CONFLICT', '同 ID 模型不属于当前安装实例', 409);
       models.push(structuredClone(existing));
     }
   }
@@ -91,4 +106,16 @@ export function createEntries(snapshot: ProjectionSnapshot, owner: string, gatew
   });
 }
 
+export function createToolEntries(tool: 'workbuddy' | 'codebuddy-cn', snapshot: ProjectionSnapshot, owner: string, gatewayBaseUrl: string): Record<string, unknown>[] {
+  const entries = createEntries(snapshot, owner, gatewayBaseUrl);
+  if (tool === 'workbuddy') return entries;
+  return entries.map(entry => {
+    const projected: Record<string, unknown> = { ...entry, vendor: 'user' };
+    delete projected.thinkingLevelMap;
+    delete projected.buddyMuxCapabilities;
+    return projected;
+  });
+}
+
+export { inspectTargetConfig, commitTargetConfig } from './targets.ts';
 export { syncConfig } from './sync.ts';

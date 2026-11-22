@@ -292,3 +292,12 @@ test('公开错误只返回稳定文案，不包含未知异常、路径或秘�
   assert.deepEqual(publicError(new Error('/private/secret token=abcd')), { error: { code: 'INTERNAL_ERROR', message: '操作失败，请重试' } });
   assert.deepEqual(publicError(new AppError('ROUTE_NOT_FOUND', '模型路由不存在', 404)), { error: { code: 'ROUTE_NOT_FOUND', message: '模型路由不存在' } });
 });
+
+test('仅归属冲突的白名单详情可公开，原始配置和 owner 不透传', () => {
+  const details = { kind: 'model_ownership_conflict', scope: 'duplicate_id', conflicts: [{ id: 'A/model', reason: 'missing_owner' }] } as const;
+  const error = new AppError('CONFIG_CONFLICT', '归属冲突', 409, { ...details, conflicts: [...details.conflicts] });
+  assert.deepEqual(publicError(error).error.details, details);
+  const unsafe = { ...details, apiKey: 'secret-fixture', buddyMuxOwner: 'private-owner' };
+  assert.equal(publicError(new AppError('CONFIG_CONFLICT', '归属冲突', 409, unsafe as any)).error.details, undefined);
+  assert.equal(publicError(new AppError('OTHER_ERROR', '其他错误', 400, error.details)).error.details, undefined);
+});

@@ -6,7 +6,7 @@ import UiCopyButton from './UiCopyButton.vue';
 import UiSwitch from './UiSwitch.vue';
 
 const props = defineProps<{ routes: ModelRoute[]; providers: PublicProvider[]; busy: Record<string, boolean>; errors: Record<string, string> }>();
-const emit = defineEmits<{ edit: [route: ModelRoute]; remove: [route: ModelRoute]; change: [route: ModelRoute, field: 'enabled', value: boolean]; copy: [value: string] }>();
+const emit = defineEmits<{ edit: [route: ModelRoute]; assign: [route: ModelRoute]; remove: [route: ModelRoute]; change: [route: ModelRoute, field: 'enabled', value: boolean]; copy: [value: string] }>();
 
 function provider(route: ModelRoute) { return props.providers.find(item => item.id === route.providerId); }
 function summary(route: ModelRoute, key: 'tools' | 'reasoning' | 'inputModalities') {
@@ -26,7 +26,7 @@ function toggle(route: ModelRoute, value: boolean) { emit('change', route, 'enab
   <div class="bm-route-registry min-w-0 border-t border-bm-line">
     <div class="hidden overflow-x-auto md:block">
     <table class="bm-route-table w-full min-w-[960px] table-fixed border-collapse" aria-label="模型路由">
-      <colgroup><col /><col class="w-[22%]" /><col class="w-[264px]" /><col class="w-[104px]" /><col class="w-[128px]" /></colgroup>
+      <colgroup><col /><col class="w-[22%]" /><col class="w-[264px]" /><col class="w-[104px]" /><col class="w-[176px]" /></colgroup>
       <thead>
         <tr class="border-b border-bm-line">
           <th scope="col">路由</th>
@@ -71,6 +71,7 @@ function toggle(route: ModelRoute, value: boolean) { emit('change', route, 'enab
             <td>
               <div class="flex items-center justify-end gap-2">
                 <UiButton variant="quiet" size="sm" :disabled="busy[route.id]" :aria-label="`配置 ${route.alias} 的能力`" @click="emit('edit', route)">配置</UiButton>
+                <UiButton variant="quiet" size="sm" :disabled="busy[route.id]" :aria-label="`分配 ${route.alias} 给工具`" @click="emit('assign', route)">分配</UiButton>
                 <UiButton variant="danger-quiet" size="sm" :disabled="busy[route.id]" :aria-label="`删除 ${route.alias}`" @click="emit('remove', route)">删除</UiButton>
               </div>
             </td>
@@ -93,7 +94,7 @@ function toggle(route: ModelRoute, value: boolean) { emit('change', route, 'enab
           <div class="grid grid-cols-[72px_1fr] items-center gap-3"><dt class="text-bm-secondary">状态</dt><dd class="m-0"><UiSwitch :model-value="route.enabled" :busy="busy[route.id]" :label="`启用路由 ${route.alias}`" :description="busy[route.id] ? '保存中…' : route.enabled ? '已启用 · 纳入同步' : '已禁用'" @update:model-value="toggle(route, $event)" /><p v-if="provider(route)?.enabled === false" class="mt-1 text-caption text-bm-pending">Provider 已禁用，路由自身设置保留。</p></dd></div>
         </dl>
         <p v-if="errors[route.id]" class="mt-3 text-caption text-bm-danger" role="alert">{{ errors[route.id] }}</p>
-        <footer class="mt-4 flex items-center justify-end gap-2 border-t border-bm-line pt-3"><span v-if="busy[route.id]" class="mr-auto text-caption text-bm-secondary">保存中…</span><UiButton variant="quiet" size="sm" :disabled="busy[route.id]" @click="emit('edit', route)">配置</UiButton><UiButton variant="danger-quiet" size="sm" :disabled="busy[route.id]" @click="emit('remove', route)">删除</UiButton></footer>
+        <footer class="mt-4 flex items-center justify-end gap-2 border-t border-bm-line pt-3"><span v-if="busy[route.id]" class="mr-auto text-caption text-bm-secondary">保存中…</span><UiButton variant="quiet" size="sm" :disabled="busy[route.id]" @click="emit('edit', route)">配置</UiButton><UiButton variant="quiet" size="sm" :disabled="busy[route.id]" @click="emit('assign', route)">分配给工具</UiButton><UiButton variant="danger-quiet" size="sm" :disabled="busy[route.id]" @click="emit('remove', route)">删除</UiButton></footer>
       </article>
     </div>
   </div>

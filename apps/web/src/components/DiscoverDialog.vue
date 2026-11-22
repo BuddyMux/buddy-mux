@@ -208,7 +208,7 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
         <div v-for="(row, index) in mappings" :key="row.upstreamModelId" class="border-b border-bm-line pb-4 last:border-b-0">
           <p class="mb-2"><span class="block text-caption text-bm-secondary">上游 ID</span><code class="bm-break-anywhere text-caption">{{ row.upstreamModelId }}</code></p>
           <label class="bm-field"><span class="bm-field-label">modelCode · 第 {{ index + 1 }} 项</span><input v-model="codes[row.upstreamModelId]" class="bm-input font-mono" spellcheck="false" :disabled="saving || !!alreadyAdded(row.upstreamModelId)" :aria-invalid="!!mappingError(row.upstreamModelId)" /><span class="bm-field-help">完整 alias：<code>{{ provider.code }}/{{ row.modelCode }}</code></span><span v-if="mappingError(row.upstreamModelId)" class="bm-field-error">{{ mappingError(row.upstreamModelId) }}</span></label>
-          <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-caption text-bm-success" role="status">此路由已保存并默认启用；网关结果见运行状态，WorkBuddy 需单独同步。</p>
+          <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-caption text-bm-success" role="status">此路由已保存并默认启用；网关结果见运行状态。工具若自选模型，需先分配；配置单独预览更新。</p>
           <p v-else-if="alreadyAdded(row.upstreamModelId)" class="mt-2 text-caption text-bm-secondary">此上游模型已添加，不会重复保存。</p>
           <p v-else-if="results[row.upstreamModelId]?.error" class="bm-break-anywhere mt-2 text-caption text-bm-danger" role="alert">{{ results[row.upstreamModelId]?.error }}</p>
           <template v-if="!manualMode && !alreadyAdded(row.upstreamModelId) && !models?.includes(row.upstreamModelId)">
@@ -222,7 +222,7 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
     <p v-if="mappings.length && !pending.length && !completed" class="bm-field-help">这些模型已添加，不会重复保存。</p>
 
     <template #footer>
-      <span class="text-caption text-bm-secondary" aria-live="polite">{{ completed ? `本次已保存 ${completed} 条` : '新路由默认启用 · 将同步' }}</span>
+      <span class="text-caption text-bm-secondary" aria-live="polite">{{ completed ? `本次已保存 ${completed} 条` : '新路由默认启用 · 工具按分配更新' }}</span>
       <div class="bm-sheet-actions">
         <UiButton :disabled="saving" @click="close()">{{ completed && !pending.length ? '完成' : '关闭' }}</UiButton>
         <UiButton variant="primary" :loading="saving" :disabled="fetching || !pending.length || invalid || missingEvidence.size > 0" @click="save">{{ saving ? '正在逐项保存…' : completed ? `重试 / 添加 ${pending.length} 个模型` : `添加 ${pending.length} 个模型` }}</UiButton>

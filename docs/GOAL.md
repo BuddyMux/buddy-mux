@@ -1,6 +1,6 @@
 # BuddyMux 首版目标与验收
 
-状态：已批准实施，2026-11-20。项目目录 `/Users/mac/WorkBuddy/BuddyMux`。
+状态：首版已批准实施，2026-11-20；2026-11-21 增量进入 WorkBuddy + CodeBuddy CN IDE 4.12.4 多工具接入。项目目录 `/Users/mac/WorkBuddy/BuddyMux`。
 
 ## 目标
 用独立的本地 Web 工具管理任意 OpenAI Chat Completions 兼容 Provider；让 WorkBuddy 同时使用 `A/gpt-6.2-sol` 和 `B/gpt-6.2-sol`，网关按完整 alias 精确映射到各自真实上游模型。不依赖 OpenCode，不采用桌面壳。
@@ -14,7 +14,7 @@
 - [ ] 上游协议按 Provider 选择 chat 或 responses；responses 由网关在内部做请求/响应（含流式 SSE）双向转换成 Chat 供下游使用；HTTP 200 中的失败事件和空输出不得伪装为空成功。
 - [ ] 启用即发布：启用的路由进入网关与 WorkBuddy 同步配置；停止网关不删除条目。
 - [ ] 配置同步保留用户/未知字段，拒绝非自有同 ID 冲突；备份、锁、冲突检测、原子替换。
-- [ ] 保存 / 网关应用 / WorkBuddy 同步分别展示版本与失败，不把文件写入等同客户端界面刷新。
+- [ ] 正常保存自动更新运行中网关，失败单独重试；工具接入按目标分配、预览、确认写入与记录结果，不把文件写入等同客户端界面刷新。原WorkBuddy路径与owner幂等迁移，兼容水位不代表其他工具已更新。
 - [ ] 仅回环监听，管理 API 防 Host/Origin/跨站请求，推理接口要求本机 Bearer；秘密不入日志/SQLite/上游投影或常规状态；Provider 编辑可经受保护接口回填 API Key，默认隐藏、小眼睛切换显示，仅编辑内存暂存。
 
 ## 开发与交付边界

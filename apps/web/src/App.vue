@@ -3,12 +3,14 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { DropdownMenuItem } from 'reka-ui';
 import type { ModelRoute, PublicProvider } from '@buddymux/contracts';
 import { api, parseAppState, type AppState } from './api';
-import { configurationStatus, errorMessage, filterRoutes, loadView, savedFeedback, versionState } from './model';
+import { configurationStatus, errorMessage, filterRoutes, loadView, savedFeedback } from './model';
 import { confirm, notify } from './feedback';
 import ProviderDialog from './components/ProviderDialog.vue';
 import DiscoverDialog from './components/DiscoverDialog.vue';
 import RouteDrawer from './components/RouteDrawer.vue';
 import SettingsDrawer from './components/SettingsDrawer.vue';
+import ToolWorkspace from './components/ToolWorkspace.vue';
+import { assignmentChanges, removalImpacts, type AssignmentBaseline } from './tool-model';
 import StatusStrip from './components/StatusStrip.vue';
 import ProviderNav from './components/ProviderNav.vue';
 import RouteList from './components/RouteList.vue';
@@ -40,7 +42,17 @@ const mobileNav = ref(false);
 const providerPicker = ref(false);
 const pickerId = ref('');
 const pendingManual = ref(false);
-const syncOpen = ref(false);
+const workspace = ref('models');
+const toolModalBusy = ref(false);
+const toolsRef = ref<InstanceType<typeof ToolWorkspace> | null>(null);
+const assignmentRoute = ref<ModelRoute | null>(null);
+const assignmentTargets = ref<string[]>([]);
+const assignmentBaseline = ref<AssignmentBaseline[]>([]);
+const assignmentBusy = ref(false);
+const assignmentError = ref('');
+const toolRemovals = computed(() => removalImpacts(state.value?.targets ?? []));
+const pendingTargets = computed(() => (state.value?.targets ?? []).filter(target => target.needsUpdate));
+const workspaceOptions = [{ value: 'models', label: '模型库' }, { value: 'tools', label: '工具接入' }];
 const knownDemoEndpoint = ref('');
 let sessionReady = false;
 let disposed = false;
@@ -56,10 +68,8 @@ const selectedProvider = computed(() => state.value?.providers.find(provider => 
 const providerRoutes = computed(() => state.value?.routes.filter(route => !selected.value || route.providerId === selected.value) ?? []);
 const visibleRoutes = computed(() => filterRoutes(state.value?.routes ?? [], { providerId: selected.value, query: query.value, status: status.value }));
 const enabledCount = computed(() => state.value?.routes.filter(route => route.enabled && state.value?.providers.some(provider => provider.id === route.providerId && provider.enabled)).length ?? 0);
-const versions = computed(() => state.value ? versionState(state.value.versions) : null);
 const connection = computed(() => state.value ? configurationStatus(state.value) : null);
-const syncLabel = computed(() => actionErrors.sync || state.value?.workbuddy.lastError ? '重试同步…' : versions.value?.synced === 'same' ? '重新同步…' : state.value?.mode === 'demo' ? '演示同步…' : '同步到 WorkBuddy…');
-const modalOpen = computed(() => providerOpen.value || !!discovering.value || !!editingRoute.value || settingsOpen.value || syncOpen.value || providerPicker.value || mobileNav.value);
+const modalOpen = computed(() => toolModalBusy.value || providerOpen.value || !!discovering.value || !!editingRoute.value || !!assignmentRoute.value || settingsOpen.value || providerPicker.value || mobileNav.value);
 const gatewayLabels = { stopped: '已停止', starting: '启动中…', running: '运行中', stopping: '停止中…', error: '启动失败 / 状态待确认' };
 const gatewayBusy = computed(() => !!actionBusy.start || !!actionBusy.stop || !!actionBusy.apply || state.value?.gateway.state === 'starting' || state.value?.gateway.state === 'stopping');
 const defaultEndpoint = computed(() => state.value?.mode === 'demo' ? state.value.providers[0]?.endpoint ?? knownDemoEndpoint.value : '');
@@ -75,7 +85,6 @@ const syncDisabledReason = computed(() => {
   if (!state.value) return '配置尚未读取';
   if (modalOpen.value) return '请先关闭当前弹窗';
   if (actionBusy.sync || gatewayBusy.value || mutations.value > 0) return '正在处理配置';
-  if (!state.value.workbuddy.path) return 'CLI 未指定同步路径';
   return '';
 });
 const statusOptions = [
@@ -250,17 +259,36 @@ async function gatewayAction(action: 'start' | 'stop' | 'apply') {
     await refresh();
   } finally { actionBusy[action] = false; }
 }
-function openSync() { if (modalOpen.value || !state.value) return; syncOpen.value = true; }
-async function sync() {
-  if (actionBusy.sync || !state.value) return;
-  actionBusy.sync = true;
-  actionErrors.sync = '';
+function openSync() { if (modalOpen.value || !state.value) return; workspace.value = 'tools'; }
+function previewTool(id: string) { workspace.value = 'tools'; toolsRef.value?.previewTarget(id); }
+async function closeAssignments() {
+  if (assignmentBusy.value) return;
+  if (!await confirm({ title: '关闭模型分配？', message: '未保存的勾选不会写入工具或接入设置。', confirmLabel: '关闭', cancelLabel: '继续编辑' })) return;
+  assignmentRoute.value = null;
+}
+function assignRoute(route: ModelRoute) {
+  assignmentRoute.value = route;
+  assignmentError.value = '';
+  assignmentBaseline.value = (state.value?.targets ?? []).map(target => ({ id: target.id, selected: target.selection.mode === 'all' || target.selection.routeIds.includes(route.id), revision: target.revision, routeIds: [...target.selection.routeIds], mode: target.selection.mode }));
+  assignmentTargets.value = assignmentBaseline.value.filter(target => target.selected).map(target => target.id);
+}
+async function saveAssignments() {
+  if (!assignmentRoute.value || !state.value || assignmentBusy.value) return;
+  assignmentBusy.value = true;
+  assignmentError.value = '';
   try {
-    const result = await api.post<AppState>('/api/workbuddy/sync');
-    syncOpen.value = false;
-    notify(result.mode === 'demo' ? '演示同步完成：仅更新临时演示配置，未修改真实 WorkBuddy。' : '已同步到 WorkBuddy 配置文件。客户端是否刷新尚未确认。');
-  } catch (cause) { actionErrors.sync = `尚未确认此次写入成功。${errorMessage(cause)}`; await refresh(); }
-  finally { actionBusy.sync = false; }
+    for (const change of assignmentChanges(assignmentBaseline.value, assignmentTargets.value, assignmentRoute.value.id)) {
+      await api.request(`/api/targets/${encodeURIComponent(change.targetId)}`, { method: 'PUT', body: JSON.stringify({ selection: change.selection, expectedRevision: change.expectedRevision }) });
+      // Preserve acknowledged partial progress so a retry does not resend a stale revision.
+      const baseline = assignmentBaseline.value.find(target => target.id === change.targetId)!;
+      baseline.selected = change.selected;
+      baseline.routeIds = change.selection.routeIds;
+      baseline.revision++;
+    }
+    assignmentRoute.value = null;
+    notify('模型分配已保存；外部工具配置尚未写入。');
+  } catch (cause) { assignmentError.value = `部分分配可能已经保存，请按当前结果重试。${errorMessage(cause)}`; }
+  finally { assignmentBusy.value = false; await refresh(); }
 }
 function beforeUnload(event: BeforeUnloadEvent) { if (modalOpen.value) event.preventDefault(); }
 onMounted(() => {
@@ -281,6 +309,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
         <span class="text-[18px] font-semibold tracking-tight">BuddyMux</span>
         <span v-if="state" class="rounded-control px-2 py-1 text-caption" :class="state.mode === 'demo' ? 'bg-bm-demo-soft text-bm-demo' : 'bg-bm-tag text-bm-secondary'">{{ state.mode === 'demo' ? '演示模式' : '本机模式' }}</span>
       </div>
+      <div :inert="modalOpen || mutations > 0"><UiSegmented v-model="workspace" label="工作区" :options="workspaceOptions" /></div>
       <div class="flex items-center gap-3" aria-label="网关控制">
         <div class="hidden items-center gap-2 border-r border-bm-line pr-4 md:flex"><span class="h-1.5 w-1.5 rounded-full" :class="state?.gateway.state === 'running' ? 'bg-bm-success' : state?.gateway.state === 'error' ? 'bg-bm-danger' : 'bg-bm-secondary'" /><span class="text-caption text-bm-secondary">网关</span><span class="text-ui font-medium">{{ actionBusy.start ? '启动中…' : actionBusy.stop ? '停止中…' : state ? gatewayLabels[state.gateway.state] : '待确认' }}</span></div>
         <button v-if="state?.gateway.state === 'running' && state.gateway.port > 0" type="button" class="hidden border-b border-dashed border-bm-accent font-mono text-caption text-bm-accent xl:inline" :aria-label="`复制推理端地址 http://127.0.0.1:${state.gateway.port}/v1`" @click="copy(`http://127.0.0.1:${state.gateway.port}/v1`)">127.0.0.1:{{ state.gateway.port }}/v1</button>
@@ -292,7 +321,8 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
 
     <div v-if="state?.mode === 'demo'" class="flex shrink-0 items-center gap-2 border-b border-bm-line bg-bm-demo-soft px-6 py-2 text-caption text-bm-demo"><span class="font-medium">演示</span><span>临时数据、mock 上游与内存凭据；不会操作真实 WorkBuddy。</span></div>
 
-    <div class="flex min-h-0 flex-1">
+    <div v-if="state" v-show="workspace === 'tools'" class="min-h-0 flex-1 overflow-y-auto"><ToolWorkspace ref="toolsRef" :state="state" @changed="refresh" @busy-change="toolModalBusy = $event" /></div>
+    <div v-show="workspace === 'models'" class="flex min-h-0 flex-1">
       <aside v-if="state" class="bm-provider-rail hidden w-[232px] shrink-0 border-r border-bm-line xl:block"><ProviderNav :providers="state.providers" :routes="state.routes" :selected="selected" @select="chooseProvider" @create="createProvider" /></aside>
 
       <main id="routes-workspace" class="flex min-w-0 flex-1 flex-col bg-bm-surface outline-none" tabindex="-1" aria-label="路由工作区">
@@ -312,6 +342,15 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
               <div v-if="actionErrors.start || actionErrors.stop || state.gateway.error" class="bm-alert bm-alert--error" role="alert"><span class="bm-alert-mark">!</span><span>{{ actionErrors.start || actionErrors.stop || state.gateway.error }}</span></div>
             </div>
 
+            <div v-if="toolRemovals.length" class="mx-6 mt-4 space-y-3 rounded-control border border-bm-line bg-bm-pending-soft p-4" role="status">
+              <p class="text-ui font-medium">工具中的旧模型需要更新</p>
+              <p class="text-caption text-bm-secondary">数量基于上次写入记录，不是刚读取的客户端事实。预览时会重新检查目标文件。</p>
+              <div v-for="impact in toolRemovals" :key="impact.targetId" class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-ui">{{ impact.name }}：{{ impact.count === null ? '历史条目待检查' : `${impact.count} 个模型待移除` }}</span>
+                <UiButton size="sm" :disabled="gatewayBusy || mutations > 0 || !!connection?.gateway.needsRetry" @click="previewTool(impact.targetId)">预览并更新</UiButton>
+              </div>
+              <p v-if="connection?.gateway.needsRetry" class="text-caption text-bm-pending">网关配置更新未确认，请先重试更新网关。</p>
+            </div>
             <div class="flex flex-wrap items-start justify-between gap-5 px-6 pb-6 pt-8">
               <div class="min-w-0 flex-1">
                 <h1 class="text-page font-semibold tracking-tight">{{ selectedProvider?.name || '所有路由' }}</h1>
@@ -326,7 +365,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
               </div>
             </div>
 
-            <section v-if="!state.providers.length" class="border-t border-bm-line px-6 py-16"><h2 class="mt-5 text-[26px] font-semibold tracking-[-0.035em]">先连接一家上游服务</h2><p class="mt-3 max-w-[560px] text-[14px] leading-7 text-bm-secondary">添加 Provider 后，再选择要提供给 WorkBuddy 的模型。保存后自动更新运行中的网关，再同步模型到 WorkBuddy。</p><UiButton variant="primary" class="mt-7" @click="createProvider"><UiIcon name="plus" :size="14" />添加 Provider</UiButton><p v-if="state.mode === 'demo'" class="bm-break-anywhere mt-6 max-w-[600px] text-caption leading-6 text-bm-pending">{{ defaultEndpoint ? '已保留本会话确认的 mock 端点，添加 Provider 时会自动填入。' : '本次尚无可用 mock 地址。请停止并重新启动 CLI 演示环境，再从新登录链接进入；不要填写真实端点。' }}</p></section>
+            <section v-if="!state.providers.length" class="border-t border-bm-line px-6 py-16"><h2 class="mt-5 text-[26px] font-semibold tracking-[-0.035em]">先连接一家上游服务</h2><p class="mt-3 max-w-[560px] text-[14px] leading-7 text-bm-secondary">添加 Provider 后，再选择共享模型并分配给 WorkBuddy 或 CodeBuddy。保存后自动更新运行中的网关；工具配置经预览确认后单独写入。</p><UiButton variant="primary" class="mt-7" @click="createProvider"><UiIcon name="plus" :size="14" />添加 Provider</UiButton><p v-if="state.mode === 'demo'" class="bm-break-anywhere mt-6 max-w-[600px] text-caption leading-6 text-bm-pending">{{ defaultEndpoint ? '已保留本会话确认的 mock 端点，添加 Provider 时会自动填入。' : '本次尚无可用 mock 地址。请停止并重新启动 CLI 演示环境，再从新登录链接进入；不要填写真实端点。' }}</p></section>
 
             <template v-else>
               <div class="flex flex-wrap items-center gap-3 px-6 pb-5">
@@ -337,7 +376,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
                 <UiButton variant="quiet" icon aria-label="刷新配置" title="刷新配置" :loading="loading" :disabled="mutations > 0" @click="refresh"><UiIcon name="refresh" :size="15" /></UiButton>
               </div>
               <div class="px-6 pb-8">
-                <RouteList v-if="visibleRoutes.length" :routes="visibleRoutes" :providers="state.providers" :busy="rowBusy" :errors="rowErrors" @edit="openRoute" @remove="removeRoute" @change="changeRoute" @copy="copy" />
+                <RouteList v-if="visibleRoutes.length" :routes="visibleRoutes" :providers="state.providers" :busy="rowBusy" :errors="rowErrors" @edit="openRoute" @assign="assignRoute" @remove="removeRoute" @change="changeRoute" @copy="copy" />
                 <section v-else-if="query || status !== 'all'" class="border-t border-bm-line py-14"><h2 class="mt-3 text-[22px] font-semibold tracking-[-0.025em]">没有匹配的路由</h2><p class="mt-2 text-ui text-bm-secondary">搜索与筛选仅影响当前视图，不会删除配置。</p><UiButton class="mt-5" @click="query = ''; status = 'all'">清空筛选</UiButton></section>
                 <section v-else class="border-t border-bm-line py-14"><h2 class="mt-5 text-[24px] font-semibold tracking-[-0.03em]">{{ selectedProvider ? '此 Provider 尚无模型' : '尚未添加模型路由' }}</h2><p class="mt-3 max-w-[560px] text-ui leading-6 text-bm-secondary">从上游导入模型，或手填精确 ID。导入会读取上游列表，不发送推理请求。</p><div class="mt-6 flex flex-wrap gap-2"><UiButton variant="primary" @click="addModels(false)">从上游导入…</UiButton><UiButton @click="addModels(true)">手填模型 ID</UiButton></div></section>
               </div>
@@ -347,9 +386,9 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
 
         <footer v-if="state" class="bm-command-dock shrink-0 border-t border-bm-line bg-bm-canvas px-6 py-4 workspace:hidden">
           <div class="flex flex-wrap items-center gap-3">
-            <div class="min-w-0 flex-1"><strong class="block text-caption">{{ connection?.workbuddy.label }} · {{ enabledCount }} 条可同步路由</strong><span class="mt-1 block text-caption text-bm-secondary">保存后自动更新运行中的网关</span></div>
+            <div class="min-w-0 flex-1"><strong class="block text-caption">{{ pendingTargets.length }} 个工具待更新 · {{ enabledCount }} 条可用路由</strong><span class="mt-1 block text-caption text-bm-secondary">保存后自动更新运行中的网关</span></div>
             <UiButton v-if="connection?.gateway.needsRetry && state.gateway.state === 'running'" :loading="actionBusy.apply" :disabled="!!applyDisabledReason" @click="gatewayAction('apply')">重试更新网关</UiButton>
-            <UiButton variant="primary" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">{{ syncLabel }}</UiButton>
+            <UiButton variant="primary" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">管理工具接入</UiButton>
           </div>
           <p v-if="syncDisabledReason" class="mt-2 text-caption text-bm-secondary">{{ syncDisabledReason }}</p>
           <p v-if="actionErrors.apply || actionErrors.sync" class="bm-break-anywhere mt-2 text-caption text-bm-danger" role="alert">{{ actionErrors.apply || actionErrors.sync }}</p>
@@ -364,8 +403,8 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
           <div v-else-if="state.gateway.state === 'stopped' || state.gateway.state === 'error'" class="px-5 pb-5"><UiButton class="w-full" :loading="actionBusy.start" :disabled="gatewayBusy || modalOpen || mutations > 0" @click="gatewayAction('start')">{{ state.gateway.state === 'error' ? '重新启动网关' : '启动网关' }}</UiButton></div>
         </div>
         <div class="border-t border-bm-line bg-bm-surface p-5">
-          <p class="mb-3 text-caption text-bm-secondary">{{ enabledCount }} 条路由可提供给 WorkBuddy</p>
-          <UiButton variant="primary" class="w-full" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">{{ syncLabel }}</UiButton>
+          <p class="mb-3 text-caption text-bm-secondary">{{ state.targets?.length ?? 0 }} 个接入目标 · {{ pendingTargets.length }} 个待更新</p>
+          <UiButton variant="primary" class="w-full" :loading="actionBusy.sync" :disabled="!!syncDisabledReason" :title="syncDisabledReason || '同步到 WorkBuddy'" @click="openSync">管理工具接入</UiButton>
           <p v-if="syncDisabledReason" class="mt-1 text-caption leading-4 text-bm-secondary">原因：{{ syncDisabledReason }}</p>
           <p v-if="actionErrors.apply || actionErrors.sync" class="bm-break-anywhere mt-3 text-caption leading-5 text-bm-danger" role="alert">{{ actionErrors.apply || actionErrors.sync }}</p>
           <p class="mt-4 border-t border-bm-line pt-3 text-caption leading-5 text-bm-secondary">关闭管理页不会停止网关。同步文件不代表客户端已刷新。</p>
@@ -387,20 +426,16 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
     <template #footer><UiButton @click="providerPicker = false">取消</UiButton><UiButton variant="primary" :disabled="!pickerId" @click="confirmProviderPicker">继续<UiIcon name="arrow" :size="14" /></UiButton></template>
   </UiSheet>
 
-  <UiSheet :open="syncOpen" :title="state?.mode === 'demo' ? '同步临时演示配置' : '同步到 WorkBuddy 配置文件'" width="580px" :close-on-backdrop="!actionBusy.sync" :show-close="!actionBusy.sync" @close="syncOpen = false">
-    <template v-if="state">
-      <div v-if="state.mode === 'demo'" class="bm-alert bm-alert--warning mb-4"><span class="bm-alert-mark">!</span><span>演示操作：只更新临时配置，不是你的 WorkBuddy 配置。</span></div>
-      <div v-if="state.gateway.state !== 'running'" class="bm-alert bm-alert--warning mb-4"><span class="bm-alert-mark">!</span><span>网关当前未运行；即使同步文件，WorkBuddy 暂时也无法调用这些路由。可以继续同步。</span></div>
-      <div class="bm-readonly"><span class="block text-caption font-semibold">同步目标（CLI 指定，只读）</span><code class="bm-break-anywhere mt-2 block text-caption">{{ state.workbuddy.path || '未指定同步路径' }}</code></div>
-      <p class="my-5 border-y border-bm-line py-4 text-ui">将同步当前全部 <strong>{{ enabledCount }} 条</strong>可用路由（模型与所属 Provider 均已启用）。</p>
-      <p class="text-ui leading-6 text-bm-secondary">仅替换本工具条目，保留其他配置。同步不代表客户端界面已经刷新。</p>
-      <p v-if="enabledCount === 0" class="mt-3 text-caption leading-6 text-bm-pending">当前没有启用的路由；同步将清理本工具管理的条目（如有）。</p>
-      <div v-if="actionErrors.sync" class="bm-alert bm-alert--error mt-4" role="alert"><span class="bm-alert-mark">!</span><span>{{ actionErrors.sync }}</span></div>
-      <p v-if="!state.workbuddy.path" class="mt-3 text-caption text-bm-danger">尚无同步目标，请检查 CLI 同步路径参数。</p>
-    </template>
-    <template #footer><UiButton :disabled="actionBusy.sync" @click="syncOpen = false">返回检查</UiButton><UiButton variant="primary" :loading="actionBusy.sync" :disabled="!state?.workbuddy.path" @click="sync">{{ actionBusy.sync ? '正在同步…' : '同步配置文件' }}</UiButton></template>
+  <UiSheet :open="!!assignmentRoute" :title="`分配模型 ${assignmentRoute?.alias ?? ''}`" width="560px" :show-close="!assignmentBusy" :close-on-backdrop="false" @close="closeAssignments">
+    <p class="mb-4 text-ui text-bm-secondary">这里只保存分配关系，不写入工具配置。跟随全部模型的目标已自动包含此路由，若要单独排除，请到工具接入改为自选。</p>
+    <label v-for="target in state?.targets ?? []" :key="target.id" class="mb-3 flex items-start gap-3 rounded-control border border-bm-line p-3">
+      <input v-model="assignmentTargets" type="checkbox" :value="target.id" :disabled="assignmentBusy || target.selection.mode === 'all'" class="mt-1" />
+      <span class="min-w-0"><strong class="text-ui">{{ target.name }}</strong><span class="ml-2 text-caption text-bm-secondary">{{ target.selection.mode === 'all' ? '跟随全部已启用模型' : '自选模型' }}</span><code class="bm-break-anywhere mt-1 block text-caption text-bm-secondary">{{ target.path }}</code></span>
+    </label>
+    <p v-if="!state?.targets?.length" class="text-ui text-bm-secondary">请先到工具接入添加目标。</p>
+    <p v-if="assignmentError" class="mt-3 text-ui text-bm-danger" role="alert">{{ assignmentError }}</p>
+    <template #footer><UiButton :disabled="assignmentBusy" @click="closeAssignments">取消</UiButton><UiButton variant="primary" :loading="assignmentBusy" @click="saveAssignments">保存分配</UiButton></template>
   </UiSheet>
-
   <UiConfirmHost />
   <UiToastHost />
 </template>

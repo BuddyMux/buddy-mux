@@ -1,8 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, copyFileSync, mkdirSync, openSync, closeSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, closeSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { definitionsSchema, type Definitions, type ModelRoute, type Versions } from '@buddymux/contracts';
+import { clientTargetSchema, definitionsSchema, type ClientTarget, type Definitions, type ModelRoute, type Versions } from '@buddymux/contracts';
 import { AppError } from './errors.ts';
 
 interface StateRow { saved: number; applied: number | null; synced: number | null; installation_id: string }
@@ -29,6 +29,7 @@ function decodeRouteCapabilities(raw: string): { capabilities: unknown; capabili
 export class Repository {
   private readonly database: DatabaseSync;
   constructor(path: string) {
+    const existingDatabase = path !== ':memory:' && existsSync(path) && statSync(path).size > 0;
     if (path !== ':memory:') {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       closeSync(openSync(path, 'a', 0o600));
@@ -40,57 +41,58 @@ export class Repository {
       this.database.close();
       throw new AppError('UNSUPPORTED_DATABASE_FORMAT', '此开发数据库格式已过期，请使用新的隔离数据目录');
     }
-    this.database.exec(`
-      PRAGMA busy_timeout=5000;
-      PRAGMA foreign_keys=ON;
-      CREATE TABLE IF NOT EXISTS state (
-        id INTEGER PRIMARY KEY CHECK(id=1), saved INTEGER NOT NULL,
-        applied INTEGER, synced INTEGER, installation_id TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS providers (
-        id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE,
-        name TEXT NOT NULL, endpoint TEXT NOT NULL,
-        protocol TEXT NOT NULL DEFAULT 'chat' CHECK(protocol IN ('chat','responses')),
-        enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), credential_ref TEXT,
-        header_names TEXT NOT NULL CHECK(json_valid(header_names)),
-        has_credentials INTEGER NOT NULL CHECK(has_credentials IN (0,1)),
-        position INTEGER NOT NULL,
-        ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))
-      );
-      CREATE TABLE IF NOT EXISTS routes (
-        id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL REFERENCES providers(id),
-        model_code TEXT NOT NULL, upstream_model_id TEXT NOT NULL, name TEXT NOT NULL,
-        alias TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
-        capabilities TEXT NOT NULL CHECK(json_valid(capabilities)), position INTEGER NOT NULL
-      );
-    `);
     const routeColumns = this.database.prepare('PRAGMA table_info(routes)').all();
     const providerColumns = this.database.prepare('PRAGMA table_info(providers)').all();
     const hasPublished = routeColumns.some(column => column.name === 'published');
-    const hasProtocol = providerColumns.some(column => column.name === 'protocol');
-    const hasUaAllowlist = providerColumns.some(column => column.name === 'ua_allowlist');
-    if (hasPublished || !hasProtocol || !hasUaAllowlist) {
-      if (path === ':memory:') {
-        this.database.close();
-        throw new AppError('UNSUPPORTED_DATABASE_FORMAT', '内存数据库格式不受支持');
-      }
+    const hasProtocol = !providerColumns.length || providerColumns.some(column => column.name === 'protocol');
+    const hasUaAllowlist = !providerColumns.length || providerColumns.some(column => column.name === 'ua_allowlist');
+    const targetTables = this.database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('client_targets','client_target_meta')").all();
+    if (existingDatabase && (hasPublished || !hasProtocol || !hasUaAllowlist || targetTables.length !== 2)) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const backup = `${path}.backup-${stamp}`;
+      const backup = `${path}.backup-${stamp}-${randomUUID()}`;
       copyFileSync(path, backup);
       chmodSync(backup, 0o600);
-      this.database.exec('BEGIN IMMEDIATE');
-      try {
-        if (hasPublished) this.database.exec('ALTER TABLE routes DROP COLUMN published');
-        if (!hasProtocol) this.database.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'chat'");
-        if (!hasUaAllowlist) this.database.exec("ALTER TABLE providers ADD COLUMN ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))");
-        this.database.exec('COMMIT');
-      } catch (error) {
-        this.database.exec('ROLLBACK');
-        this.database.close();
-        throw error;
-      }
     }
-    this.database.prepare('INSERT OR IGNORE INTO state(id,saved,installation_id) VALUES(1,0,?)').run(randomUUID());
+    this.database.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+    try {
+      this.database.exec(`
+        CREATE TABLE IF NOT EXISTS state (
+          id INTEGER PRIMARY KEY CHECK(id=1), saved INTEGER NOT NULL,
+          applied INTEGER, synced INTEGER, installation_id TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS providers (
+          id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL, endpoint TEXT NOT NULL,
+          protocol TEXT NOT NULL DEFAULT 'chat' CHECK(protocol IN ('chat','responses')),
+          enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), credential_ref TEXT,
+          header_names TEXT NOT NULL CHECK(json_valid(header_names)),
+          has_credentials INTEGER NOT NULL CHECK(has_credentials IN (0,1)),
+          position INTEGER NOT NULL,
+          ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))
+        );
+        CREATE TABLE IF NOT EXISTS routes (
+          id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL REFERENCES providers(id),
+          model_code TEXT NOT NULL, upstream_model_id TEXT NOT NULL, name TEXT NOT NULL,
+          alias TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+          capabilities TEXT NOT NULL CHECK(json_valid(capabilities)), position INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS client_targets (
+          id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload))
+        );
+        CREATE TABLE IF NOT EXISTS client_target_meta (
+          key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL
+        );
+      `);
+      if (hasPublished) this.database.exec('ALTER TABLE routes DROP COLUMN published');
+      if (!hasProtocol) this.database.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'chat'");
+      if (!hasUaAllowlist) this.database.exec("ALTER TABLE providers ADD COLUMN ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))");
+      this.database.prepare('INSERT OR IGNORE INTO state(id,saved,installation_id) VALUES(1,0,?)').run(randomUUID());
+      this.database.exec('COMMIT');
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      this.database.close();
+      throw error;
+    }
   }
   private state(): StateRow {
     return this.database.prepare('SELECT saved,applied,synced,installation_id FROM state WHERE id=1').get() as unknown as StateRow;
@@ -117,6 +119,35 @@ export class Repository {
     const { saved, applied, synced } = this.state();
     return { saved, applied, synced };
   }
+  initializeLegacyTarget(path: string): void {
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      const initialized = this.database.prepare("SELECT value FROM client_target_meta WHERE key='legacy_initialized'").get();
+      if (!initialized) {
+        this.saveTarget({
+          id: 'workbuddy-default', name: 'WorkBuddy', tool: 'workbuddy', path,
+          owner: this.installationId(), revision: 1, selection: { mode: 'all', routeIds: [] },
+          receipt: null, legacySyncedVersion: this.versions().synced,
+        });
+        this.database.prepare("INSERT INTO client_target_meta(key,value) VALUES('legacy_initialized','1')").run();
+      }
+      this.database.exec('COMMIT');
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  targets(): ClientTarget[] {
+    const rows = this.database.prepare('SELECT payload FROM client_targets ORDER BY rowid').all();
+    return rows.map(row => clientTargetSchema.parse(JSON.parse(row.payload as string)));
+  }
+  saveTarget(target: ClientTarget): void {
+    const parsed = clientTargetSchema.parse(target);
+    this.database.prepare('INSERT INTO client_targets(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(parsed.id, JSON.stringify(parsed));
+  }
+  deleteTarget(id: string): void {
+    this.database.prepare('DELETE FROM client_targets WHERE id=?').run(id);
+  }
   replace(definitions: Definitions): number {
     const parsed = definitionsSchema.safeParse(definitions);
     if (!parsed.success) throw new AppError('INVALID_DEFINITIONS', '配置定义无效');
@@ -136,6 +167,14 @@ export class Repository {
       parsed.data.routes.forEach((route, position) => {
         insertRoute.run(route.id, route.providerId, route.modelCode, route.upstreamModelId, route.name, route.alias, Number(route.enabled), encodeRouteCapabilities(route), position);
       });
+      const routeIds = new Set(parsed.data.routes.map(route => route.id));
+      const deletedRouteIds = new Set(previous.routes.filter(route => !routeIds.has(route.id)).map(route => route.id));
+      for (const target of this.targets()) {
+        const selected = target.selection.routeIds.filter(id => !deletedRouteIds.has(id));
+        if (selected.length !== target.selection.routeIds.length) {
+          this.saveTarget({ ...target, selection: { ...target.selection, routeIds: selected }, revision: target.revision + 1 });
+        }
+      }
       this.database.prepare('UPDATE state SET saved=saved+1 WHERE id=1').run();
       const version = this.versions().saved;
       this.database.exec('COMMIT');

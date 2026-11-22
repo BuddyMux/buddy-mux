@@ -48,6 +48,12 @@ export function savedFeedback(state: AppState, subject = '更改'): { message: s
   const prefix = state.mode === 'demo' ? '演示模式：' : '';
   const gatewayMessage = gateway.tone === 'success' ? '网关更改已生效' : gateway.label === '已停止' ? '网关已停止，启动时会加载' : gateway.tone === 'danger' ? gateway.label === '更改未生效' ? '网关未确认更新，请检查状态并重试' : '网关不可用，请检查状态后重试启动' : '网关更新待确认';
   const workbuddyMessage = workbuddy.tone === 'danger' ? 'WorkBuddy 配置更新未完成，请检查状态并重试' : workbuddy.label === '需要更新' ? 'WorkBuddy 配置需要更新' : workbuddy.label === '尚未接入' ? 'WorkBuddy 尚未接入' : 'WorkBuddy 配置无需更新';
+  if (state.targets !== undefined) {
+    const failed = state.targets.some(target => target.lastError);
+    const pending = state.targets.filter(target => target.needsUpdate).length;
+    const toolsMessage = failed ? '工具配置更新未完成，请检查目标状态' : pending ? `${pending} 个工具配置待预览更新` : state.targets.length ? '各工具期望配置无需更新（外部文件未重新检查）' : '尚未添加工具接入';
+    return { message: `${prefix}${subject}已保存。${gatewayMessage}；${toolsMessage}。`, tone: gateway.tone === 'danger' || failed ? 'error' : 'success' };
+  }
   return { message: `${prefix}${subject}已保存。${gatewayMessage}；${workbuddyMessage}。`, tone: gateway.tone === 'danger' || workbuddy.tone === 'danger' ? 'error' : 'success' };
 }
 

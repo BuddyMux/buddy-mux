@@ -1,4 +1,5 @@
-import { providerSchema, routeSchema, type ModelRoute, type PublicProvider, type Versions } from '@buddymux/contracts';
+import { clientTargetSchema, modelOwnershipConflictSchema, providerSchema, routeSchema, type ModelOwnershipConflict, type ModelRoute, type PublicProvider, type Versions } from '@buddymux/contracts';
+import type { PublicTarget } from './tool-model';
 
 export interface AppState {
   mode: 'demo' | 'real';
@@ -7,6 +8,7 @@ export interface AppState {
   versions: Versions;
   gateway: { state: 'stopped' | 'starting' | 'running' | 'stopping' | 'error'; version: number | null; port: number; error: string | null; configurationError?: string | null };
   workbuddy: { path: string; lastBackup: string | null; lastError: string | null; clientRefresh: 'unverified' };
+  targets?: PublicTarget[];
   lastError: string | null;
 }
 
@@ -18,6 +20,10 @@ export function parseAppState(value: unknown): AppState {
   const publicProviderSchema = providerSchema.omit({ credentialRef: true });
   const routes = Array.isArray(state?.routes) ? state.routes.map(route => routeSchema.safeParse(route)) : null;
   if (!state || !['demo', 'real'].includes(state.mode) || !Array.isArray(state.providers) || state.providers.some(provider => !publicProviderSchema.safeParse(provider).success) || !routes?.every(route => route.success) || !state.versions || !version(state.versions.saved) || !optionalVersion(state.versions.applied) || !optionalVersion(state.versions.synced) || !state.gateway || !['stopped', 'starting', 'running', 'stopping', 'error'].includes(state.gateway.state) || !optionalVersion(state.gateway.version) || !Number.isSafeInteger(state.gateway.port) || state.gateway.port < 0 || state.gateway.port > 65535 || !textOrNull(state.gateway.error) || (state.gateway.configurationError !== undefined && !textOrNull(state.gateway.configurationError)) || !state.workbuddy || typeof state.workbuddy.path !== 'string' || !textOrNull(state.workbuddy.lastBackup) || !textOrNull(state.workbuddy.lastError) || state.workbuddy.clientRefresh !== 'unverified' || !textOrNull(state.lastError)) throw new Error('本地服务状态响应格式不完整，已保留最后确认状态，请重试');
+  if (state.targets !== undefined && (!Array.isArray(state.targets) || state.targets.some(target => {
+    const core = { id: target?.id, name: target?.name, tool: target?.tool, path: target?.path, owner: 'redacted', revision: target?.revision, selection: target?.selection, receipt: target?.receipt, legacySyncedVersion: target?.legacySyncedVersion };
+    return !clientTargetSchema.safeParse(core).success || !Array.isArray(target.desiredModels) || target.desiredModels.some(model => typeof model?.id !== 'string' || typeof model.providerId !== 'string') || typeof target.needsUpdate !== 'boolean' || !textOrNull(target.lastError) || target.clientRefresh !== 'unverified';
+  }))) throw new Error('工具接入状态响应格式无效，已保留最后确认状态');
   return { ...state, routes: routes.map(route => route.data) };
 }
 
@@ -25,6 +31,16 @@ export interface MutationObserver {
   start: () => void;
   commit: (state: AppState) => void;
   finish: () => void;
+}
+
+export class ApiError extends Error {
+  readonly details?: ModelOwnershipConflict;
+  constructor(readonly code: string, message: string, readonly status: number, details?: unknown) {
+    super(`${message} [${code || `HTTP ${status}`}]`);
+    this.name = 'ApiError';
+    const parsed = code === 'CONFIG_CONFLICT' ? modelOwnershipConflictSchema.safeParse(details) : null;
+    if (parsed?.success) this.details = parsed.data;
+  }
 }
 
 export class ApiClient {
@@ -56,7 +72,7 @@ export class ApiClient {
 
   async request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const method = (options.method ?? 'GET').toUpperCase();
-    const mutation = method !== 'GET' && method !== 'HEAD' && /^(?:\/api\/providers(?:\/[^/]+)?|\/api\/routes(?:\/[^/]+)?|\/api\/gateway\/(?:start|stop|apply)|\/api\/workbuddy\/sync|\/api\/import)$/.test(path);
+    const mutation = method !== 'GET' && method !== 'HEAD' && /^(?:\/api\/providers(?:\/[^/]+)?|\/api\/routes(?:\/[^/]+)?|\/api\/gateway\/(?:start|stop|apply)|\/api\/workbuddy\/sync|\/api\/targets(?:\/[^/]+(?:\/commit)?)?|\/api\/import)$/.test(path) && path !== '/api/targets/detect';
     if (!mutation) return this.send<T>(path, options);
     const observer = this.mutationObserver;
     observer?.start();
@@ -88,7 +104,11 @@ export class ApiClient {
     let payload: any;
     try { payload = await response.json(); }
     catch { throw new Error(`本地服务返回了无法读取的响应（HTTP ${response.status}），请确认管理服务仍在运行`); }
-    if (!response.ok) throw new Error(`${payload?.error?.message ?? '操作未完成'}${payload?.error?.code ? ` [${payload.error.code}]` : ` [HTTP ${response.status}]`}`);
+    if (!response.ok) throw new ApiError(
+      typeof payload?.error?.code === 'string' ? payload.error.code : '',
+      typeof payload?.error?.message === 'string' ? payload.error.message : '操作未完成',
+      response.status, payload?.error?.details,
+    );
     return payload as T;
   }
 

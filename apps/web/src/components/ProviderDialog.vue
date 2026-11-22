@@ -5,6 +5,7 @@ import { api, parseAppState } from '../api';
 import { confirmDiscard, definitionChanged, errorMessage, providerDraft, serializeProvider } from '../model';
 import { notify } from '../feedback';
 import UiButton from './UiButton.vue';
+import UiCopyButton from './UiCopyButton.vue';
 import UiSheet from './UiSheet.vue';
 import UiSwitch from './UiSwitch.vue';
 
@@ -137,7 +138,7 @@ async function save() {
         <h3>基本标识</h3>
         <label class="bm-field mt-4"><span class="bm-field-label">显示名称</span><input v-model="draft.name" name="name" data-autofocus class="bm-input" maxlength="512" autocomplete="off" :aria-invalid="!!fieldErrors.name" aria-describedby="provider-name-error" /><span v-if="fieldErrors.name" id="provider-name-error" class="bm-field-error">{{ fieldErrors.name }}</span></label>
         <label class="bm-field mt-4"><span class="bm-field-label">Provider code</span>
-          <template v-if="provider"><span class="flex items-center gap-3"><code class="bm-readonly flex-1">{{ provider.code }}</code><UiButton variant="quiet" size="sm" :aria-label="`复制 Provider code ${provider.code}`" @click.prevent="copyCode">复制</UiButton></span><span class="bm-field-help">用于完整 alias，创建后不可更改。</span></template>
+          <template v-if="provider"><span class="flex min-w-0 items-center gap-2"><code class="break-all text-ui font-medium">{{ provider.code }}</code><UiCopyButton :value="provider.code" label="复制 Provider code" @copy="copyCode" /></span><span class="bm-field-help">用于完整 alias，创建后不可更改。</span></template>
           <template v-else><input v-model="draft.code" name="code" class="bm-input" maxlength="128" autocomplete="off" spellcheck="false" :aria-invalid="!!fieldErrors.code" aria-describedby="provider-code-help provider-code-error" placeholder="例如 research" /><span id="provider-code-help" class="bm-field-help">用于完整 alias，创建后不可更改。</span><span v-if="fieldErrors.code" id="provider-code-error" class="bm-field-error">{{ fieldErrors.code }}</span></template>
         </label>
       </section>
@@ -196,6 +197,6 @@ async function save() {
         <div class="mt-4"><UiSwitch v-model="draft.enabled" label="启用 Provider" :description="draft.enabled ? '已启用' : '已禁用'" /><p class="bm-field-help ml-11">影响此 Provider 下所有路由，并决定其路由是否进入同步配置。</p></div>
       </section>
     </form>
-    <template #footer><span v-if="dirty" class="text-caption text-bm-secondary">有未保存更改；保存不会自动应用或同步。</span><div class="bm-sheet-actions"><UiButton :disabled="busy" @click="close">{{ provider ? '放弃更改' : '取消' }}</UiButton><UiButton variant="primary" :loading="busy" :disabled="conflict || keyLoading || !!keyError" @click="save">{{ busy ? '正在保存…' : provider ? '保存更改' : '保存 Provider' }}</UiButton></div></template>
+    <template #footer><div class="bm-sheet-actions"><UiButton :disabled="busy" @click="close">{{ provider ? '放弃更改' : '取消' }}</UiButton><UiButton variant="primary" :loading="busy" :disabled="conflict || keyLoading || !!keyError" @click="save">{{ busy ? '正在保存…' : provider ? '保存更改' : '保存 Provider' }}</UiButton></div></template>
   </UiSheet>
 </template>

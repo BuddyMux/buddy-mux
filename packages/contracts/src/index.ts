@@ -189,3 +189,45 @@ export interface RuntimeSnapshot {
   providers: Array<Provider & { credentials: CredentialBundle }>;
   routes: ModelRoute[];
 }
+
+export const modelOwnershipConflictSchema = z.strictObject({
+  kind: z.literal('model_ownership_conflict'),
+  scope: z.enum(['duplicate_id', 'managed_history']),
+  conflicts: z.array(z.strictObject({
+    id: nonemptyString,
+    reason: z.enum(['missing_owner', 'different_owner', 'invalid_owner']),
+  })).min(1),
+});
+export type ModelOwnershipConflict = z.infer<typeof modelOwnershipConflictSchema>;
+
+export const clientToolSchema = z.enum(['workbuddy', 'codebuddy-cn']);
+export type ClientTool = z.infer<typeof clientToolSchema>;
+export const targetSelectionSchema = z.strictObject({
+  mode: z.enum(['all', 'selected']),
+  routeIds: z.array(nonemptyString).default([]),
+});
+export type TargetSelection = z.infer<typeof targetSelectionSchema>;
+export const targetReceiptSchema = z.strictObject({
+  projectionHash: nonemptyString,
+  models: z.array(z.strictObject({ id: nonemptyString, providerId: nonemptyString })),
+  writtenAt: nonemptyString,
+  backupPath: z.string().min(1).nullable(),
+});
+export type TargetReceipt = z.infer<typeof targetReceiptSchema>;
+export const clientTargetInputSchema = z.strictObject({
+  name: nonemptyString,
+  tool: clientToolSchema,
+  path: z.string().min(1),
+  selection: targetSelectionSchema,
+});
+export type ClientTargetInput = z.infer<typeof clientTargetInputSchema>;
+export const clientTargetUpdateSchema = clientTargetInputSchema.pick({ name: true, selection: true }).partial().extend({ expectedRevision: z.number().int().positive().optional() });
+export type ClientTargetUpdate = z.infer<typeof clientTargetUpdateSchema>;
+export const clientTargetSchema = clientTargetInputSchema.extend({
+  id: nonemptyString,
+  owner: nonemptyString,
+  revision: z.number().int().positive(),
+  receipt: targetReceiptSchema.nullable(),
+  legacySyncedVersion: z.number().int().nonnegative().nullable(),
+});
+export type ClientTarget = z.infer<typeof clientTargetSchema>;
