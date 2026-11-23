@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,8 +62,10 @@ export async function createRuntime(options: RuntimeOptions) {
     const store = options.mode === 'demo' ? new MemoryCredentialStore() : new SystemCredentialStore();
     const token = options.mode === 'demo' ? randomBytes(32).toString('base64url') : await loadLocalToken(store, repo.installationId());
     if (options.mode === 'demo') mock = await createMockUpstream();
-    gateway = new GatewayController({ port: options.gatewayPort });
+    let crashForward: (() => void) | undefined;
+    gateway = new GatewayController({ port: options.gatewayPort, onCrash: () => crashForward?.() });
     const service = new ManagementService(repo, store, gateway, options.mode, options.mode === 'demo' ? join(dataDir, 'models.json') : options.workbuddyPath!, token, mock?.endpoint);
+    crashForward = () => service.handleGatewayCrash();
     if (mock) {
       for (const code of ['A', 'B']) {
         await service.createProvider({ code, name: `演示 Provider ${code}`, endpoint: mock.endpoint, apiKey: `demo-only-${code}` });
@@ -76,7 +78,7 @@ export async function createRuntime(options: RuntimeOptions) {
       dataDir, service,
       close() {
         closing ??= (async () => {
-          try { await service.stopGateway(); }
+          try { await service.stopGateway('shutdown'); }
           finally {
             try { await mock?.close(); }
             finally { await closeData(); }
@@ -100,19 +102,23 @@ export async function startManagement(options: RuntimeOptions & { port: number; 
   const webRoot = fileURLToPath(new URL('../../web/', import.meta.url));
   let app: Awaited<ReturnType<typeof createManagementApp>> | undefined;
   try {
+    const url = `${origin}/?bootstrap=${encodeURIComponent(bootstrapToken)}`;
     app = await createManagementApp({ service: runtime.service, origin, bootstrapToken, webRoot: options.production ? resolve(webRoot, 'dist') : webRoot, development: !options.production });
     await app.listen({ port: options.port, host: '127.0.0.1' });
+    // 后台托管（launchd）没有终端；登录链接写入数据目录供 service status 读取，0600 权限，干净退出时移除。
+    const loginFile = join(runtime.dataDir, 'login-url.txt');
+    await writeFile(loginFile, `${url}\n`, { mode: 0o600 }).catch(() => {});
     if (options.autoStartGateway !== false) {
-      // 启动恢复优先用恢复点；无恢复点时网关保持停止，由用户显式应用（见 ARCHITECTURE ADR-008）。
+      // 启动即拉起网关：有恢复点按恢复点恢复，无恢复点用当前保存配置直接启动（见 ARCHITECTURE ADR-008）。
       // 失败原因保留在 configurationError；管理页仍可用，以便修复配置后重新启动网关。
       await runtime.service.restoreGateway().catch(() => {});
     }
     let closing: Promise<void> | undefined;
     return {
-      url: `${origin}/?bootstrap=${encodeURIComponent(bootstrapToken)}`,
+      url,
       service: runtime.service,
       close() {
-        closing ??= (async () => { try { await app!.close(); } finally { await runtime.close(); } })();
+        closing ??= (async () => { try { await app!.close(); } finally { await rm(loginFile, { force: true }).catch(() => {}); await runtime.close(); } })();
         return closing;
       },
     };

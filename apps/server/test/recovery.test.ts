@@ -62,20 +62,27 @@ test('运行中保存自动应用失败保留既有恢复点', async t => {
   assert.equal(repo.versions().applied, 1);
 });
 
-test('真实模式无恢复点时显式启动被拒绝且网关不拉起', async t => {
-  const { service, gateway } = await setup(t);
+test('真实模式无恢复点时显式启动用最新保存配置拉起网关', async t => {
+  const { service, gateway, repo } = await setup(t);
   await service.createProvider(provider);
-  await assert.rejects(service.startGateway(), { code: 'GATEWAY_NOT_APPLIED' });
-  assert.equal(gateway.calls.length, 0);
-  assert.equal(service.state().gateway.state, 'stopped');
+  const state = await service.startGateway();
+  assert.equal(gateway.calls.length, 1);
+  assert.equal(gateway.calls[0].method, 'start');
+  assert.equal(gateway.calls[0].snapshot.version, 1);
+  assert.equal(state.gateway.state, 'running');
+  assert.equal(state.versions.applied, 1);
+  // 成功启动即建立恢复点，后续重启走恢复语义。
+  assert.equal(repo.restorePoint()?.version, 1);
 });
 
-test('真实模式无恢复点时启动恢复保持网关停止且无伪配置错误', async t => {
+test('真实模式无恢复点时启动恢复用最新保存配置拉起网关', async t => {
   const { service, gateway } = await setup(t);
   await service.createProvider(provider);
   const state = await service.restoreGateway();
-  assert.equal(gateway.calls.length, 0);
-  assert.equal(state.gateway.state, 'stopped');
+  assert.equal(gateway.calls.length, 1);
+  assert.equal(gateway.calls[0].method, 'start');
+  assert.equal(state.gateway.state, 'running');
+  assert.equal(state.versions.applied, 1);
   assert.equal(state.gateway.configurationError, null);
 });
 
@@ -84,6 +91,8 @@ test('恢复点损坏或结构无效按缺失处理；insert 路径 CHECK 拦截
   await service.createProvider(provider);
   await service.applyGateway();
   await service.stopGateway();
+  // 期望状态已被 stopGateway 持久化为 stopped；显式改为 running 才能走到恢复点读取分支。
+  repo.setGatewayDesired('running');
   const connection = new DatabaseSync(join(dir, 'state.db'));
   try {
     connection.exec(String.raw`INSERT INTO restore_point VALUES(1, 1, 'not-json')`);
@@ -96,8 +105,10 @@ test('恢复点损坏或结构无效按缺失处理；insert 路径 CHECK 拦截
   assert.equal(repo.restorePoint(), null);
   const callsBefore = gateway.calls.length;
   const state = await service.restoreGateway();
-  assert.equal(gateway.calls.length, callsBefore);
-  assert.equal(state.gateway.state, 'stopped');
+  // 损坏按缺失处理：无恢复点 → 用最新保存配置拉起网关，不致命。
+  assert.equal(gateway.calls.length, callsBefore + 1);
+  assert.equal(gateway.calls.at(-1)?.method, 'start');
+  assert.equal(state.gateway.state, 'running');
   assert.equal(state.gateway.configurationError, null);
 });
 
@@ -146,7 +157,7 @@ test('恢复失败报告原因且不改变恢复点与 applied', async t => {
   assert.equal(gateway.calls.at(-1)?.method, 'start');
 });
 
-test('演示模式无恢复点时启动降级为应用最新保存，保持开箱即用', async t => {
+test('无恢复点时应用最新保存，演示模式保持开箱即用', async t => {
   const { service } = await setup(t, 'demo');
   await service.createProvider(provider);
   const state = await service.startGateway();

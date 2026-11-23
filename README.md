@@ -29,7 +29,19 @@ pnpm start --production
 
 - 稳定版使用 `./start`（默认管理端口 `4321`、网关端口 `4322`）；并行开发使用源码目录的 `pnpm dev`（默认演示模式，端口 `4331`、`4332`）。发布包可另外用 `./start --demo --port 4391 --gateway-port 4392` 隔离试跑。管理会话 Cookie 按管理端口隔离，一次性登录链接仍需分别打开。
 - 同一真实数据目录只允许一个支持目录锁的实例；旧产物不持锁，切换时仍须先停旧实例，不要只改端口再开一个真实实例。锁由 SQLite 持有，进程退出会释放；不要删除 `instance-lock.db`。
-- 生成发布包不会切换或重启日用进程。切换时先等在途请求完成。当前启动仍尝试应用最新保存配置，不是恢复最后一次成功应用的配置；如有未生效的改动，切换前先确认。
+- 生成发布包不会切换或重启日用进程。切换时先等在途请求完成。`./start` 始终管理服务与网关一起启动：有恢复点时按「最后一次成功应用的配置」恢复；首次使用、旧库升级或恢复点损坏时用当前保存配置直接启动，成功即建立恢复点。保存即应用，「同步到工具」是唯一需要单独确认的动作。
+
+### 后台托管（macOS launchd，需在本机发布包内执行）
+
+```sh
+cd releases/buddymux-<版本>
+./start                    # 或直接 node build/apps/cli/src/index.js
+node build/apps/cli/src/index.js service install [--autostart] [--port 4321 --gateway-port 4322]
+```
+
+- `service install` 安装 LaunchAgent（默认不登录自启；`--autostart` 显式开启）。崩溃（非零退出）由 launchd 节流重拉；`service quit` 干净退出且**不会**被当成崩溃重启，也不改动自启偏好。
+- `service start` 启动、`service quit` 退出、`service status` 查看状态与当前一次性登录链接、`service uninstall` 移除。托管服务与前台实例共用真实数据目录，由目录锁互斥——先停前台实例再启动托管服务。
+- 网关子进程意外退出时，管理服务按最后一次成功应用的配置自动恢复，最多 3 次（退避递增）；主动停止的网关在服务重启或自启后保持停止，直到显式启动。语义见 [ARCHITECTURE ADR-009](docs/ARCHITECTURE.md)。
 
 安装依赖由用户完成。聚焦测试、build/typecheck 仅限 BuddyMux 项目，不操作 Teld，不执行 Git 或部署。真实 WorkBuddy 仅限本轮明确授权的测试项，且不得改变原有内容；默认用隔离演示与临时夹具。操作范围见 [AGENTS.md](AGENTS.md)，实际测试证据见 [PROGRESS](docs/PROGRESS.md)。
 
@@ -50,7 +62,7 @@ pnpm 11 中 `false` 明确禁止依赖安装脚本，`true` 明确允许；详�
 2. 启动网关或“应用到网关”，收到子进程确认后才更新“已应用”版本。
 3. 点“同步到 WorkBuddy”，文件写入成功后才更新“已同步”版本。已启用的路由即进入同步配置（启用即发布），无需单独勾选。
 
-三者不是同一件事。启用/禁用同时控制网关可用性与是否进入 WorkBuddy（下次同步生效）；停止网关不删除模型或已写入的条目。关闭浏览器也不停止管理进程；`Ctrl+C` 会同时停止管理进程与由它启动的网关，全部进程退出后需要重新启动，无系统自启/守护。
+三者不是同一件事。启用/禁用同时控制网关可用性与是否进入 WorkBuddy（下次同步生效）；停止网关不删除模型或已写入的条目。关闭浏览器也不停止管理进程；`Ctrl+C` 会同时停止管理进程与由它启动的网关，全部进程退出后需要重新启动。需要脱离终端常驻时，用发布包内的 `buddymux service` 托管到 launchd（见上节）。
 
 排查一次实际推理时可在启动命令前设置 `BUDDYMUX_DIAGNOSTICS=1`（例如 `BUDDYMUX_DIAGNOSTICS=1 pnpm start`）。每条记录包含可从响应头 `x-buddymux-request-id` 关联的请求 ID、协议、上游路径、上游状态码、下游状态码、请求字段和消息/内容类型计数、工具形状、结束原因与耗时；不记录消息正文、提示词、API Key 或 Bearer。诊断写到终端，不能代替真实 WorkBuddy 界面验收。
 

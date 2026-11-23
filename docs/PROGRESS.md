@@ -1,5 +1,21 @@
 # 实施记录
 
+## 2026-11-23 · 修正「无恢复点须先应用」的语义倒退
+
+- 背景：用户实测发布包，首次启动管理端后添加 Provider、点「启动网关」报 `GATEWAY_NOT_APPLIED`。经核查该行为是上轮 ADR-008 引入的错误设计：一个只在崩溃恢复有意义的内部快照，被错误抬高成启动网关的准入门槛，凭空造出产品中不存在的「应用」步骤，与「保存即应用、仅同步到工具为独立动作」和「`./start` 管理服务+网关一起起」的定义冲突，且形成死锁（网关没起→不自动 apply→无恢复点→拒绝启动）。
+- 修正：`startGateway`/`restoreGateway` 在无恢复点（首次使用 / 旧库升级 / 恢复点损坏）时用当前保存配置直接启动，成功即建恢复点；删去 `GATEWAY_NOT_APPLIED` 及「请先应用」提示。有恢复点时仍按恢复点恢复——用户此前确认的「不拿未确认的保存冒充上次生效」边界原样保留。CLI 启动提示、ADR-008、README、ROADMAP、PROGRESS 对应表述同步更新。
+- 测试：`recovery.test.ts` 无恢复点的两用例由「拒绝/保持停止」改为「用最新保存拉起网关」，损坏用例改为「拉起不致命」；demo 用例更名。recovery 9/9；全量 261 用例 260 通过，唯一失败为 `runtime.test.ts` 目录锁跨进程偶发（单跑 3/3 绿，与前几轮一致，未触碰 `data-lock.ts`）。
+- 重新生成发布包 `releases/buddymux-20261123-151320-LMQCS6`；未执行 Git、未触碰真实实例。
+
+## 2026-11-23 · launchd 托管、期望状态与网关崩溃限次恢复（ADR-009）
+
+- 期望状态持久化：state 表新增 `gateway_desired`（running/stopped/未设置，含旧库 ALTER 迁移）。显式启动写 running、显式停止写 stopped；干净关停（`close()` 走 `stopGateway('shutdown')`）不改期望状态。服务重启/自启恢复先读它：stopped 不擅自拉起，未设置或 running 按恢复点恢复（路线图 §2 主动停止分支）。
+- 网关崩溃限次自动恢复：`GatewayController` 仅在 running 状态意外退出时回调 `onCrash`（apply 失败路径先标 `stopping`，启动失败不在 running 态，均不误报）；`ManagementService.handleGatewayCrash` 按恢复点自动重启，最多 3 次、退避 1s/2s/4s，限次仅由显式启动/停止/应用重置；恢复失败进 configurationError，不静默换配置。`GatewayController` 增加 `spawn` 注入点供测试使用。
+- launchd 托管命令（仅发布包编译产物，源码模式拒绝）：`apps/cli/src/service.ts` 提供 `planServiceInstall`/`buildLaunchdPlist`（纯函数）与 `installService`/`uninstallService`/`serviceStatus`/`kickstartService`/`quitService`。plist：`KeepAlive { SuccessfulExit: false }` + `ThrottleInterval 15` + `RunAtLoad` 随 `--autostart` + 日志落数据目录 `logs/`。`quit` 只 bootout，不删 plist 不改自启偏好。托管模式登录链接写数据目录 `login-url.txt`（0600，干净退出移除），`service status` 读取展示。CLI 新增 `service install/uninstall/status/start/quit`，`parsePort`/`CliInputError` 移至 service.ts 供复用。
+- 测试：新增 `apps/server/test/crash-recovery.test.ts`（自动恢复、限次 3 次与显式启动重置、主动停止抑制、多实例期望状态、干净关停保留 running）5 用例；`apps/gateway/test/controller-crash.test.ts`（running 意外退出触发 onCrash、显式停止不触发）2 用例；`apps/cli/test/service-command.test.ts`（install 计划守卫、端口透传、plist 结构与 XML 转义）3 用例。`recovery.test.ts` 一处用例补充 `setGatewayDesired('running')` 以维持原意图。
+- 验证：全量回归 261 用例 260 通过；唯一失败为 `data-lock.test.ts` 跨进程用例，两次全量均随机轮换红该类用例、单跑均绿，判定为并行 fork 时序偶发（与前轮一致，本轮未触碰 `data-lock.ts`）。未重打发布包、未执行 Git、未触碰真实实例；托管链路（launchctl bootstrap/kickstart/bootout）未实机验证，plist 内容与命令计划为单元测试覆盖。
+- 已知边界：管理台 Web UI 暂无「退出 BuddyMux」入口（暂由 `service quit` 承担）；服务级重拉依赖 launchd 节流无自身计数；Windows 托管未实现。
+
 ## 2026-11-23 · 服务生命周期状态机与故障恢复快照
 
 - 按 ADR-008（`docs/ARCHITECTURE.md`）落地恢复点语义：SQLite 单行表 `restore_point`，每次成功应用（显式应用、运行中保存的自动应用、显式启动）写入当次生效的完整定义与版本号；定义侧无秘密（凭据留系统凭据库），读取时经 `definitionsSchema` 校验，损坏按缺失处理。

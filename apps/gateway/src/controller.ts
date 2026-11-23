@@ -16,6 +16,10 @@ export interface GatewayControllerOptions {
   host?: string;
   startupTimeoutMs?: number;
   shutdownTimeoutMs?: number;
+  /** 网关进程在 running 状态意外退出时调用；显式停止、启动/应用失败不触发。 */
+  onCrash?: () => void;
+  /** 测试注入：替代默认 fork，返回遵循 IPC 协议的子进程。 */
+  spawn?: () => ChildProcess;
 }
 
 interface Receipt { type: string; requestId: string; version?: number; port?: number }
@@ -28,7 +32,8 @@ interface Pending {
 }
 
 export class GatewayController {
-  private readonly options: Required<GatewayControllerOptions>;
+  private readonly options: Required<Omit<GatewayControllerOptions, 'onCrash' | 'spawn'>> & Pick<GatewayControllerOptions, 'onCrash'>;
+  private readonly spawnProcess: () => ChildProcess;
   private state: GatewayStatus;
   private child: ChildProcess | undefined;
   private exited: Promise<void> = Promise.resolve();
@@ -38,8 +43,21 @@ export class GatewayController {
   constructor(options: GatewayControllerOptions) {
     if (options.host !== undefined && options.host !== '127.0.0.1') throw new AppError('INVALID_HOST', '网关只允许监听 127.0.0.1');
     if (!Number.isInteger(options.port) || options.port < 0 || options.port > 65535) throw new AppError('INVALID_PORT', '网关端口无效');
-    this.options = { port: options.port, host: '127.0.0.1', startupTimeoutMs: options.startupTimeoutMs ?? 5_000, shutdownTimeoutMs: options.shutdownTimeoutMs ?? 5_000 };
+    this.options = {
+      port: options.port, host: '127.0.0.1', startupTimeoutMs: options.startupTimeoutMs ?? 5_000, shutdownTimeoutMs: options.shutdownTimeoutMs ?? 5_000,
+      ...(options.onCrash === undefined ? {} : { onCrash: options.onCrash }),
+    };
+    this.spawnProcess = options.spawn ?? (() => this.forkGateway());
     this.state = { state: 'stopped', version: null, port: options.port, error: null };
+  }
+
+  private forkGateway(): ChildProcess {
+    const compiled = import.meta.url.endsWith('.js');
+    return fork(fileURLToPath(new URL(compiled ? './index.js' : './index.ts', import.meta.url)), [], {
+      execArgv: compiled ? [] : ['--import', 'tsx'],
+      cwd: fileURLToPath(new URL(compiled ? '../../../../' : '../../../', import.meta.url)),
+      stdio: ['ignore', 'ignore', process.env.BUDDYMUX_DIAGNOSTICS === '1' ? 'inherit' : 'ignore', 'ipc'],
+    });
   }
 
   status(): GatewayStatus { return { ...this.state }; }
@@ -56,19 +74,18 @@ export class GatewayController {
   }
 
   private spawn() {
-    const compiled = import.meta.url.endsWith('.js');
-    const child = fork(fileURLToPath(new URL(compiled ? './index.js' : './index.ts', import.meta.url)), [], {
-      execArgv: compiled ? [] : ['--import', 'tsx'],
-      cwd: fileURLToPath(new URL(compiled ? '../../../../' : '../../../', import.meta.url)),
-      stdio: ['ignore', 'ignore', process.env.BUDDYMUX_DIAGNOSTICS === '1' ? 'inherit' : 'ignore', 'ipc'],
-    });
+    const child = this.spawnProcess();
     this.child = child;
     this.exited = new Promise(resolve => {
       const finish = () => {
         if (this.child === child) {
           this.child = undefined;
           this.rejectPending();
-          if (this.state.state !== 'stopping' && this.state.state !== 'stopped') this.state = { ...this.state, state: 'error', version: null, error: '网关进程已退出' };
+          if (this.state.state !== 'stopping' && this.state.state !== 'stopped') {
+            const crashed = this.state.state === 'running';
+            this.state = { ...this.state, state: 'error', version: null, error: '网关进程已退出' };
+            if (crashed) this.options.onCrash?.();
+          }
         }
         resolve();
       };
@@ -144,6 +161,8 @@ export class GatewayController {
         this.state = { ...this.state, version: receipt.version!, error: null };
       } catch {
         this.rejectPending();
+        // 标记为主动终止，避免 exit 事件把应用失败误判成网关崩溃。
+        this.state = { ...this.state, state: 'stopping' };
         await this.terminate();
         this.state = { ...this.state, state: 'error', version: null, error: '网关应用配置失败' };
         throw new AppError('GATEWAY_APPLY_FAILED', '网关应用配置失败', 503);

@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { clientTargetSchema, definitionsSchema, type ClientTarget, type Definitions, type ModelRoute, type Versions } from '@buddymux/contracts';
 import { AppError } from './errors.ts';
 
-interface StateRow { saved: number; applied: number | null; synced: number | null; installation_id: string }
+interface StateRow { saved: number; applied: number | null; synced: number | null; installation_id: string; gateway_desired: string | null }
 interface ProviderRow {
   id: string; code: string; name: string; endpoint: string; protocol: string; enabled: number;
   credential_ref: string | null; header_names: string; has_credentials: number;
@@ -41,6 +41,7 @@ export class Repository {
       this.database.close();
       throw new AppError('UNSUPPORTED_DATABASE_FORMAT', '此开发数据库格式已过期，请使用新的隔离数据目录');
     }
+    const hasDesired = !stateColumns.length || stateColumns.some(column => column.name === 'gateway_desired');
     const routeColumns = this.database.prepare('PRAGMA table_info(routes)').all();
     const providerColumns = this.database.prepare('PRAGMA table_info(providers)').all();
     const hasPublished = routeColumns.some(column => column.name === 'published');
@@ -58,7 +59,8 @@ export class Repository {
       this.database.exec(`
         CREATE TABLE IF NOT EXISTS state (
           id INTEGER PRIMARY KEY CHECK(id=1), saved INTEGER NOT NULL,
-          applied INTEGER, synced INTEGER, installation_id TEXT NOT NULL
+          applied INTEGER, synced INTEGER, installation_id TEXT NOT NULL,
+          gateway_desired TEXT CHECK(gateway_desired IN ('running','stopped'))
         );
         CREATE TABLE IF NOT EXISTS providers (
           id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE,
@@ -90,6 +92,7 @@ export class Repository {
       if (hasPublished) this.database.exec('ALTER TABLE routes DROP COLUMN published');
       if (!hasProtocol) this.database.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'chat'");
       if (!hasUaAllowlist) this.database.exec("ALTER TABLE providers ADD COLUMN ua_allowlist TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(ua_allowlist))");
+      if (!hasDesired) this.database.exec("ALTER TABLE state ADD COLUMN gateway_desired TEXT CHECK(gateway_desired IN ('running','stopped'))");
       this.database.prepare('INSERT OR IGNORE INTO state(id,saved,installation_id) VALUES(1,0,?)').run(randomUUID());
       this.database.exec('COMMIT');
     } catch (error) {
@@ -99,7 +102,7 @@ export class Repository {
     }
   }
   private state(): StateRow {
-    return this.database.prepare('SELECT saved,applied,synced,installation_id FROM state WHERE id=1').get() as unknown as StateRow;
+    return this.database.prepare('SELECT saved,applied,synced,installation_id,gateway_desired FROM state WHERE id=1').get() as unknown as StateRow;
   }
   definitions(): Definitions {
     const providers = this.database.prepare('SELECT * FROM providers ORDER BY position').all() as unknown as ProviderRow[];
@@ -208,5 +211,12 @@ export class Repository {
     } catch { return null; }
   }
   installationId(): string { return this.state().installation_id; }
+  gatewayDesired(): 'running' | 'stopped' | null {
+    const desired = this.state().gateway_desired;
+    return desired === 'running' || desired === 'stopped' ? desired : null;
+  }
+  setGatewayDesired(desired: 'running' | 'stopped'): void {
+    this.database.prepare('UPDATE state SET gateway_desired=? WHERE id=1').run(desired);
+  }
   close(): void { this.database.close(); }
 }

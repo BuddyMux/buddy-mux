@@ -32,12 +32,22 @@ function safeFailure(error: unknown, code = 'OPERATION_FAILED', message = '操�
   return error instanceof AppError ? error : new AppError(code, message, 503);
 }
 
+export interface ManagementServiceOptions {
+  crashRecovery?: { maxAttempts?: number; baseDelayMs?: number };
+}
+const DEFAULT_CRASH_ATTEMPTS = 3;
+const DEFAULT_CRASH_DELAY_MS = 1_000;
+
 export class ManagementService {
   private tail: Promise<unknown> = Promise.resolve();
   private lastError: string | null = null;
   private lastBackup: string | null = null;
   private syncError: string | null = null;
   private configurationError: string | null = null;
+  private recoverySuppressed = true;
+  private recoveryAttempts = 0;
+  private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly crashRecovery: { maxAttempts: number; baseDelayMs: number };
   private readonly targets: TargetManager;
   constructor(
     private readonly repo: Repository,
@@ -47,8 +57,10 @@ export class ManagementService {
     private readonly workbuddyPath: string,
     private readonly token: string,
     private readonly mockEndpoint?: string,
+    options?: ManagementServiceOptions,
   ) {
     if (mode === 'demo' && !mockEndpoint) throw new AppError('DEMO_ENDPOINT_REQUIRED', '演示模式必须使用本次 mock 服务');
+    this.crashRecovery = { maxAttempts: options?.crashRecovery?.maxAttempts ?? DEFAULT_CRASH_ATTEMPTS, baseDelayMs: options?.crashRecovery?.baseDelayMs ?? DEFAULT_CRASH_DELAY_MS };
     this.targets = new TargetManager(repo, token, mode, workbuddyPath, () => gateway.status().port, async () => {
       if (this.gateway.status().state === 'running' && this.gateway.status().version !== this.repo.versions().saved) await this.applyLatest('apply');
     });
@@ -280,11 +292,14 @@ export class ManagementService {
   }
   startGateway() {
     return this.queued(async () => {
+      this.repo.setGatewayDesired('running');
+      this.resetRecovery();
       const point = this.repo.restorePoint();
       if (!point || point.version > this.repo.versions().saved) {
-        // 演示模式保持开箱即用；真实模式按路线图不拿最新保存冒充上次生效配置。
-        if (this.mode === 'demo') { await this.applyLatest('start'); return this.state(); }
-        throw new AppError('GATEWAY_NOT_APPLIED', '尚未成功应用过配置，网关待应用；请先应用当前保存的配置', 409);
+        // 无恢复点（首次使用 / 旧库升级）：当前保存的配置就是应生效的配置。
+        // 保存即应用，不存在独立于保存的“应用”步骤；成功启动即写入恢复点。
+        await this.applyLatest('start');
+        return this.state();
       }
       await this.restoreFrom(point);
       return this.state();
@@ -292,14 +307,44 @@ export class ManagementService {
   }
   restoreGateway() {
     return this.queued(async () => {
+      // 路线图 §2：用户主动停止网关后，服务重启或登录自启不得擅自恢复。
+      if (this.repo.gatewayDesired() === 'stopped') return this.state();
+      this.recoverySuppressed = false;
       const point = this.repo.restorePoint();
       if (!point || point.version > this.repo.versions().saved) {
-        if (this.mode === 'demo') { await this.applyLatest('start'); return this.state(); }
+        // 无恢复点时同样用当前保存配置启动，让 ./start 真正同时起管理服务与网关。
+        await this.applyLatest('start');
         return this.state();
       }
       await this.restoreFrom(point);
       return this.state();
     });
+  }
+  /** 网关进程运行中意外退出（由控制器回调）；按恢复点限次自动恢复。 */
+  handleGatewayCrash() {
+    if (this.recoverySuppressed) return;
+    if (this.recoveryAttempts >= this.crashRecovery.maxAttempts) return;
+    if (this.recoveryTimer !== null) return;
+    const attempt = this.recoveryAttempts + 1;
+    this.recoveryAttempts = attempt;
+    const delay = this.crashRecovery.baseDelayMs * 2 ** (attempt - 1);
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = null;
+      if (this.recoverySuppressed) return;
+      if (this.gateway.status().state === 'running' || this.gateway.status().state === 'starting') return;
+      void this.queued(async () => {
+        if (this.recoverySuppressed) return;
+        const point = this.repo.restorePoint();
+        if (!point || this.gateway.status().state === 'running' || this.gateway.status().state === 'starting') return;
+        try { await this.restoreFrom(point); }
+        catch { /* 恢复失败原因已呈现为 configurationError；不再静默换配置。 */ }
+      });
+    }, delay);
+  }
+  private resetRecovery() {
+    this.recoverySuppressed = false;
+    this.recoveryAttempts = 0;
+    if (this.recoveryTimer !== null) { clearTimeout(this.recoveryTimer); this.recoveryTimer = null; }
   }
   private async restoreFrom(point: { version: number; definitions: Definitions }) {
     try {
@@ -342,7 +387,16 @@ export class ManagementService {
       return this.state();
     });
   }
-  stopGateway() { return this.queued(async () => { await this.gateway.stop(); return this.state(); }); }
+  stopGateway(intent: 'user' | 'shutdown' = 'user') {
+    return this.queued(async () => {
+      // 关停整个服务不视为用户放弃网关；期望状态保留，下次启动按恢复点恢复。
+      if (intent === 'user') this.repo.setGatewayDesired('stopped');
+      this.recoverySuppressed = true;
+      if (this.recoveryTimer !== null) { clearTimeout(this.recoveryTimer); this.recoveryTimer = null; }
+      await this.gateway.stop();
+      return this.state();
+    });
+  }
   targetPresets() { return this.targets.presets(); }
   detectTargets(input: unknown) { return this.queued(() => this.targets.detect(input)); }
   createTarget(input: unknown) { return this.queued(async () => { await this.targets.create(input); return this.state(); }); }
