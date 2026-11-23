@@ -129,19 +129,22 @@ test('启动恢复使用恢复点版本与定义，不拿最新保存冒充', as
   assert.equal(state.gateway.configurationError, null);
 });
 
-test('真实模式显式启动按恢复点恢复，未确认的保存不生效', async t => {
+test('真实模式显式启动总是加载最新保存配置并更新恢复点', async t => {
   const { service, repo, gateway } = await setup(t);
   await service.createProvider(provider);
   await service.applyGateway();
-  gateway.fail = true;
+  await service.stopGateway();
+  // 网关停止时保存：没有运行中的子进程可应用，但保存成功；下次显式启动必须加载它。
   await service.createRoute(route(service.state().providers[0].id));
-  gateway.fail = false;
+  assert.equal(repo.versions().saved, 2);
+  assert.equal(repo.restorePoint()?.version, 1);
   const state = await service.startGateway();
   const last = gateway.calls.at(-1);
   assert.equal(last?.method, 'start');
-  assert.equal(last?.snapshot.version, 1);
-  assert.equal(state.versions.applied, 1);
-  assert.equal(repo.versions().saved, 2);
+  assert.equal(last?.snapshot.version, 2);
+  assert.equal(last?.snapshot.routes.length, 1);
+  assert.equal(state.versions.applied, 2);
+  assert.equal(repo.restorePoint()?.version, 2);
 });
 
 test('恢复失败报告原因且不改变恢复点与 applied', async t => {

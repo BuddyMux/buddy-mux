@@ -294,14 +294,9 @@ export class ManagementService {
     return this.queued(async () => {
       this.repo.setGatewayDesired('running');
       this.resetRecovery();
-      const point = this.repo.restorePoint();
-      if (!point || point.version > this.repo.versions().saved) {
-        // 无恢复点（首次使用 / 旧库升级）：当前保存的配置就是应生效的配置。
-        // 保存即应用，不存在独立于保存的“应用”步骤；成功启动即写入恢复点。
-        await this.applyLatest('start');
-        return this.state();
-      }
-      await this.restoreFrom(point);
+      // 显式启动是用户要求运行当前配置：停止期间保存的修改也必须生效。
+      // 恢复点只供服务自动恢复/崩溃恢复使用，不覆盖用户显式启动意图。
+      await this.applyLatest('start');
       return this.state();
     });
   }
