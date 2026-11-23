@@ -1,5 +1,86 @@
 # 实施记录
 
+## 2026-11-24 · APP 包四项补齐：体积裁剪 / 图标 / 签名 / dmg，GUI 启动实机通过
+
+- 用户指出四点缺失：体积未裁剪、UI 启动失败弹窗不管、未做 dmg、托盘图标没给 app 用。逐项修复。
+- **启动失败根因**：用户截图「无法读取或保存本机网关凭据」= `loadLocalToken` → `SystemCredentialStore` → `@napi-rs/keyring`。包内实测 `KEYRING_FAIL Platform failure: Info.plist无效（plist或签名已被修改）`——我改了 Info.plist 却没重签，macOS Keychain 拒绝被篡改签名的应用。对照：原始未改的 Electron.app 下 keyring 读写 OK。修复：分层 ad-hoc 签名（framework Versions/A → 4 个 helpers → app bundle），重签后 `KEYRING_OK`。此前我误判为「入口没执行」，用户截图纠正。
+- **体积**：tree-shaking 对 Node 后端无效，改用依赖闭包裁剪——从 4 个运行时依赖入口遍历 package.json dependencies（作用域包路径需回到 `node_modules/` 再拼 dep），只拷 73 个可达 store 条目；原样拷 pnpm 隐藏 hoist 目录并删悬空链接（手写重建会把链接指回源工程，已弃用）。`.app` 559M→**294M**，dmg **150M**。
+- **图标**：托盘 Lucide network @2x PNG 经 sips 生成 5 档 iconset + iconutil 合成 `buddymux.icns`，CFBundleIconFile 接入。
+- **dmg**：hdiutil `-format UDZO` 产出 `BuddyMux-<stamp>.dmg`。
+- **GUI 实机验证通过**：`BuddyMux-20261124-065645.app` 启动后主进程监听 12331、网关 12332，login-url.txt 0600 生成；`/api/session?bootstrap=` 200 + 端口对应 cookie；`/api/state` schema PASS（gateway=running）；页面加载新 bundle `index-QGfK2LGM.js`。全量测试 268/268。旧失败包已清理，仅留最新 app+dmg。
+- 边界：ad-hoc 签名未公证，首次打开需右键「打开」；未做 Developer ID 签名/公证、升级卸载。
+
+## 2026-11-24 · APP 打包脚本落地（ADR-012，产出可运行 bundle，签名公证待定）
+
+- 新增 `scripts/build-app.mjs` + `pnpm build:app`：零新依赖（不引入 electron-builder），复用 release-local 的依赖组装思路，产出 `releases/BuddyMux-<时间戳>.app`。流程：vite build + tsc release 编译 → 拷 Electron.app（**`verbatimSymlinks:true` 保留 framework 的 `Versions/Current→A` 链接**，否则 `icudtl.dat not found` 启动即崩）→ 放入 `Contents/Resources/app/`（发布入口 + 共享壳逻辑 + 编译产物 + web/dist + 托盘图标 + 包内 node_modules）→ 改 Info.plist（标识 `com.buddymux.app`、名称 BuddyMux、`LSUIElement=true`）→ 校验链接可迁移。
+- 壳逻辑抽到 `apps/desktop/src/bootstrap.mjs`，入口分 `main.mjs`（开发，tsx+dev 端口）与 `main.prod.mjs`（发布，编译产物+prod 端口），两者共享全部窗口/托盘/生命周期实现，避免漂移。
+- 实测：打包成功（首个包 `BuddyMux-20261124-064143.app`，约 559M）；包内编译产物用包内 Electron 运行时（`ELECTRON_RUN_AS_NODE`）无 tsx 成功 `import('./build/apps/server/src/index.js')` 拿到 `startManagement`；Info.plist 标识/名称正确、符号链接完好；全量测试 268/268。
+- 未验证/边界：未签名 APP 在当前环境 `open`/直接二进制均未进入 app 入口（子框架 ad-hoc 签名 `unsealed contents`），故 GUI 端到端启动未通过——签名公证方案待定（ADR-012 已标注）；应用图标暂用 Electron 默认 icns；体积未优化（pnpm store 全量入包）；5 个失败尝试包已清理，仅留最新一个。
+
+## 2026-11-24 · 端口整体规划落地 + 修复桌面 APP「无法读取本地配置」
+
+- 端口方案（用户裁定，统一 5 位）：生产 `12321`/`12322`、桌面 dev `12331`/`12332`、demo `12341`/`12342`、test `12351`/`12352`；`123` 专属段，倒数第二位定用途、个位定角色（1=管理/2=网关）。本轮整体落地：CLI 默认 + option + service install（`apps/cli/src/index.ts`）、桌面 dev（`main.mjs`）、`pnpm dev` 与 release 隔离试跑提示、全部测试夹具端口，README 同步。test 段 `12351/12352` 本轮未分配真实监听（夹具用 prod 值保持语义），作为后续测试保留段记录。
+- 桌面 APP「无法读取本地配置」根因：`apps/web/dist` 构建于 11-21 13:53（旧 schema），后端 state 已在 11-23 增加字段，旧 bundle 的 `parseAppState()` 判「响应格式不完整」→ `view=error`。现场证据：从运行实例（14321）抓 `/api/state`（26KB），用**当前源码** schema 逐字段校验全部通过（providers/routes/versions/gateway/workbuddy/lastError/targets=2 全绿）；`pnpm build` 后 dist 从 365.9KB→407.11KB，bundle 时间戳更新到 11-24 06:26。结论：**dist 陈旧，非后端响应问题**；重新构建即可。前端无硬编码端口/host/cookie（cookie 名按端口动态生成），API 全走同源相对路径。
+- 验证（新 dist + 新端口）：桌面 APP 重启后监听 `12331`/`12332`，`index.html` 引用新 bundle `index-QGfK2LGM.js`（与 dist 一致，旧 `index-CbEfENfD.js` 已不再服务）；`/api/session?bootstrap=` 200 且 cookie 名按新端口 `buddymux_session_12331` 动态生成；`/api/state` 680B，用当前源码 schema 校验 PASS（gateway=running/port=12332）。证明「无法读取本地配置」由陈旧 dist 引起，重新 build 后消除。未做 GUI 自动化截图确认视觉。
+
+## 2026-11-23 · 托盘状态从 4 秒轮询改为事件推送（用户质疑后采纳）
+
+- 用户连续质疑「为什么还要 4 秒轮询？没有事件机制吗？为什么不能改？」。此前以「状态赋值分散、改核心风险大」为由不采纳事件驱动，复核后承认站不住脚：赋值点收口是机械改动且有全量测试护栏，属于把「不想动核心」包装成技术判断。
+- 落地（事件驱动替代轮询）：`GatewayController` 新增 `onStateChange` 选项与 `setOnStateChange()` 动态注册；全部 8 处 `this.state = …` 收口到 `setState()`（state/version/error 变化才通知；构造注册与动态注册两个监听源各自 try/catch 隔离——初版合并隔离被新测试抓出「一个监听抛异常吞掉另一个通知」缺陷，已修）；`GatewayLike` 接口加可选 `setOnStateChange`（mock 无此能力时空操作）；`ManagementService.setGatewayStatusListener()` 透传注册。桌面壳订阅事件刷新托盘，删除 `setInterval`；`quitAll` 改为先注销监听再 `close()`，退出竞态从根上消除；`startGateway/stopGateway` 移除手动 `refreshTray`（事件覆盖，含管理页操作与崩溃自动恢复）。
+- 测试：`controller-crash.test.ts` 新增 2 用例——事件序列 starting→running→stopping→stopped 且同值不重复推送；监听方抛异常被隔离且动态注册生效。全量 268/268；源码 typecheck 0 错误（既有 test 文件错误未触及）。ADR-011 托盘语义与已知边界同步改为事件推送。
+- 未验证：GUI 实机点击托盘与退出链复验（事件机制有单测覆盖，退出竞态已从代码路径上消除）。
+
+## 2026-11-23 · 托盘图标改用开源 Lucide network
+
+- 用户反馈原托盘图标（纯黑圆角方块）辨识度差，要求改用开源图标。采用 Lucide `network`（ISC 许可，官方 viewBox 0 0 24 24 的 3 个 rect + 2 条 path；来源 `https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/network.svg`）：顶部入口节点 + 两个下游节点 + 汇聚连线，语义贴合 BuddyMux 多上游路由台。
+- `apps/desktop/scripts/make-tray-icons.mjs` 重写绘制层：保留原零依赖 PNG 编码，新增圆角矩形/线段有向距离与 4x 超采样抗锯齿，按 Lucide 几何重绘；`stroke-width` 取 2.2（Lucide 默认 2 略加粗适配菜单栏）；注释已按约定带中文名。
+- 运行 `node scripts/make-tray-icons.mjs` 重新生成 `assets/trayTemplate.png`（16x16）与 `trayTemplate@2x.png`（32x32）；`file` 校验均为 8-bit RGBA、非隔行；读回图像确认 network 形状正确。`main.mjs` 的 `setTemplateImage(true)` 路径未改，菜单栏自动反色行为保持。
+- 未验证：未在真实 macOS 菜单栏实机查看反色效果（无 GUI 自动化）；未改托盘菜单/状态逻辑；未执行 Git。
+
+## 2026-11-23 · 修复退出卡死（Database is not open）+ 托盘轮询与登录链接安全审查
+
+- 用户实机报错：托盘「退出 BuddyMux」弹 `Uncaught Exception: Error: Database is not open`（`Repository.definitions` → `ManagementService.state` → `readStatus` → `refreshTray` → 定时器），关不掉 APP。根因：`quitAll` 里 `runtime.close()` 关了 SQLite，但 4 秒轮询的 `setInterval` 未清除，继续读已关闭的库。
+- 修复（`apps/desktop/src/main.mjs`）：保存 `statusTimer` 句柄，`quitAll` 第一步 `clearInterval`；`readStatus` 在 `quitting`/无 `runtime` 时直接返回 stopped 并 try/catch；`refreshTray` 防 tray 已销毁。
+- 关于 4 秒轮询的审查结论：launchd 时代轮询 `launchctl print` 是无奈；APP 即服务后服务在同进程，`service.state()` 是进程内调用，轮询只用于托盘状态展示，问题从来不是轮询本身，而是退出时没停。旧 Agent 建议「改读 `/api/state`」方向对（别解析 launchctl 文本），但当前架构下应直接读 `runtime.service.state()`；「改事件驱动」需改服务层（状态赋值分散、只有 onCrash 回调），风险大于收益，暂不采纳；「Windows 托管（计划任务/NSSM）」前提已被 ADR-011 推翻（APP 自带 Node 自拉起，登录自启用 `setLoginItemSettings`），不作待办。
+- 采纳旧 Agent 建议 1（安全基线）：`BrowserWindow` 显式 `webPreferences: { nodeIntegration:false, contextIsolation:true, sandbox:true }`；新增 `isLocalManagementUrl()`，只接受 `http://127.0.0.1:<managementPort>` 且带 `bootstrap` 参数的链接，落盘 `login-url.txt` 被篡改指向外部时拒绝加载，防止 APP 变成页面载体。
+- 验证：语法检查通过；桌面单测 5/5、全量 266/266、typecheck 桌面相关 0 错误。退出链真机复验因 GUI 环境未获批准未重跑；代码层面竞态已消除（定时器先停 + 状态读取保护）。用户 release 实例（14421/14431）全程未动。
+
+## 2026-11-23 · 架构改用「桌面 APP 即服务」，淘汰 launchd 分发路径（ADR-011）
+
+- 用户裁定生命周期：关窗口只关窗口（托盘在、管理服务与网关都不停）；任何「停」只由用户显式操作（管理页网关启停、托盘启停网关、托盘退出）；托盘「退出 BuddyMux」= 停网关+停服务+退 APP。首次打开如何启动服务此前是空缺（壳只做 `kickstart` 已安装 plist，全新用户菜单灰、README 让用户跑 CLI）。
+- 质疑 launchd 依据后重审：`planServiceInstall` 用 `process.execPath`（本机 Node），README 明说发布包用本机 Node——阶段一 launchd 从未解决「APP 自带运行时」。分发阶段要么让 plist 指向 `.app` 内路径（签名/公证/升级脆弱），要么再带一份 Node（与 Electron 内嵌 Node 重复、体积翻倍），均不合理。改为 APP 主进程用自带 Node 直接 `startManagement`。
+- 实测：Electron 45.4.1 内嵌 Node **24.22.3**，`node:sqlite` `DatabaseSync` 可用（>=22.13 满足）；在有 `@buddymux/server` 链接的包目录下，Electron 运行时 + `NODE_OPTIONS=--import tsx` 成功 `import('@buddymux/server')` 拿到 `startManagement`。`node:sqlite` 兼容性不是阻塞项（用户纠正，收回此前过度谨慎），仍有 `better-sqlite3`/`sql.js` 退路。
+- 决策落档 ADR-011：保留 ADR-009 的 `gateway_desired`/恢复点/网关崩溃限次（产品语义），取代其 launchd plist 安装/自启/崩溃重拉与 ADR-010 的 launchctl 薄代理边界；CLI `service` 命令保留给本机发布包用户。ROADMAP §3、README 同步。
+- 本轮先改文档与代码实现；打包/签名/分发与升级卸载另行设计。
+- 代码落地：`apps/desktop/src/main.mjs` 重写为主进程 `startManagement`（real，开发端口默认 14321/14331，与用户 release 生产实例隔离；CLI 生产默认端口未改动，由用户命令行指定）加载登录链接、关窗 hide、`quitAll` 幂等收尾；`service-control.mjs` 改为网关状态菜单（启动/停止网关 + 退出），删去全部 launchd 依赖；`service-control.d.mts` 补类型声明；测试改为 5 个网关状态用例。开发态用 `@buddymux/server` workspace 依赖 + `NODE_OPTIONS="--import tsx"`（用户 `pnpm install` 后链接已生成），发布态改编译产物包名。
+- 验证：`node --check` 两文件通过；桌面单测 5/5；Electron 运行时（RUN_AS_NODE + tsx）隔离临时目录全链路实跑——服务启动（`url` 生成、`gateway.state=stopped`、`mode=real`）→ `startGateway`（running）→ `stopGateway('user')`（stopped）→ `close()` 清理，全部通过；全量测试 266/266。typecheck 桌面相关错误清零（加 `.d.mts` 解决隐式 any），剩余 6 个为既有错误（gateway/server/workbuddy-adapter 测试文件，本轮未触及）。未运行真实 GUI 点击（无 GUI 自动化）、未重打包、未 Git、未触碰真实 WorkBuddy/配置。
+- 开发端口隔离：用户已在 release 命令行指定生产端口运行；桌面 APP 默认开发端口改为 `14321`/`14331`（可由 `BUDDYMUX_MANAGEMENT_PORT`/`BUDDYMUX_GATEWAY_PORT` 覆盖），CLI 生产默认端口未改动（曾误改已全部还原）。真实 GUI 实机验证（隔离数据目录 + 默认开发端口）：Electron 主进程+网关子进程分别监听 14321/14331，`login-url.txt` 0600 落盘，`/api/session?bootstrap=` 交换 200 并下发会话 Cookie，`/api/state` 返回 `mode=real`/`gateway.state=running`/隔离 workbuddy 路径；走 API 停网关→端口释放、启网关→恢复监听；SIGTERM 触发 `quitAll` 后两端口释放、登录文件清理、无残留。
+- 设计审查：`服务未安装` 是旧 launchd 托盘概念，新实现已彻底清除（仅测试里一条断言防回归）；托盘菜单只有网关状态/打开管理台/启停网关/退出。审查中修复真 bug：`openManagement` 失败分支调用了不存在的 `loadPlaceholder`（定义为 `placeholderUrl`），已改为 `win.loadURL(placeholderUrl(...))`，并把旧的 launchd 思维占位文案改为启动失败诊断提示。
+
+## 2026-11-23 · 桌面壳会话引导适配：令牌改为服务存活期内可重复交换
+
+- 用户实测壳发现缺口：bootstrap 令牌一次性（security.ts `consumed`）+ session/CSRF 进程内存态 + cookie 无 Max-Age 三者叠加，壳重启后必然进不了管理台（cookie 丢失且链接已消费），须重启服务才能恢复——死锁。
+- 适配（方案 1 内最小改造）：`exchange` 移除一次性消费，令牌在服务存活期内可重复交换；壳 `openManagement` 每次重放当前 login-url.txt 链接，幂等重建会话。自愈覆盖壳重启/服务重启/会话失效三场景。安全复核：链接文件 0600 + 壳同 uid，一次性防重放收益趋近零，放开无新增暴露面。
+- 方案裁定（用户提出两方案，已定）：WebView 加载 `http://127.0.0.1:port`（方案 1）为正确延伸；`app://`+IPC bridge 否决——会话已 HttpOnly、推理 Bearer 本就不进前端（ADR-007），改造只扩大攻击面。写入 ADR-010「会话引导与壳生命周期适配」。
+- 测试：app.test.ts「bootstrap 一次消费」改为「服务存活期内可重复交换」，断言重放 200+Set-Cookie。全量 265/265。未重打发布包、未 Git。
+- 已知偏差（本轮未改）：托盘状态语义是「launchd 服务安装/运行」；前台 `./start` 也写 login-url.txt（壳此时打开管理台实际可用）但托盘仍显示未安装——状态探测语义待壳验收后统一（可加管理端口可达性探测）。
+
+## 2026-11-23 · Electron 桌面壳实机启动验收（手动就位二进制）
+
+- 背景：`pnpm rebuild electron` 在本机无输出、退出码 0，但 `dist/`、`path.txt`、下载缓存均未生成——pnpm 11 的构建脚本门禁静默跳过了 Electron 的 install 脚本。改由用户手动从镜像下载 zip（`https://npmmirror.com/mirrors/electron/45.4.1/electron-v45.4.1-darwin-arm64.zip`，121MB，SHA256 与包内 `checksums.json` 一致）并解压到 pnpm 真实目录 `node_modules/.pnpm/electron@45.4.1/node_modules/electron/`，写 `path.txt`、`dist/version`、移 `electron.d.ts`。项目根新增 `.npmrc`：`registry=https://registry.npmmirror.com/` + `electron_mirror=https://npmmirror.com/mirrors/electron/`（后者只作用于 postinstall 下载，不随 registry 生效）。
+- 首启被 `SIGKILL`：根因是手动从 Downloads 解压的 `Electron.app` 带 `com.apple.quarantine` 隔离属性且签名失效（`code has no resources but signature indicates they must be present`）。修复：`xattr -cr Electron.app` + `codesign --force --deep --sign - Electron.app`，校验通过。
+- 实测通过：`pnpm desktop` 进程树完整（主进程 + GPU/网络/渲染子进程），稳定存活 14s+ 无报错；托盘图标为合法 16/32 RGBA 模板 PNG；数据目录一次性登录链接在位（0600，含 bootstrap token）；向启动器发 SIGTERM 触发退出链后无残留 Electron 进程。launchd 服务未安装（托盘据此显示"服务未运行"，符合预期，需先 `service install` 或点"启动后台服务"；托盘仅做 launchctl 薄代理）。
+- 未验证：关窗=隐藏、托盘菜单点击、一次性链接复用重载（无 GUI 自动化，仅进程级与静态资源验收）；真实管理台页面渲染未在桌面壳内截图确认。未执行 Git、未改业务源码、未触碰真实 WorkBuddy/CodeBuddy 配置。
+
+## 2026-11-23 · Electron 桌面壳 spike（窗口+托盘，ADR-010）
+
+- 选型落档：ADR-010（`docs/ARCHITECTURE.md`）。Electron 45.4.1（devDependencies，用户安装）；壳只做窗口（加载管理台登录链接）+托盘（状态/打开/启动/退出）+launchctl 薄代理，业务仍在管理服务，launchd 托管语义不变（方案 B：关窗=隐藏，退出=bootout+退出壳）。
+- 新增 `apps/desktop/`：`src/main.mjs`（生命周期、单实例锁、隐藏 Dock、close→hide、before-quit→quitAll）、`src/service-control.mjs`（servicePaths/parseServiceStatus/buildMenuTemplate/trayTooltip 纯函数）、`scripts/make-tray-icons.mjs`（生成 trayTemplate(@2x).png 模板图标，已运行生成）、`test/service-control.test.ts` 4 用例。
+- 配套：根 `pnpm desktop` 脚本；`pnpm-workspace.yaml` allowBuilds 增加 electron（postinstall 下载二进制需用户审查确认）；`release-local.mjs` store 拷贝过滤 `electron`/`@electron+*`，壳二进制不进服务发布包；`apps/desktop` 刻意不在 tsconfig.release/release 清单中（spike 不随服务包分发）。
+- 验证边界：electron 未安装，壳未实机运行；已验证仅纯函数单测与全量回归。实机待用户 `pnpm install` 后 `pnpm desktop` 验收：托盘状态、关窗服务继续、退出语义、一次性链接复用。未 Git。
+- AGENTS.md 源码导航、README 桌面壳章节同步。
+- 后续实测补充：用户已执行 `pnpm install`（electron npm 包与 store 就位），但 dist 二进制未下载（postinstall 未跑，`path.txt` 缺失），壳仍未实机启动；需用户执行 `pnpm rebuild electron`（或重装并允许构建脚本）后 `pnpm desktop` 验收。静态验证已过：三个 .mjs `node --check` 通过；图标为合法 PNG（16/32 RGBA，file+sips 校验）。实测发现 release-local.mjs 两处修复：store 拷贝须同时排除 electron 家族包目录与 `.pnpm/node_modules` 隐藏 hoist 链接（只排包目录会留悬空链接导致 validateLinks 失败）；`finally` 清理 `rm` 加 catch，避免清理失败掩盖发布主错误（曾导致真实错误被 sandbox 删除策略报错顶掉）。发布包体积 283M 为 store 全量拷贝既有基线（154010 已 265M），非 electron 泄漏。
+
 ## 2026-11-23 · 显式启动始终加载最新保存配置
 
 - 评审发现与用户重申的「保存即应用」存在残留冲突：网关停止期间保存 Provider/路由后，显式启动仍按旧恢复点恢复（recovery.test.ts 原「未确认的保存不生效」用例），停止期间的修改可能不生效。

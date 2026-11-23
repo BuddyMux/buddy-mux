@@ -24,7 +24,7 @@ test('同源 Vite middleware 页面和模块通过管理 HTTP 提供，关闭无
   await writeFile(join(root, 'index.html'), '<main>隔离开发页面</main><script type="module" src="/demo.js"></script>');
   await writeFile(join(root, 'demo.js'), 'document.documentElement.dataset.demo = "ready";');
   const repo = new Repository(':memory:');
-  const gateway = { status: () => ({ state: 'stopped', version: null, port: 4322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
+  const gateway = { status: () => ({ state: 'stopped', version: null, port: 12322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
   const service = new ManagementService(repo, new MemoryCredentialStore(), gateway, 'demo', join(root, 'unused.json'), 'local-token', 'http://127.0.0.1:12345/v1');
   const port = await unusedPort();
   const origin = `http://127.0.0.1:${port}`;

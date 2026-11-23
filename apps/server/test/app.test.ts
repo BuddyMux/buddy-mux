@@ -4,10 +4,10 @@ import { Repository } from '@buddymux/core/repository';
 import { MemoryCredentialStore } from '@buddymux/core/credentials';
 import { AppError } from '@buddymux/core/errors';
 const modules = await Promise.all([import('../src/app.ts').catch(() => ({})), import('../src/service.ts').catch(() => ({}))]) as any[];
-async function setup(t: any, origin = 'http://127.0.0.1:4321') {
+async function setup(t: any, origin = 'http://127.0.0.1:12321') {
   assert.equal(typeof modules[0].createManagementApp, 'function', '管理 API 必须执行会话和跨站边界检查');
   const repo = new Repository(':memory:');
-  const gateway = { status: () => ({ state: 'stopped', version: null, port: 4322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
+  const gateway = { status: () => ({ state: 'stopped', version: null, port: 12322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
   const service = new modules[1].ManagementService(repo, new MemoryCredentialStore(), gateway, 'demo', '/tmp/unused-buddymux-test.json', 'gateway-secret', 'http://127.0.0.1:12345/v1');
   const app = await modules[0].createManagementApp({ service, origin, bootstrapToken: 'one-time-secret' });
   t.after(async () => { await app.close(); repo.close(); });
@@ -50,21 +50,24 @@ test('工具预览HTTP错误返回可定位的归属冲突详情且仍禁止缓�
   assert.doesNotMatch(response.body, /gateway-secret|buddyMuxOwner|stack/);
 });
 
-test('bootstrap 一次消费，已有会话可重取 CSRF，未登录不可读取 state', async t => {
+test('bootstrap 在服务存活期内可重复交换（壳适配），已有会话可重取 CSRF，未登录不可读取 state', async t => {
   const { inject } = await setup(t);
   assert.equal((await inject({ url: '/api/state' })).statusCode, 401);
   const { cookie, csrf } = await login(inject);
-  assert.equal((await inject({ url: '/api/session?bootstrap=one-time-secret' })).statusCode, 401);
+  // 桌面壳重开管理台时重放同一链接：已有会话则幂等返回，会话失效则重建（ADR-010）。
+  const replay = await inject({ url: '/api/session?bootstrap=one-time-secret' });
+  assert.equal(replay.statusCode, 200);
+  assert.ok(replay.headers['set-cookie']);
   assert.equal((await inject({ url: '/api/session', headers: { cookie } })).json().csrfToken, csrf);
   assert.equal((await inject({ url: '/api/state', headers: { cookie } })).statusCode, 200);
 });
 
 test('不同管理端口使用独立会话 Cookie，并行实例可同时登录', async t => {
-  const stable = await setup(t, 'http://127.0.0.1:4321');
+  const stable = await setup(t, 'http://127.0.0.1:12321');
   const dev = await setup(t, 'http://127.0.0.1:4331');
   const stableLogin = await login(stable.inject);
   const devLogin = await login(dev.inject);
-  assert.match(stableLogin.cookie, /^buddymux_session_4321=/);
+  assert.match(stableLogin.cookie, /^buddymux_session_12321=/);
   assert.match(devLogin.cookie, /^buddymux_session_4331=/);
   const cookie = `${stableLogin.cookie}; ${devLogin.cookie}`;
   assert.equal((await stable.inject({ url: '/api/state', headers: { cookie } })).statusCode, 200);
@@ -81,7 +84,7 @@ test('本机网关凭据仅在登录后的显式请求中可见，不进入常�
   assert.equal(revealed.statusCode, 200);
   assert.deepEqual(revealed.json(), { token: 'gateway-secret' });
   assert.ok(!(await inject({ url: '/api/state', headers: { cookie } })).body.includes('gateway-secret'));
-  assert.equal((await inject({ url: '/api/gateway/token', headers: { host: 'localhost:4321', cookie } })).statusCode, 403);
+  assert.equal((await inject({ url: '/api/gateway/token', headers: { host: 'localhost:12321', cookie } })).statusCode, 403);
   assert.equal((await inject({ url: '/api/gateway/token', headers: { cookie, 'sec-fetch-site': 'cross-site' } })).statusCode, 403);
 });
 
@@ -123,7 +126,7 @@ test('精确 Host、Origin、Fetch Metadata 与 CSRF 防护覆盖读写', async 
   const { inject } = await setup(t);
   const { cookie, csrf } = await login(inject);
   for (const headers of [
-    { host: 'localhost:4321', cookie },
+    { host: 'localhost:12321', cookie },
     { origin: 'http://evil.test', cookie },
     { 'sec-fetch-site': 'cross-site', cookie },
   ]) assert.equal((await inject({ url: '/api/state', headers })).statusCode, 403);
@@ -131,7 +134,7 @@ test('精确 Host、Origin、Fetch Metadata 与 CSRF 防护覆盖读写', async 
   for (const headers of [{ cookie }, { cookie, 'x-csrf-token': 'wrong' }, { cookie, 'x-csrf-token': csrf, origin: 'http://evil.test' }]) {
     assert.equal((await inject({ method: 'POST', url: '/api/providers', headers, payload })).statusCode, 403);
   }
-  const saved = await inject({ method: 'POST', url: '/api/providers', headers: { cookie, 'x-csrf-token': csrf, origin: 'http://127.0.0.1:4321' }, payload });
+  const saved = await inject({ method: 'POST', url: '/api/providers', headers: { cookie, 'x-csrf-token': csrf, origin: 'http://127.0.0.1:12321' }, payload });
   assert.equal(saved.statusCode, 200);
   for (const value of ['upstream-secret', 'header-secret', 'credentialRef', 'gateway-secret']) assert.ok(!saved.body.includes(value));
   const local = await inject({ method: 'POST', url: '/api/routes', headers: { cookie, 'x-csrf-token': csrf }, payload: { providerId: saved.json().providers[0].id, modelCode: 'model', upstreamModelId: 'model', name: '模型' } });

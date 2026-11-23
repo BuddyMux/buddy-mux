@@ -7,7 +7,7 @@ import { ManagementService } from '../src/service.ts';
 import { readOllamaShowFields } from '../src/model-capabilities.ts';
 
 const gateway = {
-  status: () => ({ state: 'stopped', version: null, port: 4322, error: null }),
+  status: () => ({ state: 'stopped', version: null, port: 12322, error: null }),
   start: async () => {}, apply: async () => {}, stop: async () => {},
 };
 

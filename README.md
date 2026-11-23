@@ -7,7 +7,8 @@ A/gpt-6.2-sol → Provider A → gpt-6.2-sol
 B/gpt-6.2-sol → Provider B → gpt-6.2-sol
 ```
 
-采用本地 Web + Node.js/TypeScript 管理服务 + 独立网关子进程；不依赖 OpenCode，不使用 Electron/Tauri。
+采用本地 Web + Node.js/TypeScript 管理服务 + 独立网关子进程；
+桌面 APP 用 Electron 壳（自带 Node 运行时）拉起服务，见下方「桌面 APP」与 [ARCHITECTURE ADR-011](docs/ARCHITECTURE.md)；Tauri 未采用。
 
 ## 快速开始
 
@@ -27,7 +28,7 @@ pnpm start --production
 
 需要让 WorkBuddy 日常使用不受源码目录继续改动影响时，在根目录运行 `pnpm release:local`。脚本在独立暂存目录构建前后端、组装包内依赖并校验，再以 `releases/buddymux-<本地时间>-<后缀>` 发布；不会覆盖旧版本或改动源码的 `build/`、`apps/web/dist/`。进入新目录执行 `./start` 才会启动，参数透传给 CLI。旧产物不随脚本更新，须重新生成。发布包使用本机 Node 和当前平台已有的原生依赖，不是跨平台安装包。
 
-- 稳定版使用 `./start`（默认管理端口 `4321`、网关端口 `4322`）；并行开发使用源码目录的 `pnpm dev`（默认演示模式，端口 `4331`、`4332`）。发布包可另外用 `./start --demo --port 4391 --gateway-port 4392` 隔离试跑。管理会话 Cookie 按管理端口隔离，一次性登录链接仍需分别打开。
+- 稳定版使用 `./start`（默认管理端口 `12321`、网关端口 `12322`）；并行开发使用源码目录的 `pnpm dev`（默认演示模式，端口 `12341`、`12342`）。发布包可另外用 `./start --demo --port 12341 --gateway-port 12342` 隔离试跑。管理会话 Cookie 按管理端口隔离，一次性登录链接仍需分别打开。
 - 同一真实数据目录只允许一个支持目录锁的实例；旧产物不持锁，切换时仍须先停旧实例，不要只改端口再开一个真实实例。锁由 SQLite 持有，进程退出会释放；不要删除 `instance-lock.db`。
 - 生成发布包不会切换或重启日用进程。切换时先等在途请求完成。`./start` 始终管理服务与网关一起启动：有恢复点时按「最后一次成功应用的配置」恢复；首次使用、旧库升级或恢复点损坏时用当前保存配置直接启动，成功即建立恢复点。保存即应用，「同步到工具」是唯一需要单独确认的动作。
 
@@ -36,12 +37,25 @@ pnpm start --production
 ```sh
 cd releases/buddymux-<版本>
 ./start                    # 或直接 node build/apps/cli/src/index.js
-node build/apps/cli/src/index.js service install [--autostart] [--port 4321 --gateway-port 4322]
+node build/apps/cli/src/index.js service install [--autostart] [--port 12321 --gateway-port 12322]
 ```
 
 - `service install` 安装 LaunchAgent（默认不登录自启；`--autostart` 显式开启）。崩溃（非零退出）由 launchd 节流重拉；`service quit` 干净退出且**不会**被当成崩溃重启，也不改动自启偏好。
 - `service start` 启动、`service quit` 退出、`service status` 查看状态与当前一次性登录链接、`service uninstall` 移除。托管服务与前台实例共用真实数据目录，由目录锁互斥——先停前台实例再启动托管服务。
 - 网关子进程意外退出时，管理服务按最后一次成功应用的配置自动恢复，最多 3 次（退避递增）；主动停止的网关在服务重启或自启后保持停止，直到显式启动。语义见 [ARCHITECTURE ADR-009](docs/ARCHITECTURE.md)。
+
+### 桌面 APP（Electron，窗口+托盘；服务由 APP 拉起）
+
+```sh
+pnpm install        # 由用户执行；electron 依赖二进制下载已在 pnpm-workspace.yaml allowBuilds 声明
+pnpm desktop        # 启动桌面 APP：主进程拉起管理服务+网关，窗口加载管理台
+```
+
+桌面 APP 用 Electron 自带的 Node 运行时在启动时拉起管理服务和网关，无需 launchd，也无需机器预装 Node（ADR-011）。关闭窗口只隐藏到托盘，**服务和网关都不停止**；任何停止都来自用户显式操作：管理页的网关启停，或托盘的「启动网关 / 停止网关」；托盘「退出 BuddyMux」= 停网关 + 停管理服务 + 退出 APP，不改登录自启偏好。托盘与 Web 管理页读写同一个管理服务，看到的是同一份网关状态。第一次打开即生成一次性登录链接，令牌在服务存活期内可重复交换（壳重启/服务重启/会话失效均自愈）。
+
+桌面 APP 当前仍是开发形态：`@buddymux/server` 以 workspace 依赖由 Electron 运行时配 `tsx` loader 加载；签名/公证与打包分发另行设计。它不进本机 CLI 服务发布包。launchd `service` 命令仅保留给既有本机发布包用户，不再是分发路径。
+
+端口规划（统一 5 位，`123` 专属段；倒数第二位定用途、个位定角色）：生产 `12321`/`12322`、桌面开发 `12331`/`12332`、演示 `12341`/`12342`、测试 `12351`/`12352`。桌面 APP 可由 `BUDDYMUX_MANAGEMENT_PORT`/`BUDDYMUX_GATEWAY_PORT` 环境变量覆盖，与应用内其它实例隔离。
 
 安装依赖由用户完成。聚焦测试、build/typecheck 仅限 BuddyMux 项目，不操作 Teld，不执行 Git 或部署。真实 WorkBuddy 仅限本轮明确授权的测试项，且不得改变原有内容；默认用隔离演示与临时夹具。操作范围见 [AGENTS.md](AGENTS.md)，实际测试证据见 [PROGRESS](docs/PROGRESS.md)。
 

@@ -11,7 +11,7 @@ import type { RuntimeSnapshot } from '@buddymux/contracts';
 async function setup(t: any) {
   const dir = await mkdtemp(join(tmpdir(), 'buddymux-target-service-'));
   const repo = new Repository(join(dir, 'state.db'));
-  const gateway = { value: { state: 'stopped', version: null as number | null, port: 4322, error: null },
+  const gateway = { value: { state: 'stopped', version: null as number | null, port: 12322, error: null },
     async start(s: RuntimeSnapshot) { this.value = { ...this.value, state: 'running', version: s.version }; },
     async apply(s: RuntimeSnapshot) { this.value = { ...this.value, version: s.version }; },
     async stop() { this.value = { ...this.value, state: 'stopped', version: null }; }, status() { return { ...this.value }; } };

@@ -11,7 +11,7 @@ const loaded = await import('../src/index.ts').catch(() => ({})) as any;
 
 test('演示运行时只用临时目录与本次 mock，网关默认停止，清理全部资源', async t => {
   assert.equal(typeof loaded.createRuntime, 'function', '显式演示必须可在没有真实凭据时启动');
-  const runtime = await loaded.createRuntime({ mode: 'demo', gatewayPort: 4322 });
+  const runtime = await loaded.createRuntime({ mode: 'demo', gatewayPort: 12322 });
   t.after(() => runtime.close());
   const state = runtime.service.state();
   assert.equal(state.mode, 'demo');
@@ -77,7 +77,7 @@ test('真实数据目录锁跨进程与路径别名生效，异常退出后可�
 });
 
 test('隔离演示的列表声明与模型默认经保存、手工编辑和同步到达临时配置', async t => {
-  const runtime = await createRuntime({ mode: 'demo', gatewayPort: 4322 });
+  const runtime = await createRuntime({ mode: 'demo', gatewayPort: 12322 });
   t.after(() => runtime.close());
   const service = runtime.service;
   const providerId = service.state().providers[0].id;

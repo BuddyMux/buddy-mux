@@ -19,7 +19,7 @@ export function startupErrorMessage(error: unknown) {
 }
 export function parseStartOptions(input: StartInput) {
   if (input.demo && input.real) throw new CliInputError('--demo 和 --real 不能同时使用');
-  const managementPort = parsePort(input.port, 4321), gatewayPort = parsePort(input.gatewayPort, 4322);
+  const managementPort = parsePort(input.port, 12321), gatewayPort = parsePort(input.gatewayPort, 12322);
   if (managementPort === gatewayPort) throw new CliInputError('管理端口与网关端口不可相同');
   if (input.demo && input.workbuddyPath) throw new CliInputError('演示模式不允许设置 WorkBuddy 同步路径；请去掉 --demo');
   return { mode: input.demo ? 'demo' as const : 'real' as const, port: managementPort, gatewayPort, production: !!input.production, autoStartGateway: input.gateway !== false, ...(input.workbuddyPath ? { workbuddyPath: resolve(input.workbuddyPath) } : {}) };
@@ -34,8 +34,8 @@ export function createCli() {
     .option('--no-gateway', '只启动管理服务，不自动启动网关')
     .option('--demo', '仅用于隔离演示，不连接用户上游或写入真实 WorkBuddy 配置')
     .option('--real', '使用本机配置（默认；保留旧命令兼容）')
-    .option('--port <port>', '管理服务端口', '4321')
-    .option('--gateway-port <port>', '网关端口', '4322')
+    .option('--port <port>', '管理服务端口', '12321')
+    .option('--gateway-port <port>', '网关端口', '12322')
     .option('--workbuddy-path <path>', '真实模式显式同步目标；启动不读写该文件')
     .option('--production', '使用已有 web/dist；不会自动构建')
     .action(async (input: StartInput) => {
@@ -83,14 +83,14 @@ export function createCli() {
       platform: process.platform, home: homedir(), uid: process.getuid?.() ?? 501,
       entry: fileURLToPath(import.meta.url), node: process.execPath,
       dataDirectory: paths.dataDir, autostart,
-      port: port === undefined ? undefined : parsePort(port, 4321),
-      gatewayPort: gatewayPort === undefined ? undefined : parsePort(gatewayPort, 4322),
+      port: port === undefined ? undefined : parsePort(port, 12321),
+      gatewayPort: gatewayPort === undefined ? undefined : parsePort(gatewayPort, 12322),
     });
   }
   service.command('install').description('安装 launchd 后台服务；需在本机发布包内执行，安装后需自行启动')
     .option('--autostart', '登录时自动启动服务（默认关闭）', false)
-    .option('--port <port>', '管理服务端口', '4321')
-    .option('--gateway-port <port>', '网关端口', '4322')
+    .option('--port <port>', '管理服务端口', '12321')
+    .option('--gateway-port <port>', '网关端口', '12322')
     .action(async input => {
       const plan = currentPlan(input.autostart, input.port, input.gatewayPort);
       await installService(plan);

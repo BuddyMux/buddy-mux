@@ -13,7 +13,7 @@ const provider = { code: 'A', name: '样例 A', endpoint: 'http://127.0.0.1:1234
 const route = (providerId: string) => ({ providerId, modelCode: 'gpt-6.2-sol', upstreamModelId: 'org/model', name: '演示模型' });
 
 class Gateway {
-  value = { state: 'stopped', version: null as number | null, port: 4322, error: null as string | null };
+  value = { state: 'stopped', version: null as number | null, port: 12322, error: null as string | null };
   fail = false;
   calls: Array<{ method: 'start' | 'apply'; snapshot: RuntimeSnapshot }> = [];
   private async change(method: 'start' | 'apply', snapshot: RuntimeSnapshot) {

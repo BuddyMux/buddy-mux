@@ -8,11 +8,14 @@ import { TargetManager } from './targets.ts';
 import { routePatchSchema, type Capabilities, type CapabilityKey, type CapabilitySources, type DiscoveredModel } from '@buddymux/contracts';
 import { catalogCapabilities, mergeDiscoveredCapabilities, readOllamaShowFields, readUpstreamFields } from './model-capabilities.ts';
 
+export type GatewayStatusView = { state: string; version: number | null; port: number; error: string | null };
 export interface GatewayLike {
   start(snapshot: RuntimeSnapshot): Promise<unknown>;
   apply(snapshot: RuntimeSnapshot): Promise<unknown>;
   stop(): Promise<unknown>;
-  status(): { state: string; version: number | null; port: number; error: string | null };
+  status(): GatewayStatusView;
+  /** 可选能力：注册网关状态变化监听；实现方缺省时监听注册为空操作（测试 mock 无事件）。 */
+  setOnStateChange?(listener: ((status: GatewayStatusView) => void) | undefined): void;
 }
 function parse<T>(schema: { safeParse(input: unknown): { success: boolean; data?: T } }, value: unknown): T {
   const result = schema.safeParse(value);
@@ -314,6 +317,10 @@ export class ManagementService {
       await this.restoreFrom(point);
       return this.state();
     });
+  }
+  /** 注册网关状态变化监听（透传控制器事件）；供桌面壳托盘等外部视图使用，替代轮询。 */
+  setGatewayStatusListener(listener: ((status: GatewayStatusView) => void) | undefined): void {
+    this.gateway.setOnStateChange?.(listener);
   }
   /** 网关进程运行中意外退出（由控制器回调）；按恢复点限次自动恢复。 */
   handleGatewayCrash() {

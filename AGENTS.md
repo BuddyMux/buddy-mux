@@ -16,6 +16,7 @@
 | `apps/server/src/` | 管理 API、SQLite 单写编排、上游发现、会话/CSRF、演示上游与运行装配 |
 | `apps/gateway/src/` | 独立网关进程、IPC 控制器、运行快照和 Chat Completions 透传 |
 | `apps/cli/src/` | `start`/`doctor` 用户入口、运行模式和目标路径参数 |
+| `apps/desktop/src/` | Electron 桌面壳 spike：窗口+托盘代理 launchd 服务（`service-control.mjs` 纯函数，`main.mjs` 生命周期）；不含业务逻辑 |
 | `packages/contracts/src/` | Zod 校验及共享请求/状态/快照 TypeScript 类型 |
 | `packages/core/src/` | SQLite 仓库、凭据接口及实现、路由快照和安全错误 |
 | `packages/workbuddy-adapter/src/` | WorkBuddy 配置投影和 owner 合并、锁、备份与原子替换 |

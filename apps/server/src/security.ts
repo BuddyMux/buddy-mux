@@ -17,7 +17,6 @@ export function createSecurity(origin: string, bootstrapToken: string) {
   const cookieName = `buddymux_session_${expected.port}`;
   const session = randomBytes(32).toString('base64url');
   const csrfToken = randomBytes(32).toString('base64url');
-  let consumed = false;
   function checkBoundary(request: Pick<FastifyRequest, 'headers'>) {
     if (request.headers.host !== expected.host) throw new AppError('FORBIDDEN_HOST', '管理请求 Host 无效', 403);
     if (request.headers.origin !== undefined && request.headers.origin !== expected.origin) throw new AppError('FORBIDDEN_ORIGIN', '拒绝跨源管理请求', 403);
@@ -40,8 +39,9 @@ export function createSecurity(origin: string, bootstrapToken: string) {
   function exchange(request: FastifyRequest, reply: FastifyReply) {
     const bootstrap = (request.query as { bootstrap?: unknown }).bootstrap;
     if (authenticated(request)) return { csrfToken };
-    if (consumed || !equal(bootstrap, bootstrapToken)) throw new AppError('UNAUTHENTICATED', '登录链接无效或已使用，请返回命令行获取入口', 401);
-    consumed = true;
+    // 壳适配（ADR-010）：本机桌面壳与用户同 uid、链接只落 0600 文件，令牌在服务存活期内可重复交换——
+    // 壳重启/会话失效后重开管理台时幂等重建会话；服务重启会重新生成令牌并重写 login-url.txt。
+    if (!equal(bootstrap, bootstrapToken)) throw new AppError('UNAUTHENTICATED', '登录链接无效，请从命令行入口或桌面托盘重新获取', 401);
     reply.header('Set-Cookie', `${cookieName}=${session}; HttpOnly; SameSite=Strict; Path=/`);
     return { csrfToken };
   }

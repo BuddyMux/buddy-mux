@@ -24,7 +24,7 @@ async function setup(t: any) {
   const start = gate(), apply = gate();
   let version: number | null = null;
   const gateway = {
-    status: () => ({ state: version === null ? 'stopped' as const : 'running' as const, version, port: 4322, error: null }),
+    status: () => ({ state: version === null ? 'stopped' as const : 'running' as const, version, port: 12322, error: null }),
     start: async (snapshot: RuntimeSnapshot) => { await start.acknowledge(snapshot); version = snapshot.version; },
     apply: async (snapshot: RuntimeSnapshot) => { await apply.acknowledge(snapshot); version = snapshot.version; },
     stop: async () => { version = null; },
@@ -68,7 +68,7 @@ test('SQLite 保存失败清除新凭据引用，不破坏旧引用或业务定�
   const path = join(dir, 'state.db');
   const repo = new Repository(path);
   const store = new Store();
-  const gateway = { status: () => ({ state: 'stopped', version: null, port: 4322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
+  const gateway = { status: () => ({ state: 'stopped', version: null, port: 12322, error: null }), start: async () => {}, apply: async () => {}, stop: async () => {} };
   const service = new ManagementService(repo, store, gateway, 'demo', join(dir, 'models.json'), 'local-token', 'http://127.0.0.1:12345/v1');
   t.after(async () => { repo.close(); await rm(dir, { recursive: true, force: true }); });
   await service.createProvider({ code: 'A', name: 'A', endpoint: 'http://127.0.0.1:12345/v1', apiKey: 'old-secret' });

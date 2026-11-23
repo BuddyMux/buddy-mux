@@ -8,7 +8,7 @@ import { createServer, type AddressInfo } from 'node:net';
 const loaded = await import('../src/index.ts').catch(() => ({})) as any;
 
 test('CLI 日常启动默认允许用户 Provider，生产参数不切换运行模式', () => {
-  assert.deepEqual(loaded.parseStartOptions({}), { mode: 'real', port: 4321, gatewayPort: 4322, production: false, autoStartGateway: true });
+  assert.deepEqual(loaded.parseStartOptions({}), { mode: 'real', port: 12321, gatewayPort: 12322, production: false, autoStartGateway: true });
   assert.equal(loaded.parseStartOptions({ gateway: false }).autoStartGateway, false);
   assert.equal(loaded.parseStartOptions({ production: true }).mode, 'real');
   assert.equal(loaded.parseStartOptions({ real: true }).mode, 'real');
@@ -16,13 +16,13 @@ test('CLI 日常启动默认允许用户 Provider，生产参数不切换运行�
 });
 
 test('CLI 仅显式开启隔离演示，演示不可设置真实同步目标或与真实模式混用', () => {
-  assert.deepEqual(loaded.parseStartOptions({ demo: true, production: true }), { mode: 'demo', port: 4321, gatewayPort: 4322, production: true, autoStartGateway: true });
+  assert.deepEqual(loaded.parseStartOptions({ demo: true, production: true }), { mode: 'demo', port: 12321, gatewayPort: 12322, production: true, autoStartGateway: true });
   assert.throws(() => loaded.parseStartOptions({ demo: true, workbuddyPath: '/real/models.json' }));
   assert.throws(() => loaded.parseStartOptions({ demo: true, real: true }));
 });
 
 test('CLI 端口必须是合法且不同的整数', () => {
-  for (const options of [{ port: '0' }, { port: '4321.5' }, { port: '65536' }, { port: '4322' }, { gatewayPort: '4321' }]) {
+  for (const options of [{ port: '0' }, { port: '12321.5' }, { port: '65536' }, { port: '12322' }, { gatewayPort: '12321' }]) {
     assert.throws(() => loaded.parseStartOptions(options));
   }
 });

@@ -18,6 +18,8 @@ export interface GatewayControllerOptions {
   shutdownTimeoutMs?: number;
   /** 网关进程在 running 状态意外退出时调用；显式停止、启动/应用失败不触发。 */
   onCrash?: () => void;
+  /** 网关状态（state/version/error）变化时调用；监听方异常被隔离，不影响控制器。 */
+  onStateChange?: (status: GatewayStatus) => void;
   /** 测试注入：替代默认 fork，返回遵循 IPC 协议的子进程。 */
   spawn?: () => ChildProcess;
 }
@@ -32,9 +34,10 @@ interface Pending {
 }
 
 export class GatewayController {
-  private readonly options: Required<Omit<GatewayControllerOptions, 'onCrash' | 'spawn'>> & Pick<GatewayControllerOptions, 'onCrash'>;
+  private readonly options: Required<Omit<GatewayControllerOptions, 'onCrash' | 'onStateChange' | 'spawn'>> & Pick<GatewayControllerOptions, 'onCrash' | 'onStateChange'>;
   private readonly spawnProcess: () => ChildProcess;
   private state: GatewayStatus;
+  private stateListener: ((status: GatewayStatus) => void) | undefined;
   private child: ChildProcess | undefined;
   private exited: Promise<void> = Promise.resolve();
   private queue: Promise<unknown> = Promise.resolve();
@@ -46,9 +49,26 @@ export class GatewayController {
     this.options = {
       port: options.port, host: '127.0.0.1', startupTimeoutMs: options.startupTimeoutMs ?? 5_000, shutdownTimeoutMs: options.shutdownTimeoutMs ?? 5_000,
       ...(options.onCrash === undefined ? {} : { onCrash: options.onCrash }),
+      ...(options.onStateChange === undefined ? {} : { onStateChange: options.onStateChange }),
     };
     this.spawnProcess = options.spawn ?? (() => this.forkGateway());
     this.state = { state: 'stopped', version: null, port: options.port, error: null };
+  }
+
+  /** 注册/注销网关状态变化监听（托盘、管理页等外部视图），替代轮询。 */
+  setOnStateChange(listener: ((status: GatewayStatus) => void) | undefined): void {
+    this.stateListener = listener;
+  }
+
+  /** 状态赋值唯一入口：变化才通知监听方；每个监听源独立隔离异常，互不影响控制器。 */
+  private setState(next: GatewayStatus): void {
+    const changed = next.state !== this.state.state || next.version !== this.state.version || next.error !== this.state.error;
+    this.state = next;
+    if (!changed) return;
+    try { this.options.onStateChange?.({ ...next }); }
+    catch { /* 构造注册的监听异常不得影响控制器与后续监听。 */ }
+    try { this.stateListener?.({ ...next }); }
+    catch { /* 动态注册的监听异常不得影响控制器与后续监听。 */ }
   }
 
   private forkGateway(): ChildProcess {
@@ -83,7 +103,7 @@ export class GatewayController {
           this.rejectPending();
           if (this.state.state !== 'stopping' && this.state.state !== 'stopped') {
             const crashed = this.state.state === 'running';
-            this.state = { ...this.state, state: 'error', version: null, error: '网关进程已退出' };
+            this.setState({ ...this.state, state: 'error', version: null, error: '网关进程已退出' });
             if (crashed) this.options.onCrash?.();
           }
         }
@@ -137,16 +157,16 @@ export class GatewayController {
     const value = structuredClone(snapshot);
     return this.serial(async () => {
       if (this.state.state === 'running') throw new AppError('GATEWAY_ALREADY_RUNNING', '网关已经运行', 409);
-      this.state = { ...this.state, state: 'starting', version: null, error: null };
+      this.setState({ ...this.state, state: 'starting', version: null, error: null });
       try {
         await this.terminate();
         this.spawn();
         const ready = await this.request('start', { snapshot: value, port: this.options.port, host: this.options.host }, 'ready', this.options.startupTimeoutMs, value.version);
-        this.state = { state: 'running', version: ready.version!, port: ready.port!, error: null };
+        this.setState({ state: 'running', version: ready.version!, port: ready.port!, error: null });
       } catch {
         this.rejectPending();
         await this.terminate();
-        this.state = { ...this.state, state: 'error', version: null, error: '网关启动失败' };
+        this.setState({ ...this.state, state: 'error', version: null, error: '网关启动失败' });
         throw new AppError('GATEWAY_START_FAILED', '网关启动失败', 503);
       }
     });
@@ -158,13 +178,13 @@ export class GatewayController {
       if (this.state.state !== 'running') throw new AppError('GATEWAY_NOT_RUNNING', '网关未运行', 409);
       try {
         const receipt = await this.request('apply', { snapshot: value }, 'applied', this.options.startupTimeoutMs, value.version);
-        this.state = { ...this.state, version: receipt.version!, error: null };
+        this.setState({ ...this.state, version: receipt.version!, error: null });
       } catch {
         this.rejectPending();
         // 标记为主动终止，避免 exit 事件把应用失败误判成网关崩溃。
-        this.state = { ...this.state, state: 'stopping' };
+        this.setState({ ...this.state, state: 'stopping' });
         await this.terminate();
-        this.state = { ...this.state, state: 'error', version: null, error: '网关应用配置失败' };
+        this.setState({ ...this.state, state: 'error', version: null, error: '网关应用配置失败' });
         throw new AppError('GATEWAY_APPLY_FAILED', '网关应用配置失败', 503);
       }
     });
@@ -172,8 +192,8 @@ export class GatewayController {
 
   stop(): Promise<void> {
     return this.serial(async () => {
-      if (!this.child) { this.state = { ...this.state, state: 'stopped', version: null, error: null }; return; }
-      this.state = { ...this.state, state: 'stopping', error: null };
+      if (!this.child) { this.setState({ ...this.state, state: 'stopped', version: null, error: null }); return; }
+      this.setState({ ...this.state, state: 'stopping', error: null });
       try {
         await this.request('stop', { graceMs: Math.max(0, this.options.shutdownTimeoutMs - 250) }, 'stopped', this.options.shutdownTimeoutMs);
         let timer!: ReturnType<typeof setTimeout>;
@@ -183,10 +203,10 @@ export class GatewayController {
       } catch {
         this.rejectPending();
         await this.terminate();
-        this.state = { ...this.state, state: 'error', version: null, error: '网关未正常停止，已终止进程' };
+        this.setState({ ...this.state, state: 'error', version: null, error: '网关未正常停止，已终止进程' });
         throw new AppError('GATEWAY_STOP_FAILED', '网关未正常停止，已终止进程', 503);
       }
-      this.state = { ...this.state, state: 'stopped', version: null, error: null };
+      this.setState({ ...this.state, state: 'stopped', version: null, error: null });
     });
   }
 }

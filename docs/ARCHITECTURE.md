@@ -124,8 +124,91 @@ state 表新增 `gateway_desired`（`running` / `stopped` / 未设置），持�
 
 `buddymux service install/uninstall/status/start/quit`，**仅支持本机发布包（编译产物）**；源码模式拒绝，避免后台进程依赖开发中的工作区。plist 关键项：`KeepAlive: { SuccessfulExit: false }`——崩溃（非零退出）由 launchd 节流重拉（`ThrottleInterval: 15`），干净退出（SIGTERM 处理后 exit 0，即 `service quit`）不重启；`RunAtLoad` 仅在 `install --autostart` 时为 true（登录自启显式开启）。`quit` 只 `bootout` 当前加载，**不删除 plist、不改自启偏好**。托管模式无终端，一次性登录链接写入数据目录 `login-url.txt`（0600，干净退出移除），`service status` 读取展示；日志落在数据目录 `logs/`。托管服务与前台实例共用真实数据目录，由 `instance-lock.db` 互斥。
 
+### 会话引导与壳生命周期适配
+
+登录引导改为**令牌在服务存活期内可重复交换**（`security.ts` exchange 移除一次性消费标记）：壳与本机用户同 uid、链接只落 0600 文件，"一次性"防重放在本机场景收益趋近于零；放开后壳每次打开管理台重放当前链接，幂等重建会话。自愈覆盖三个场景——壳重启（内存 cookie 丢失）、服务重启（新令牌重写 login-url.txt）、会话失效。前端加载保持方案 1：WebView 直接加载 `http://127.0.0.1:port`，Host/Origin/Fetch Metadata、HttpOnly SameSite=Strict cookie 与内存 CSRF 全部照常；`app://`+IPC bridge 方案否决——会话凭证已是 HttpOnly、推理 Bearer 本就不进前端（ADR-007），改造只扩大攻击面。跨进程管理（会话过期时间、令牌轮换策略）属服务重启边界，随阶段二产品化再评估。
+
 ### 已知边界
 
 - 服务级崩溃重拉由 launchd 节流承担，无服务自身计数；网关恢复限次见上。
 - 管理台 Web UI 暂无「退出 BuddyMux」入口，暂由 `service quit` 承担；app 壳（阶段二）接管。
 - Windows 托管（计划任务/服务）未实现，属后续平台适配。
+
+## ADR-010：桌面壳 spike（Electron，窗口+托盘）
+
+选型：**Electron**。理由：现有主干是 TypeScript/Node/Web 管理台，桌面壳与现有技术栈同语言，托盘/窗口 API 成熟；Tauri 需 Rust 壳加 sidecar 打包 Node 运行时，Swift 原生壳通信与生命周期改动面最大（比较过程见 2026-11-23 会话记录）。 spike 验证通过后此决策升级为正式选型；跨平台仍按一套主体代码、平台差异收口在壳与脚本的原则执行。
+
+职责边界：**壳不含业务逻辑**。它只做三件事——①窗口：加载管理台一次性登录链接（`login-url.txt`，变化时才重新加载，交换后靠会话 Cookie 复用；服务未运行时显示占位说明）；②托盘：服务状态展示（`launchctl print` 解析 pid）、打开管理台、启动服务（`kickstart`）、退出；③退出代理：`bootout` 后台服务（沿用 ADR-009 干净退出语义，不改自启偏好）再退出壳。服务状态/控制是 launchctl 的薄代理，与 `apps/cli/src/service.ts` 共用同一 label 与路径约定。
+
+生命周期语义（对齐路线图方案 B）：关闭窗口=隐藏到托盘，服务不受影响；「退出 BuddyMux」=服务退出+壳退出，两步显式完成；单实例锁保证重复启动唤起已有窗口；macOS 隐藏 Dock（窗口+托盘一体）。
+
+发布边界：**spike 不进本机服务发布包**——`apps/desktop` 不在 `tsconfig.release.json` include 与 `release-local.mjs` workspacePackages 清单中；electron 为 devDependencies，发布脚本 store 拷贝已过滤 `electron`/`@electron+*`，避免壳运行时二进制混入服务包。壳自身打包分发（签名/公证/dmg 或 app 目录）待 spike 验收后另行设计。
+
+已知边界：托盘状态为事件推送（无轮询）；渲染进程无 Node 集成，仅加载本机管理台。
+
+## ADR-011：桌面 APP 即服务（取代 ADR-009/ADR-010 的 launchd 托管路径）
+
+**状态：采纳，覆盖阶段二可安装分发的服务托管方式。** ADR-009 的 `gateway_desired`、恢复点、网关崩溃限次恢复继续有效（产品语义，与托管方式无关）；其 launchd plist 安装/自启/崩溃重拉部分，以及 ADR-010 的「launchctl 薄代理」职责边界，被本 ADR 取代。前台 CLI `pnpm start` 保留给开发/排障，不再是日用前提。
+
+### 决策
+
+分发形态是「窗口 + 托盘」的桌面 APP。**服务由 APP 进程自己拉起**：Electron 主进程用自带的 Node 运行时直接启动管理服务（`startManagement`），网关仍是其管理的独立子进程。不引入 launchd、不另带一份 Node、不依赖用户机器已安装 Node。判定依据：
+
+1. 可安装 APP 的一次安装必须自带服务运行时。Electron 45 内嵌 Node 24.22.3（实测 `node:sqlite` 可用，`>=22.13` 要求满足），再塞一份独立 Node 属重复且体积翻倍；让 launchd 指向 `.app` bundle 内路径在签名/公证与升级后脆弱。
+2. 首次打开即启动服务：APP 启动时在主进程调用 `startManagement`（real 模式，数据与 WorkBuddy 路径沿用 `resolveRealPaths` 约定），从返回的 `runtime.url` 加载管理台；`login-url.txt`（0600）仍写入数据目录供重放。用户拿到 APP 后不需要执行任何 `service install`。
+3. 登录自启用 Electron 的 `app.setLoginItemSettings`，只改开关；`app.quit()` 不改这个偏好。
+
+### 生命周期语义（用户裁定）
+
+- **关窗口** = 只关窗口：窗口 `close` 事件 `preventDefault` + `hide`，托盘留在菜单栏，管理服务与网关**都不受影响**。`window-all-closed` 不退出 APP。
+- **任何「停」只由用户显式操作触发**：管理页的网关启停（既有 `/api/gateway/start|stop`）、托盘的「启动网关 / 停止网关」、托盘「退出 BuddyMux」。没有因关窗、失焦或窗口销毁而隐含的停止。
+- **托盘「启动网关 / 停止网关」**：读写同一个 `ManagementService`，与 Web 管理页共享 `gateway_desired` 与恢复点；停止走 `stopGateway('user')`（写 `stopped`，重启后不擅自恢复），启动走 `startGateway()`（加载当前最新保存配置）。状态走**事件推送**：`GatewayController.setState()` 收口全部状态赋值，state/version/error 变化时通知监听方（`onStateChange` 构造注册 + `setOnStateChange` 动态注册，两个监听源各自隔离异常）；壳经 `ManagementService.setGatewayStatusListener()` 订阅后刷新托盘，退出时先注销监听再关库。无轮询——轮询曾是退出卡死（`Database is not open` 未捕获异常）的根源。
+- **托盘「退出 BuddyMux」** = 停网关（`stopGateway('shutdown')`，不改期望状态）+ 停管理服务（`runtime.close()`）+ 退出壳。`before-quit` 统一收敛到这一个函数，避免重复退出逻辑；`quitAll` 幂等。
+
+### 与 Web 管理页的一致性
+
+托盘不是独立控制面，是同一 `ManagementService` 的第二个视图。网关状态、`gateway_desired`、恢复点、配置版本全部来自服务本身，Web 页与托盘看到的是同一份事实；`login-url.txt` 可重复交换令牌，使壳重启、服务重启、会话失效三种情况都能幂等重建会话（ADR-010「会话引导与壳生命周期适配」保留）。
+
+### 已知边界
+
+- 分发打包（签名/公证/dmg 或 app 目录）与升级、卸载流程不在本 ADR 的实现范围；本 ADR 只确立运行与生命周期契约，打包方案后续另行设计。
+- 开发态桌面壳通过 workspace 依赖加载 `@buddymux/server`（Electron 运行时 + `tsx` loader）；发布态应使用编译产物并去掉 loader，具体随打包方案定。
+- `apps/cli/src/service.ts` 的 launchd 命令保留但不再是分发路径，避免打断现有本机发布包用户；后续版本再评估移除。
+
+## ADR-012：桌面 APP 打包（零新依赖的 .app 目录）
+
+**状态：采纳。** 目标是把 ADR-011 的「APP 即服务」交付成可安装的 macOS `.app` 目录。本 ADR 只覆盖**可运行的 app bundle**；签名、公证、dmg、升级与卸载流程不在范围。
+
+### 决策
+
+不引入 electron-builder/packager（需新增依赖，工程门禁禁止代理安装）。用现有 Electron 二进制 + `scripts/build-app.mjs` 手工组装标准 `.app` 结构：
+
+```
+BuddyMux.app/
+  Contents/
+    Info.plist              # 标识 com.buddymux.app、名称 BuddyMux、LSUIElement=true、图标
+    MacOS/Electron          # 原样拷贝 Electron 可执行文件
+    Resources/
+      electron.icns         # 应用图标（由 assets 生成）
+      default_app.asar      # 删除，避免 Electron 默认页抢入口
+      app/                  # 应用根：package.json + main.mjs + build/ + node_modules/
+```
+
+- **发布态入口** `apps/desktop/src/main.prod.mjs`：与开发态 `main.mjs` 同语义，但**不用 tsx**——直接 import 编译产物 `@buddymux/server`（workspace 包在包内解析为 `build` 里的 JS）。
+- **依赖组装**：复用 `release-local.mjs` 的 `assembleDependencies` 逻辑（把 pnpm store 拷进包、为运行时依赖与内部包建相对符号链接），但**不过滤 electron**（APP 需要它本体；CLI 发布包仍过滤）。
+- **构建产物**：先跑 `pnpm build`（web/dist）+ `tsc -p tsconfig.release.json`（编译服务 JS），再把 `build/`、`apps/web/dist/`、桌面壳入口与图标、组装好的 `node_modules` 一起放进 `Contents/Resources/app/`。
+- **App 图标**：`scripts/make-tray-icons.mjs` 已有托盘模板 PNG；应用图标 `.icns` 由同一套图形生成（零依赖 PNG→ICNS 编码）。
+- **验证**：不签名直接打开会被 Gatekeeper 拦，所以用 `ELECTRON_RUN_AS_NODE`/`open -W` 或 `xattr -cr` + `codesign -s -` 做进程级验证（与既有 spike 实机验收方式一致）；正式分发签名公证另行设计。
+
+### 已落地的构建能力（`pnpm build:app`）
+
+- **依赖闭包裁剪**：从运行时依赖入口遍历 `package.json` 依赖闭包，只拷可达的 pnpm store 条目（73 个），而非全量 store；原样拷 `.pnpm/node_modules` 隐藏 hoist 并清理悬空链接。tree-shaking 对 Node 后端无效，靠闭包裁剪控体积。
+- **图标**：用托盘 Lucide network 图（@2x 32px）经 `sips` 生成 iconset、`iconutil` 合成 `buddymux.icns`，Info.plist `CFBundleIconFile` 指向它。
+- **签名**：分层 ad-hoc 签名（framework `Versions/A` → helpers → app bundle）。**必须签**——改了 Info.plist 不重签会让 macOS Keychain 拒绝访问（`@napi-rs/keyring` 报 `Info.plist无效`，服务启动即失败）。
+- **dmg**：`hdiutil create -format UDZO` 产出安装包。
+
+### 已知边界
+
+- 产物为 **ad-hoc 签名**：本机可运行、Keychain 可访问，但未公证，首次打开需右键「打开」；正式分发须补 Developer ID 签名 + 公证 + 可能需 `com.apple.security.keychain-access-groups`。
+- `.app` 约 294MB、dmg 约 150MB（Electron 259M + 裁剪后依赖）。
+- 升级/卸载、登录自启偏好持久化随发布形态再设计；本 ADR 只保证首次安装后可运行、服务由 APP 自拉起。

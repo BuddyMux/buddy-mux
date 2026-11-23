@@ -11,7 +11,7 @@ import { ManagementService } from '../src/service.ts';
 const provider = { code: 'A', name: '样例 A', endpoint: 'http://127.0.0.1:12345/v1', apiKey: 'upstream-secret' };
 
 class Gateway {
-  value = { state: 'stopped', version: null as number | null, port: 4322, error: null as string | null };
+  value = { state: 'stopped', version: null as number | null, port: 12322, error: null as string | null };
   fail = false;
   calls: Array<{ method: 'start' | 'apply'; snapshot: RuntimeSnapshot }> = [];
   private async change(method: 'start' | 'apply', snapshot: RuntimeSnapshot) {
@@ -51,7 +51,7 @@ async function runningService(t: any, options?: Options) {
 
 /** 模拟控制器在网关运行中意外退出时设置的状态与回调。 */
 function crash(gateway: Gateway) {
-  gateway.value = { state: 'error', version: null, port: 4322, error: '网关进程已退出' };
+  gateway.value = { state: 'error', version: null, port: 12322, error: '网关进程已退出' };
 }
 
 function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void> {

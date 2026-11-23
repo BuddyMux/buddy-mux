@@ -9,7 +9,7 @@ import type { CredentialBundle, RuntimeSnapshot } from '@buddymux/contracts';
 
 const loaded = await import('../src/service.ts');
 class Gateway {
-  value = { state: 'stopped', version: null as number | null, port: 4322, error: null as string | null };
+  value = { state: 'stopped', version: null as number | null, port: 12322, error: null as string | null };
   fail = false;
   calls: Array<{ method: 'start' | 'apply'; snapshot: RuntimeSnapshot }> = [];
   acknowledge: (() => Promise<void>) | null = null;

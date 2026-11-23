@@ -46,9 +46,21 @@ async function assembleDependencies(stage) {
   const modules = join(stage, 'node_modules');
   const packagedStore = join(modules, '.pnpm');
   // pnpm 的 hoist 目录还包含指回源码 workspace 的别名；发布态只从编译目录加载内部包。
+  // 桌面壳（apps/desktop）是 devDependencies 且不进本机服务发布包（ADR-010）：
+  // electron 家族（electron/@electron/*/@electron-internal/*）的包目录与其在 .pnpm/node_modules
+  // 隐藏 hoist 里的符号链接都必须排除，否则要么发布包凭空增大数百 MB，要么留下悬空链接。
   const hoistedWorkspace = join(sourceStore, 'node_modules/@buddymux');
+  const electronOnlyStoreEntry = path => {
+    const segments = relative(sourceStore, path).split(sep);
+    if (/^(electron|@electron\+[^/]+|@electron-internal\+[^/]+)@/.test(segments[0] ?? '')) return true;
+    if (segments[0] === 'node_modules') {
+      const name = segments[1];
+      return name === 'electron' || name === '@electron' || name === '@electron-internal';
+    }
+    return false;
+  };
   await cp(sourceStore, packagedStore, {
-    recursive: true, verbatimSymlinks: true, filter: path => path !== hoistedWorkspace,
+    recursive: true, verbatimSymlinks: true, filter: path => path !== hoistedWorkspace && !electronOnlyStoreEntry(path),
   });
   for (const [name, directory] of runtimeDependencies) {
     const installed = await realpath(join(root, directory, 'node_modules', name));
@@ -95,9 +107,10 @@ async function main() {
     const target = join(dirname(stage), `buddymux-${timestamp}-${suffix}`);
     await rename(stage, target);
     published = true;
-    process.stdout.write(`本机发布包已生成：${target}\n进入该目录执行 ./start 即可启动；隔离试跑：./start --demo --port 4391 --gateway-port 4392。\n`);
+    process.stdout.write(`本机发布包已生成：${target}\n进入该目录执行 ./start 即可启动；隔离试跑：./start --demo --port 12341 --gateway-port 12342。\n`);
   } finally {
-    if (!published) await rm(stage, { recursive: true, force: true });
+    // 清理失败不得掩盖发布本身的错误；残留暂存目录交由用户或后续清理。
+    if (!published) await rm(stage, { recursive: true, force: true }).catch(() => {});
   }
 }
 
