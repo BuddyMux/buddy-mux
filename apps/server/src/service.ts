@@ -278,7 +278,45 @@ export class ManagementService {
       throw safeFailure(error, 'DISCOVERY_FAILED', message);
     }
   }
-  startGateway() { return this.changeGateway('start'); }
+  startGateway() {
+    return this.queued(async () => {
+      const point = this.repo.restorePoint();
+      if (!point || point.version > this.repo.versions().saved) {
+        // 演示模式保持开箱即用；真实模式按路线图不拿最新保存冒充上次生效配置。
+        if (this.mode === 'demo') { await this.applyLatest('start'); return this.state(); }
+        throw new AppError('GATEWAY_NOT_APPLIED', '尚未成功应用过配置，网关待应用；请先应用当前保存的配置', 409);
+      }
+      await this.restoreFrom(point);
+      return this.state();
+    });
+  }
+  restoreGateway() {
+    return this.queued(async () => {
+      const point = this.repo.restorePoint();
+      if (!point || point.version > this.repo.versions().saved) {
+        if (this.mode === 'demo') { await this.applyLatest('start'); return this.state(); }
+        return this.state();
+      }
+      await this.restoreFrom(point);
+      return this.state();
+    });
+  }
+  private async restoreFrom(point: { version: number; definitions: Definitions }) {
+    try {
+      for (const provider of point.definitions.providers) this.checkEndpoint(provider.endpoint);
+      let snapshot: RuntimeSnapshot;
+      try { snapshot = await buildSnapshot(point.definitions, point.version, this.token, this.store); }
+      catch (error) { throw safeFailure(error, 'CREDENTIAL_STORE_UNAVAILABLE', '无法读取网关所需凭据'); }
+      await this.gateway.start(snapshot);
+      this.repo.saveRestorePoint(point.version, point.definitions);
+      this.repo.markApplied(point.version);
+      this.configurationError = null;
+    } catch (error) {
+      const safe = safeFailure(error, 'GATEWAY_CONFIGURATION_FAILED', '恢复上次应用的网关配置失败，请检查凭据与上游后重试或重新应用');
+      this.configurationError = safe.message;
+      throw safe;
+    }
+  }
   applyGateway() { return this.changeGateway('apply'); }
   private async applyLatest(method: 'start' | 'apply') {
     try {
@@ -289,6 +327,7 @@ export class ManagementService {
       try { snapshot = await buildSnapshot(definitions, version, this.token, this.store); }
       catch (error) { throw safeFailure(error, 'CREDENTIAL_STORE_UNAVAILABLE', '无法读取网关所需凭据'); }
       await this.gateway[method](snapshot);
+      this.repo.saveRestorePoint(version, definitions);
       this.repo.markApplied(version);
       this.configurationError = null;
     } catch (error) {

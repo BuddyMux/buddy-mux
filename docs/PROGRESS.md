@@ -1,5 +1,15 @@
 # 实施记录
 
+## 2026-11-23 · 服务生命周期状态机与故障恢复快照
+
+- 按 ADR-008（`docs/ARCHITECTURE.md`）落地恢复点语义：SQLite 单行表 `restore_point`，每次成功应用（显式应用、运行中保存的自动应用、显式启动）写入当次生效的完整定义与版本号；定义侧无秘密（凭据留系统凭据库），读取时经 `definitionsSchema` 校验，损坏按缺失处理。
+- 启动恢复（`startManagement` 的 autoStartGateway）与真实模式显式启动均改用恢复点；无恢复点（从未应用、旧库只有版本号、恢复点损坏）时网关保持停止，不拿最新保存冒充上次生效，显式启动返回 `GATEWAY_NOT_APPLIED` 提示先应用。演示模式无恢复点降级为应用最新保存，保持开箱即用。恢复失败报告原因，不静默换配置。
+- CLI 启动提示区分「网关已启动 / 未能自动启动（含 configurationError）/ 待应用」；`README` 未另行改动，语义见 ADR-008。
+- 新增 `apps/server/test/recovery.test.ts` 9 个用例：恢复点往返、自动应用失败保留恢复点、无恢复点拒绝启动与启动恢复、损坏按缺失、恢复点版本优先于最新保存、恢复失败不改恢复点与 applied、demo 降级。`service.test.ts` 仅改一处断言（重试改用 applyGateway，语义对齐）。旧 `regressions`/`targets`/`cli`/`runtime` 依赖的 demo 启动行为由降级路径保持不变。
+- 实测全量 28 个测试文件 **250/251 通过**；唯一失败为目录锁跨进程用例，两次全量分别轮换红两个锁用例而单跑均绿，判定为 28 进程并行下 fork+SQLite 锁时序竞争，与本次改动无关（本轮未触碰 `data-lock.ts`）。
+- 发现并记录两个 node:sqlite 怪癖：① `json_valid` 在 INSERT 路径 CHECK 求值正常，但独立 UPDATE 语句重求 CHECK 报 `no such column: json`（函数查找失败）；② `assert.rejects` 包裹 `DatabaseSync.exec` 的同步抛错在本测试环境中不捕获、原始错误穿透，需用 try/catch 显式断言。恢复点产品代码只走 INSERT upsert，不受影响。
+- 已知边界：运行中应用失败不做热回滚（子进程是否保留旧配置未证）；`GatewayController.apply` 失败将展示版本置空为既有行为。未更新发布包、未切换运行实例、未执行 Git 操作。
+
 ## 2026-11-22 · Provider 编辑框去掉误导性页脚说明
 
 - 用户指出 Provider 编辑页脚“保存后自动更新运行中的网关，不会自动写入工具配置。”对 Provider 修改不成立：代码投影（`createEntries`）写入本地网关地址与网关 token，Provider 的端点/密钥/协议/UA/请求头不进工具配置；`service.ts` 对投影未变的修改延续同步水位，`service.test.ts` 印证 key/端点修改后文件字节不变。只有 Provider 改名（WorkBuddy 的 vendor）与启停（路由是否纳入投影）会改变工具配置，且已就近写在“启用状态”帮助文案中。

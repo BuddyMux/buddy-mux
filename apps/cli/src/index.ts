@@ -65,9 +65,11 @@ export function createCli() {
       try {
         runtime = await startManagement({ ...paths, ...options });
         if (stopping) { await close(); return; }
-        const { gateway, lastError } = runtime.service.state();
+        const { gateway } = runtime.service.state();
         const status = gateway.state === 'running' ? `网关已启动：http://127.0.0.1:${gateway.port}`
-          : options.autoStartGateway ? `网关未能自动启动${lastError ? `：${lastError}` : ''}（管理页仍可用）`
+          : options.autoStartGateway ? (gateway.configurationError
+            ? `网关未能自动启动：${gateway.configurationError}（管理页仍可用）`
+            : '网关待应用：尚未有成功应用的配置，请在管理页应用后再启动网关')
           : '仅启动管理页（--no-gateway）';
         process.stdout.write(`BuddyMux ${options.mode === 'demo' ? '隔离演示' : '真实'}模式，${status}\n`);
         process.stdout.write('Node SQLite 当前为实验 API；能力样例不代表真实上游能力。\n');

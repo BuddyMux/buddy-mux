@@ -82,6 +82,10 @@ export class Repository {
         CREATE TABLE IF NOT EXISTS client_target_meta (
           key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS restore_point (
+          id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL,
+          definitions TEXT NOT NULL CHECK(json_valid(definitions))
+        );
       `);
       if (hasPublished) this.database.exec('ALTER TABLE routes DROP COLUMN published');
       if (!hasProtocol) this.database.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'chat'");
@@ -190,6 +194,19 @@ export class Repository {
   }
   markApplied(version: number): void { this.mark('applied', version); }
   markSynced(version: number): void { this.mark('synced', version); }
+  saveRestorePoint(version: number, definitions: Definitions): void {
+    const parsed = definitionsSchema.safeParse(definitions);
+    if (!parsed.success || parsed.data === undefined) throw new AppError('INVALID_DEFINITIONS', '配置定义无效');
+    this.database.prepare('INSERT INTO restore_point(id,version,definitions) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version, definitions=excluded.definitions').run(version, JSON.stringify(parsed.data));
+  }
+  restorePoint(): { version: number; definitions: Definitions } | null {
+    const row = this.database.prepare('SELECT version,definitions FROM restore_point WHERE id=1').get() as { version: number; definitions: string } | undefined;
+    if (!row) return null;
+    try {
+      const parsed = definitionsSchema.safeParse(JSON.parse(row.definitions));
+      return parsed.success && parsed.data ? { version: row.version, definitions: parsed.data } : null;
+    } catch { return null; }
+  }
   installationId(): string { return this.state().installation_id; }
   close(): void { this.database.close(); }
 }

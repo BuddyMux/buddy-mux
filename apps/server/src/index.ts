@@ -103,8 +103,9 @@ export async function startManagement(options: RuntimeOptions & { port: number; 
     app = await createManagementApp({ service: runtime.service, origin, bootstrapToken, webRoot: options.production ? resolve(webRoot, 'dist') : webRoot, development: !options.production });
     await app.listen({ port: options.port, host: '127.0.0.1' });
     if (options.autoStartGateway !== false) {
-      // 服务会保留启动失败原因；管理页仍可用，以便修复配置后重新启动网关。
-      await runtime.service.startGateway().catch(() => {});
+      // 启动恢复优先用恢复点；无恢复点时网关保持停止，由用户显式应用（见 ARCHITECTURE ADR-008）。
+      // 失败原因保留在 configurationError；管理页仍可用，以便修复配置后重新启动网关。
+      await runtime.service.restoreGateway().catch(() => {});
     }
     let closing: Promise<void> | undefined;
     return {

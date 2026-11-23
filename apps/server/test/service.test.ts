@@ -360,7 +360,7 @@ test('自动应用等待回执后才推进版本，并发 mutation 与同步串�
   assert.deepEqual(gateway.calls.map(call => call.snapshot.version), [1, 2, 3]);
 });
 
-test('自动应用失败返回保存部分成功，脱敏错误持续到重试启动成功', async t => {
+test('自动应用失败返回保存部分成功，脱敏错误持续到重试应用成功', async t => {
   const { service, repo, gateway } = await setup(t);
   await service.createProvider(provider);
   await service.startGateway();
@@ -378,7 +378,7 @@ test('自动应用失败返回保存部分成功，脱敏错误持续到重试�
   await service.stopGateway();
   assert.equal(service.state().gateway.configurationError, saved.gateway.configurationError);
   gateway.fail = false;
-  const recovered = await service.startGateway();
+  const recovered = await service.applyGateway();
   assert.equal(recovered.gateway.configurationError, null);
   assert.equal(recovered.versions.applied, repo.versions().saved);
 });
