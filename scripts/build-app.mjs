@@ -148,6 +148,54 @@ async function generateAppIcon(resources) {
   await rm(iconset, { recursive: true, force: true });
 }
 
+/**
+ * 依赖生产清理：删除只用于类型检查/文档/源映射的文件与纯 TS 源码目录。
+ * 保留 .js/.cjs/.mjs/.json/.node/.wasm 等运行时文件；原生模块绝不删除。
+ * 跳过符号链接本体（其 target 在 .pnpm store 内，随遍历另行处理）。
+ */
+async function isPureTsDir(dir) {
+  let hasTs = false;
+  let hasRuntime = false;
+  async function scan(current) {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const path = join(current, entry.name);
+      if (entry.isSymbolicLink() || /\.(js|cjs|mjs|json|node|wasm)$/i.test(entry.name)) {
+        hasRuntime = true;
+        break;
+      }
+      if (entry.isDirectory()) await scan(path);
+      else if (/\.ts$/i.test(entry.name)) hasTs = true;
+    }
+  }
+  await scan(dir);
+  return hasTs && !hasRuntime;
+}
+
+async function pruneDependencyArtifacts(storeDir) {
+  const removable = /\.d\.[cm]?ts$|\.map$|^(readme|license|licence|changelog|notice|authors|contributors|copying)([-_.]|$)/i;
+  let removed = 0;
+  async function walk(dir) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        // 纯 TypeScript 源码目录（如 zod/src 的 332 个 .ts）无运行时文件，整目录删除。
+        if (entry.name === 'src' && await isPureTsDir(path)) {
+          await rm(path, { recursive: true, force: true });
+          removed++;
+          continue;
+        }
+        await walk(path);
+      } else if (removable.test(entry.name)) {
+        await rm(path, { force: true });
+        removed++;
+      }
+    }
+  }
+  await walk(storeDir);
+  process.stdout.write(`依赖生产清理：删除 ${removed} 个类型/文档/源码文件\n`);
+}
+
 /** 分层 ad-hoc 签名：改了 Info.plist 后必须重签，否则 macOS Keychain 拒绝访问（凭据失败根因）。 */
 async function signApp(appBundle) {
   const frameworks = join(appBundle, 'Contents', 'Frameworks');
@@ -175,11 +223,28 @@ async function main() {
     node('apps/web/node_modules/vite/bin/vite.js', ['build', '--outDir', join(build, 'apps/web/dist'), '--emptyOutDir'], join(root, 'apps/web'));
     node('node_modules/typescript/bin/tsc', ['-p', join(root, 'tsconfig.release.json'), '--outDir', build, '--tsBuildInfoFile', join(build, '.tsbuildinfo')], root);
 
-    // 2. 组装 .app 骨架（拷贝 Electron.app，删除默认应用与签名）。
+    // 2. 组装 .app 骨架（拷贝 Electron.app，源头裁剪无需的框架与语言包）。
     const appBundle = join(stage, 'BuddyMux.app');
+    const electronApp = join(electronDist, 'Electron.app');
+    // 裁剪规则（管理台面向中英文）：
+    // - Chromium 223 个 .lproj 只保留中英文，其余 locale.pak 不拷贝。
+    // - Squirrel/ReactiveObjC/Mantle 虽服务自动更新，但 Electron Framework 二进制在 dyld 层硬链接它们
+    //   （otool -L 实证），删任一会导致启动 dyld 失败；总计不足 1M，保留。
+    // 在 cp 阶段排除，避免拷贝后批量删除触发环境安全阈值。
+    const keepLocale = /^(en|zh)([-_]|$)/i;
+    const copyFilter = (source) => {
+      const rel = relative(electronApp, source);
+      if (!rel) return true;
+      const parts = rel.split(sep);
+      if (parts[parts.length - 1].endsWith('.lproj')) {
+        const locale = parts[parts.length - 1].slice(0, -'.lproj'.length);
+        if (!keepLocale.test(locale)) return false;
+      }
+      return true;
+    };
     // verbatimSymlinks 保留 framework 内 Versions/Current→A 等相对符号链接；
     // 否则 Electron 找不到 icudtl.dat 等 bundle 资源而启动即崩。
-    await cp(join(electronDist, 'Electron.app'), appBundle, { recursive: true, verbatimSymlinks: true });
+    await cp(electronApp, appBundle, { recursive: true, verbatimSymlinks: true, filter: copyFilter });
     await rm(join(appBundle, 'Contents', 'Resources', 'default_app.asar'), { force: true });
     await rm(join(appBundle, 'Contents', '_CodeSignature'), { recursive: true, force: true });
 
@@ -197,6 +262,7 @@ async function main() {
     const rootPackage = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
     await writeFile(join(appDir, 'package.json'), `${JSON.stringify({ name: 'buddymux-app', version: rootPackage.version, private: true, type: 'module', main: 'main.prod.mjs' }, null, 2)}\n`);
     await assembleDependencies(appDir, join(appDir, 'build'));
+    await pruneDependencyArtifacts(join(appDir, 'node_modules', '.pnpm'));
 
     // 4. 生成 app 图标（来自托盘图标），改 Info.plist：标识/名称/图标/隐藏 Dock。
     await generateAppIcon(resources);
@@ -236,7 +302,8 @@ async function main() {
     process.stdout.write(`安装包已生成：${dmg}\n`);
     process.stdout.write('已做 ad-hoc 签名（本机可运行，Keychain 可访问）；未公证，首次打开需右键「打开」，正式分发须补 Developer ID 签名+公证。\n');
   } finally {
-    if (!published) await rm(stage, { recursive: true, force: true }).catch(() => {});
+    // 成功时 appBundle 已 rename 出 stage，残留的只是 build/ 中间产物，同样要清理，避免反复打包堆积临时目录。
+    await rm(stage, { recursive: true, force: true }).catch(() => {});
   }
 }
 

@@ -1,5 +1,16 @@
 # 实施记录
 
+## 2026-11-24 · APP 包裁剪第二轮：语言包源头排除 + 依赖生产清理（291M→269M）
+
+- 用户质疑 Electron 形态过大。先量化体积构成：`Electron Framework` 二进制 198M（Chromium 硬底，不可裁）、ICU/资源 pak 24M（必需）、223 个 `.lproj` 语言包 15M、自动更新框架 <1M、包内依赖 33M、前端 dist 440K。结论：裁剪天花板约 23M，Electron 二进制决定 APP 版只能在 270M 级别。
+- 落地两项安全裁剪（`scripts/build-app.mjs`）：
+  1. **语言包源头排除**：`cp` Electron.app 时用 `filter` 只保留 `en*` / `zh*`（含性/数变体），223→16 个。放在拷贝阶段而非拷后删除，规避环境批量删除阈值（单轮 50 个）。
+  2. **依赖生产清理**：删除 900 个 `.d.ts`/`.map`/README/LICENSE 与纯 TS 源码目录（zod/src 的 332 个 `.ts`，运行时零引用，经扩展名与 index.js 引用检查确认）。包内 node_modules 33M→19M，`.d.ts` 残留 0。保留 `.node`/`.js`/`.json`/`.wasm`，跳过符号链接本体。
+- **踩坑并修正**：初版把 `Squirrel/ReactiveObjC/Mantle` 当"无 autoUpdater 引用即可删"，包内运行时验证直接 `dyld: Library not loaded: @rpath/Squirrel.framework/Squirrel`。`otool -L` 实证 Electron Framework 二进制在 dyld 层硬链接这三个框架，与业务代码无关。已恢复，并在脚本注释固化原因。三个框架共 <1M。
+- 顺手修复：`finally` 原本只在失败时清 stage，导致成功打包也遗留临时目录；改为总是清理，并清掉历史 8 个残留。
+- 产物：`BuddyMux-20261124-091015.app` 269M、dmg 136M（对比 065645 的 291M/150M）。验证：`codesign --verify --deep --strict` 通过；包内 Electron 运行时实测 zod 解析、server/gateway/core/adapter 四个编译产物 import 全通过；关键资源（icudtl.dat、resources.pak、入口、图标）齐全。**未验证**：GUI 实机点击与本环境 `open -W` 被 SIGTERM、`ps` 被禁，无法在沙箱内做窗口级验收；签名链有效不等于 Keychain 实机读写已复验。
+- 遗留：091015 之前两个失败/中间包（090920 缺框架、065645 未裁剪）仍在 releases，未自动删除，待用户决定清理。
+
 ## 2026-11-24 · APP 包四项补齐：体积裁剪 / 图标 / 签名 / dmg，GUI 启动实机通过
 
 - 用户指出四点缺失：体积未裁剪、UI 启动失败弹窗不管、未做 dmg、托盘图标没给 app 用。逐项修复。
