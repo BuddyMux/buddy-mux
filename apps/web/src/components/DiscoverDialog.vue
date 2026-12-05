@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue';
+import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui';
 import type { ModelRoute, PublicProvider } from '@buddymux/contracts';
 import { api, parseAppState, type AppState } from '../api';
 import { buildModelRouteInput, cacheDiscoveryResponse, confirmDiscard, errorMessage, mappingErrors, parseModelIds, pendingMappings, savedFeedback, suggestModelCode, type DiscoveryCache, type DiscoveryResponse, type ModelMapping } from '../model';
@@ -7,10 +8,11 @@ import { notify } from '../feedback';
 import UiButton from './UiButton.vue';
 import UiSheet from './UiSheet.vue';
 
-const props = defineProps<{ provider: PublicProvider; routes: ModelRoute[]; mode: 'demo' | 'real'; manual: boolean }>();
+const props = defineProps<{ provider: PublicProvider; routes: ModelRoute[]; mode: 'demo' | 'real' }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
 const visible = ref(true);
-const manualMode = ref(props.manual);
+const addMethod = ref('upstream'); // 模型添加方式
+const manualMode = computed(() => addMethod.value === 'manual'); // 当前是否手填模型
 const text = ref('');
 const query = ref('');
 const discovery = shallowRef<DiscoveryCache | null>(null);
@@ -29,19 +31,7 @@ const discoveryError = ref('');
 const dialogError = computed(() => error.value || (manualMode.value ? '' : discoveryError.value));
 const fetchedAt = ref('');
 const page = ref(1);
-const manualInput = ref<HTMLTextAreaElement | null>(null);
-const fetchButton = ref<{ $el: HTMLButtonElement } | null>(null);
-
-function focusModeControl() {
-  if (manualMode.value) manualInput.value?.focus();
-  else fetchButton.value?.$el.focus();
-}
-async function switchMode(manual: boolean) {
-  manualMode.value = manual;
-  error.value = '';
-  await nextTick();
-  focusModeControl();
-}
+watch(addMethod, () => { error.value = ''; });
 
 let controller: AbortController | undefined;
 let providerRevision = 0;
@@ -171,43 +161,49 @@ onBeforeUnmount(() => { providerRevision++; abortDiscovery(); });
 </script>
 
 <template>
-  <UiSheet :open="visible" :title="`${manualMode ? '手填模型 ID' : '从上游导入模型'} · ${provider.code}`" width="840px" @close="close">
-    <p class="bm-break-anywhere mb-5 text-caption leading-6 text-bm-secondary">已保存的 API 基础地址：<code>{{ provider.endpoint }}</code><template v-if="!manualMode"><br />读取列表中的能力声明，缺项按精确 ID 补模型默认，其余保留未知。不发送推理请求。</template></p>
+  <UiSheet :open="visible" :title="`添加模型 · ${provider.code}`" width="840px" @close="close">
+    <p class="bm-break-anywhere mb-5 text-caption leading-6 text-bm-secondary">API 基础地址：<code>{{ provider.endpoint }}</code></p>
     <div v-if="mode === 'demo'" class="bm-alert bm-alert--warning mb-4"><span class="bm-alert-mark">!</span><span>演示模式：仅访问本次演示上游，不代表真实上游兼容性。</span></div>
-    <div v-if="dialogError" class="bm-alert bm-alert--error mb-4" role="alert"><span class="bm-alert-mark">!</span><span>{{ dialogError }}</span></div>
-
-    <template v-if="manualMode">
-      <div class="mb-4 flex gap-2"><UiButton @click="switchMode(false)">返回模型列表</UiButton></div>
-      <label class="bm-field"><span class="bm-field-label">上游模型 ID（每行一个）</span><textarea ref="manualInput" v-model="text" data-autofocus class="bm-textarea font-mono" rows="6" spellcheck="false" aria-describedby="manual-help" /><span id="manual-help" class="bm-field-help">保留大小写、内部字符和斜杠；忽略空行和重复 ID。不会请求上游。</span></label>
-    </template>
-    <template v-else>
-      <div class="mb-4 flex flex-wrap items-center gap-2">
-        <UiButton ref="fetchButton" variant="primary" data-autofocus :loading="fetching" :disabled="saving" @click="discover">{{ fetchLabel }}</UiButton>
-        <UiButton v-if="fetching" @click="cancelFetch">取消请求</UiButton>
-        <UiButton :disabled="saving || fetching" @click="switchMode(true)">手填模型 ID</UiButton>
-        <span v-if="fetchedAt" class="text-caption text-bm-secondary">最近获取 {{ fetchedAt }}{{ fetching ? ' · 正在更新…' : '' }}</span>
-      </div>
-      <p v-if="cancelled && !fetching" class="bm-field-help" role="status">本次请求已取消。{{ models === null ? '可以重新获取，或手填模型 ID。' : '保留上次列表和已选模型。' }}</p>
-      <div v-if="fetching && models === null" class="bm-discovery-loading py-4" aria-live="polite"><p class="mb-4 text-caption">正在从 {{ provider.code }} 获取模型列表…</p><div class="space-y-2"><div v-for="index in 3" :key="index" class="bm-skeleton h-4" :class="index === 2 ? 'w-1/2' : 'w-3/4'" /></div></div>
-      <template v-if="models !== null">
-        <label class="bm-field"><span class="bm-field-label">搜索模型 ID</span><input v-model="query" type="search" class="bm-input font-mono" spellcheck="false" /></label>
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-caption text-bm-secondary"><span aria-live="polite">已选 {{ selected.length }} 项 / 找到 {{ filtered.length }} 项</span><UiButton variant="quiet" size="sm" :disabled="saving || !filtered.length" @click="selectFiltered">仅选择当前筛选结果</UiButton></div>
-        <div v-if="models.length === 0" class="mt-3 border-y border-bm-line px-2 py-6 text-caption text-bm-secondary">上游未返回模型。可以重新获取，或手填已知模型 ID。</div>
-        <div v-else-if="!filtered.length" class="mt-3 border-y border-bm-line px-2 py-6 text-caption text-bm-secondary">没有匹配的模型 ID。<UiButton variant="quiet" size="sm" @click="query = ''">清空搜索</UiButton></div>
-        <div v-else class="mt-3 max-h-[260px] overflow-y-auto border-y border-bm-line">
-          <label v-for="id in pageModels" :key="id" class="flex min-h-[42px] cursor-pointer items-center gap-2.5 border-b border-bm-line px-2.5 text-ui last:border-b-0 hover:bg-bm-hover"><input v-model="selected" type="checkbox" :value="id" :disabled="!!alreadyAdded(id) || saving" class="accent-bm-accent" /><code class="min-w-0 flex-1 break-all">{{ id }}</code><span v-if="alreadyAdded(id)" class="shrink-0 text-caption text-bm-secondary">已添加</span></label>
+    <TabsRoot v-model="addMethod" class="bm-model-add-method" activation-mode="manual" :unmount-on-hide="true">
+      <TabsList class="mb-5 flex border-b border-bm-line" aria-label="模型添加方式">
+        <TabsTrigger value="upstream" class="min-h-11 border-b-2 border-transparent px-4 text-ui text-bm-secondary hover:text-bm-ink data-[state=active]:border-bm-accent data-[state=active]:font-semibold data-[state=active]:text-bm-accent disabled:cursor-not-allowed disabled:text-bm-disabled-text" :disabled="saving || fetching">从上游导入</TabsTrigger>
+        <TabsTrigger value="manual" class="min-h-11 border-b-2 border-transparent px-4 text-ui text-bm-secondary hover:text-bm-ink data-[state=active]:border-bm-accent data-[state=active]:font-semibold data-[state=active]:text-bm-accent disabled:cursor-not-allowed disabled:text-bm-disabled-text" :disabled="saving || fetching">手填模型 ID</TabsTrigger>
+      </TabsList>
+      <div v-if="dialogError" class="bm-alert bm-alert--error mb-4" role="alert"><span class="bm-alert-mark">!</span><span>{{ dialogError }}</span></div>
+      <TabsContent value="manual">
+        <p class="mb-4 text-ui leading-6 text-bm-secondary">适合已知模型 ID，或上游不提供模型列表的情况。无需请求上游。</p>
+        <label class="bm-field"><span class="bm-field-label">上游模型 ID（每行一个）</span><textarea v-model="text" class="bm-textarea font-mono" rows="6" spellcheck="false" aria-describedby="manual-help" :disabled="saving" /><span id="manual-help" class="bm-field-help">保留大小写、内部字符和斜杠；忽略空行和重复 ID。切换添加方式会保留输入。</span></label>
+      </TabsContent>
+      <TabsContent value="upstream">
+        <p class="mb-4 text-ui leading-6 text-bm-secondary">获取此 Provider 提供的模型列表，再选择要添加的模型。不发送推理请求。</p>
+        <div class="mb-4 flex flex-wrap items-center gap-2">
+          <UiButton variant="primary" :loading="fetching" :disabled="saving" @click="discover">{{ fetchLabel }}</UiButton>
+          <UiButton v-if="fetching" @click="cancelFetch">取消请求</UiButton>
+          <span v-if="fetchedAt" class="text-caption text-bm-secondary">最近获取 {{ fetchedAt }}{{ fetching ? ' · 正在更新…' : '' }}</span>
         </div>
-        <div v-if="filtered.length > 40" class="mt-3 flex items-center gap-2 text-caption"><UiButton size="sm" :disabled="page === 1" @click="page--">上一页</UiButton><span>第 {{ page }} / {{ Math.ceil(filtered.length / 40) }} 页</span><UiButton size="sm" :disabled="page * 40 >= filtered.length" @click="page++">下一页</UiButton></div>
-      </template>
-      <p v-else-if="!fetching && !attempted" class="bm-field-help">点击「{{ fetchLabel }}」后才会请求上游；打开窗口不会发起请求。</p>
-    </template>
+        <p v-if="cancelled && !fetching" class="bm-field-help" role="status">本次请求已取消。{{ models === null ? '可以重新获取，或手填模型 ID。' : '保留上次列表和已选模型。' }}</p>
+        <div v-if="fetching && models === null" class="bm-discovery-loading py-4" aria-live="polite"><p class="mb-4 text-caption">正在从 {{ provider.code }} 获取模型列表…</p><div class="space-y-2"><div v-for="index in 3" :key="index" class="bm-skeleton h-4" :class="index === 2 ? 'w-1/2' : 'w-3/4'" /></div></div>
+        <template v-if="models !== null">
+          <label class="bm-field"><span class="bm-field-label">搜索模型 ID</span><input v-model="query" type="search" class="bm-input font-mono" spellcheck="false" /></label>
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-caption text-bm-secondary"><span aria-live="polite">已选 {{ selected.length }} 项 / 找到 {{ filtered.length }} 项</span><UiButton variant="quiet" size="sm" :disabled="saving || !filtered.length" @click="selectFiltered">仅选择当前筛选结果</UiButton></div>
+          <div v-if="models.length === 0" class="mt-3 border-y border-bm-line px-2 py-6 text-caption text-bm-secondary">上游未返回模型。可以重新获取，或手填已知模型 ID。</div>
+          <div v-else-if="!filtered.length" class="mt-3 border-y border-bm-line px-2 py-6 text-caption text-bm-secondary">没有匹配的模型 ID。<UiButton variant="quiet" size="sm" @click="query = ''">清空搜索</UiButton></div>
+          <div v-else class="mt-3 max-h-[260px] overflow-y-auto border-y border-bm-line">
+            <label v-for="id in pageModels" :key="id" class="flex min-h-[42px] cursor-pointer items-center gap-2.5 border-b border-bm-line px-2.5 text-ui last:border-b-0 hover:bg-bm-hover"><input v-model="selected" type="checkbox" :value="id" :disabled="!!alreadyAdded(id) || saving" class="accent-bm-accent" /><code class="min-w-0 flex-1 break-all">{{ id }}</code><span v-if="alreadyAdded(id)" class="shrink-0 text-caption text-bm-secondary">已添加</span></label>
+          </div>
+          <div v-if="filtered.length > 40" class="mt-3 flex items-center gap-2 text-caption"><UiButton size="sm" :disabled="page === 1" @click="page--">上一页</UiButton><span>第 {{ page }} / {{ Math.ceil(filtered.length / 40) }} 页</span><UiButton size="sm" :disabled="page * 40 >= filtered.length" @click="page++">下一页</UiButton></div>
+        </template>
+        <p v-else-if="!fetching && !attempted" class="bm-field-help">点击「{{ fetchLabel }}」后才会请求上游；打开窗口或切换添加方式不会发起请求。</p>
+        <p class="bm-field-help mt-3">能力优先采用列表声明，缺项按精确 ID 补充模型默认，其余保留未知。添加后可调整。</p>
+      </TabsContent>
+    </TabsRoot>
 
     <section v-if="mappings.length" class="mt-6 border-t border-bm-line pt-5">
-      <h3 class="text-ui font-semibold">确认模型映射</h3><p class="bm-field-help">modelCode 用于 alias，与上游 ID 独立。建议值可编辑，冲突不会静默覆盖。</p>
+      <h3 class="text-ui font-semibold">确认模型映射</h3><p class="bm-field-help">路由代码（modelCode）用于生成完整别名（alias），与上游 ID 独立。建议值可编辑，冲突不会静默覆盖。</p>
       <div class="mt-4 max-h-[360px] space-y-4 overflow-y-auto pr-1">
         <div v-for="(row, index) in mappings" :key="row.upstreamModelId" class="border-b border-bm-line pb-4 last:border-b-0">
           <p class="mb-2"><span class="block text-caption text-bm-secondary">上游 ID</span><code class="bm-break-anywhere text-caption">{{ row.upstreamModelId }}</code></p>
-          <label class="bm-field"><span class="bm-field-label">modelCode · 第 {{ index + 1 }} 项</span><input v-model="codes[row.upstreamModelId]" class="bm-input font-mono" spellcheck="false" :disabled="saving || !!alreadyAdded(row.upstreamModelId)" :aria-invalid="!!mappingError(row.upstreamModelId)" /><span class="bm-field-help">完整 alias：<code>{{ provider.code }}/{{ row.modelCode }}</code></span><span v-if="mappingError(row.upstreamModelId)" class="bm-field-error">{{ mappingError(row.upstreamModelId) }}</span></label>
+          <label class="bm-field"><span class="bm-field-label">路由代码（modelCode）· 第 {{ index + 1 }} 项</span><input v-model="codes[row.upstreamModelId]" class="bm-input font-mono" spellcheck="false" :disabled="saving || !!alreadyAdded(row.upstreamModelId)" :aria-invalid="!!mappingError(row.upstreamModelId)" /><span class="bm-field-help">完整 alias：<code>{{ provider.code }}/{{ row.modelCode }}</code></span><span v-if="mappingError(row.upstreamModelId)" class="bm-field-error">{{ mappingError(row.upstreamModelId) }}</span></label>
           <p v-if="results[row.upstreamModelId]?.ok" class="mt-2 text-caption text-bm-success" role="status">此路由已保存并默认启用；网关结果见运行状态。工具若自选模型，需先分配；配置单独预览更新。</p>
           <p v-else-if="alreadyAdded(row.upstreamModelId)" class="mt-2 text-caption text-bm-secondary">此上游模型已添加，不会重复保存。</p>
           <p v-else-if="results[row.upstreamModelId]?.error" class="bm-break-anywhere mt-2 text-caption text-bm-danger" role="alert">{{ results[row.upstreamModelId]?.error }}</p>

@@ -37,13 +37,12 @@ const query = ref('');
 const status = ref('all');
 const providerOpen = ref(false);
 const editingProvider = ref<PublicProvider | null>(null);
-const discovering = ref<{ provider: PublicProvider; manual: boolean } | null>(null);
+const discovering = ref<PublicProvider | null>(null); // 正在添加模型的目标上游
 const editingRoute = ref<ModelRoute | null>(null);
 const settingsOpen = ref(false);
 const mobileNav = ref(false);
 const providerPicker = ref(false);
 const pickerId = ref('');
-const pendingManual = ref(false);
 const workspace = ref('models');
 const toolModalBusy = ref(false);
 const toolsRef = ref<InstanceType<typeof ToolWorkspace> | null>(null);
@@ -151,11 +150,11 @@ function notifySaved(subject: string) {
 }
 async function providerSaved(id?: string) { providerOpen.value = false; editingProvider.value = null; if (id) selected.value = id; notifySaved('Provider'); await refresh(); }
 function chooseProvider(id: string) { selected.value = id; mobileNav.value = false; query.value = ''; }
-function addModels(manual: boolean) {
+/** 打开统一的模型添加窗口。 */
+function addModels() {
   if (!state.value?.providers.length) { createProvider(); return; }
-  if (selectedProvider.value) { discovering.value = { provider: selectedProvider.value, manual }; return; }
-  if (state.value.providers.length === 1) { discovering.value = { provider: state.value.providers[0]!, manual }; return; }
-  pendingManual.value = manual;
+  if (selectedProvider.value) { discovering.value = selectedProvider.value; return; }
+  if (state.value.providers.length === 1) { discovering.value = state.value.providers[0]!; return; }
   pickerId.value = '';
   providerPicker.value = true;
 }
@@ -163,7 +162,7 @@ function confirmProviderPicker() {
   const provider = state.value?.providers.find(item => item.id === pickerId.value);
   if (!provider) return;
   providerPicker.value = false;
-  discovering.value = { provider, manual: pendingManual.value };
+  discovering.value = provider;
 }
 function openRoute(route: ModelRoute) { editingRoute.value = JSON.parse(JSON.stringify(route)) as ModelRoute; }
 async function routeSaved() { editingRoute.value = null; notifySaved('能力声明'); await refresh(); }
@@ -372,7 +371,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); unlistenEve
                 <span class="xl:hidden"><UiButton @click="mobileNav = true"><UiIcon name="menu" :size="14" />Provider</UiButton></span>
                 <UiButton v-if="selectedProvider" @click="editProvider">编辑 Provider</UiButton>
                 <UiMenu v-if="selectedProvider"><template #trigger><UiButton variant="quiet" aria-label="Provider 更多操作">更多</UiButton></template><DropdownMenuItem class="bm-menu-item bm-menu-item--danger" @select="removeProvider"><UiIcon name="trash" :size="14" />删除 Provider</DropdownMenuItem></UiMenu>
-                <UiMenu v-if="state.providers.length"><template #trigger><UiButton><UiIcon name="plus" :size="14" />添加模型<UiIcon name="chevron" :size="12" /></UiButton></template><DropdownMenuItem class="bm-menu-item" @select="addModels(false)">从上游导入…</DropdownMenuItem><DropdownMenuItem class="bm-menu-item" @select="addModels(true)">手填模型 ID</DropdownMenuItem></UiMenu>
+                <UiButton v-if="state.providers.length" @click="addModels"><UiIcon name="plus" :size="14" />添加模型</UiButton>
               </div>
             </div>
 
@@ -389,7 +388,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); unlistenEve
               <div class="px-6 pb-8">
                 <RouteList v-if="visibleRoutes.length" :routes="visibleRoutes" :providers="state.providers" :busy="rowBusy" :errors="rowErrors" @edit="openRoute" @assign="assignRoute" @remove="removeRoute" @change="changeRoute" @copy="copy" />
                 <section v-else-if="query || status !== 'all'" class="border-t border-bm-line py-14"><h2 class="mt-3 text-[22px] font-semibold tracking-[-0.025em]">没有匹配的路由</h2><p class="mt-2 text-ui text-bm-secondary">搜索与筛选仅影响当前视图，不会删除配置。</p><UiButton class="mt-5" @click="query = ''; status = 'all'">清空筛选</UiButton></section>
-                <section v-else class="border-t border-bm-line py-14"><h2 class="mt-5 text-[24px] font-semibold tracking-[-0.03em]">{{ selectedProvider ? '此 Provider 尚无模型' : '尚未添加模型路由' }}</h2><p class="mt-3 max-w-[560px] text-ui leading-6 text-bm-secondary">从上游导入模型，或手填精确 ID。导入会读取上游列表，不发送推理请求。</p><div class="mt-6 flex flex-wrap gap-2"><UiButton variant="primary" @click="addModels(false)">从上游导入…</UiButton><UiButton @click="addModels(true)">手填模型 ID</UiButton></div></section>
+                <section v-else class="border-t border-bm-line py-14"><h2 class="mt-5 text-[24px] font-semibold tracking-[-0.03em]">{{ selectedProvider ? '此 Provider 尚无模型' : '尚未添加模型路由' }}</h2><p class="mt-3 max-w-[560px] text-ui leading-6 text-bm-secondary">添加模型后，即可配置路由并分配给工具。支持从上游列表导入，也可手填已知模型 ID。</p><UiButton variant="primary" class="mt-6" @click="addModels"><UiIcon name="plus" :size="14" />添加模型</UiButton></section>
               </div>
             </template>
           </template>
@@ -425,7 +424,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); unlistenEve
   </div>
 
   <ProviderDialog v-if="providerOpen && state" :provider="editingProvider" :latest="state.providers.find(provider => provider.id === editingProvider?.id) ?? null" :mode="state.mode" :default-endpoint="defaultEndpoint" :existing-codes="state.providers.map(provider => provider.code)" @saved="providerSaved" @close="providerOpen = false" />
-  <DiscoverDialog v-if="discovering && state" :provider="state.providers.find(provider => provider.id === discovering?.provider.id) ?? discovering.provider" :manual="discovering.manual" :routes="state.routes" :mode="state.mode" @changed="refresh" @close="discovering = null" />
+  <DiscoverDialog v-if="discovering && state" :provider="state.providers.find(provider => provider.id === discovering?.id) ?? discovering" :routes="state.routes" :mode="state.mode" @changed="refresh" @close="discovering = null" />
   <RouteDrawer v-if="editingRoute" :route="editingRoute" :latest="state?.routes.find(route => route.id === editingRoute?.id) ?? null" @saved="routeSaved" @close="editingRoute = null" />
   <SettingsDrawer v-if="settingsOpen && state" :state="state" @close="settingsOpen = false" />
 

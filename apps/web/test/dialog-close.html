@@ -10,6 +10,7 @@
     import RouteDrawer from '../src/components/RouteDrawer.vue';
     import DiscoverDialog from '../src/components/DiscoverDialog.vue';
     import { confirmState } from '../src/feedback.ts';
+    import { api } from '../src/api.ts';
     import '../src/styles.css';
 
     const activeDialog = ref(''); // 当前隔离业务弹窗
@@ -24,10 +25,11 @@
         h('h1', '弹窗关闭隔离回归（不调用 IPC、不读写数据库）'),
         ...['provider', 'route', 'discover'].map(kind => h('button', { 'data-open': kind, class: 'bm-button bm-button--soft bm-button--md', onClick: () => { activeDialog.value = kind; } }, `打开 ${kind}`)),
         h('button', { 'data-run': '', class: 'bm-button bm-button--primary bm-button--md', disabled: running.value, onClick: runTests }, '运行关闭回归'),
+        h('button', { 'data-run-models': '', class: 'bm-button bm-button--soft bm-button--md', disabled: running.value, onClick: runModelTests }, '运行添加模型回归'),
         h('pre', { 'data-results': '', 'data-running': String(running.value) }, results.value.join('\n')),
         activeDialog.value === 'provider' ? h(ProviderDialog, { provider: null, latest: null, mode: 'real', defaultEndpoint: '', existingCodes: [], onClose: closeDialog }) : null,
         activeDialog.value === 'route' ? h(RouteDrawer, { route, latest: route, onClose: closeDialog }) : null,
-        activeDialog.value === 'discover' ? h(DiscoverDialog, { provider, routes: [], mode: 'real', manual: true, onClose: closeDialog }) : null,
+        activeDialog.value === 'discover' ? h(DiscoverDialog, { provider, routes: [], mode: 'real', onClose: closeDialog }) : null,
         h(UiConfirmHost),
       ]),
     }).mount('#fixture');
@@ -49,8 +51,15 @@
     function buttonByText(root, text) { // 按钮文本定位
       return [...root.querySelectorAll('button')].find(button => button.textContent.trim() === text);
     }
+    function activateTab(tab) { // 模拟 Reka 页签使用的鼠标按下事件
+      tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: false }));
+    }
     async function editDraft(kind) { // 只修改内存草稿，不保存或请求上游
       const dialog = businessDialog();
+      if (kind === 'discover') {
+        activateTab(buttonByText(dialog, '手填模型 ID'));
+        await settle();
+      }
       const input = dialog.querySelector(kind === 'provider' ? '[name="name"]' : kind === 'route' ? '[name="contextWindow"]' : 'textarea');
       check(input, `${kind} 缺少草稿输入框`);
       input.value = kind === 'route' ? '4096' : kind === 'provider' ? '未保存名称' : 'fixture-model';
@@ -87,6 +96,103 @@
       check(!activeDialog.value && !confirmState.open, '业务弹窗仍打开');
       check(!document.querySelector('[role="dialog"]') && !document.querySelector('.bm-sheet-overlay'), '遗留弹窗/遮罩');
       check(document.body.style.pointerEvents !== 'none', '遗留 body 指针锁');
+    }
+    async function runModelTests() { // 添加模型页签与提交边界回归，仅使用内存 API 替身
+      if (running.value) return;
+      running.value = true;
+      results.value = [];
+      const originalPost = api.post; // 原始 API 提交入口
+      const calls = []; // 内存请求记录
+      let releaseDiscovery; // 挂起发现请求的完成控制
+      const response = { endpoint: provider.endpoint, models: [{ id: 'fixture-import', capabilities: { tools: false }, capabilitySources: { tools: 'upstream' } }] }; // 上游列表替身
+      const savedState = { mode: 'real', providers: [provider], routes: [], versions: { saved: 1, applied: null, synced: null }, gateway: { state: 'stopped', version: null, port: 0, error: null }, workbuddy: { path: '/fixture/models.json', lastBackup: null, lastError: null, clientRefresh: 'unverified' }, targets: [], lastError: null }; // 内存保存回执
+      api.post = async (path, body) => {
+        calls.push({ path, body });
+        if (path.endsWith('/discover')) {
+          if (calls.length === 1) return new Promise(resolve => { releaseDiscovery = resolve; });
+          return response;
+        }
+        check(path === '/api/routes', '出现意外请求');
+        return savedState;
+      };
+      try {
+        activeDialog.value = 'discover';
+        await settle();
+        const dialog = businessDialog(); // 当前添加窗口
+        const upstreamTab = buttonByText(dialog, '从上游导入'); // 上游导入页签
+        const manualTab = buttonByText(dialog, '手填模型 ID'); // 手填模型页签
+        check(dialog.querySelector('h2').textContent === '添加模型 · fixture', '窗口标题不统一');
+        check(upstreamTab.getAttribute('aria-selected') === 'true', '默认未选择上游导入');
+        check(dialog.querySelectorAll('[role="tab"]').length === 2 && dialog.querySelectorAll('[role="tabpanel"]:not([hidden])').length === 1, '页签与内容面板不匹配');
+        check(calls.length === 0, '打开窗口意外请求上游');
+        results.value.push('PASS 统一标题 / 默认页签 / 打开不请求');
+
+        await editDraft('discover');
+        activateTab(manualTab);
+        await settle();
+        const codeInput = [...dialog.querySelectorAll('input')].find(input => input.value === 'fixture-model'); // 手填路由代码输入
+        codeInput.value = 'manual-alias';
+        codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await settle();
+        activateTab(upstreamTab);
+        await settle();
+        check(!dialog.querySelector('textarea') && buttonByText(dialog, '添加 0 个模型').disabled, '当前方式的添加范围混入手填草稿');
+        activateTab(manualTab);
+        await settle();
+        check(dialog.querySelector('textarea').value === 'fixture-model' && dialog.textContent.includes('fixture/manual-alias'), '切换丢失手填草稿或映射');
+        check(calls.length === 0 && !buttonByText(dialog, '添加 1 个模型').disabled, '切换意外请求或手填不可添加');
+        results.value.push('PASS 方式切换保留手填草稿 / 映射 / 当前添加范围');
+
+        activateTab(upstreamTab);
+        await settle();
+        buttonByText(dialog, '获取模型列表').click();
+        await settle();
+        check(upstreamTab.disabled && manualTab.disabled, '获取期间未锁定页签');
+        buttonByText(dialog, '取消请求').click();
+        await settle();
+        check(!manualTab.disabled && dialog.textContent.includes('本次请求已取消'), '取消后未恢复交互');
+        releaseDiscovery(response);
+        await settle();
+        check(!dialog.querySelector('input[type="checkbox"]'), '已取消的晚到结果污染列表');
+        results.value.push('PASS 显式获取 / 获取锁定 / 取消及晚到结果隔离');
+
+        buttonByText(dialog, '获取模型列表').click();
+        await settle();
+        const choice = dialog.querySelector('input[type="checkbox"]'); // 待导入模型选项
+        choice.click();
+        await settle();
+        const search = dialog.querySelector('input[type="search"]'); // 模型列表筛选输入
+        search.value = 'fixture';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        activateTab(manualTab);
+        await settle();
+        activateTab(upstreamTab);
+        await settle();
+        check(dialog.querySelector('input[type="checkbox"]').checked && dialog.querySelector('input[type="search"]').value === 'fixture', '切换丢失列表选择或筛选');
+        check(calls.length === 2, '切换意外重复读取模型列表');
+        results.value.push('PASS 导入列表 / 勾选 / 筛选缓存不丢失且不重复请求');
+
+        activateTab(manualTab);
+        await settle();
+        buttonByText(dialog, '添加 1 个模型').click();
+        await settle();
+        check(calls[2].body.upstreamModelId === 'fixture-model' && calls[2].body.modelCode === 'manual-alias' && calls[2].body.enabled === true && !('discoveryEndpoint' in calls[2].body) && !('capabilities' in calls[2].body), '手填保存混入发现证据或丢失映射');
+        activateTab(upstreamTab);
+        await settle();
+        buttonByText(dialog, '重试 / 添加 1 个模型').click();
+        await settle();
+        check(calls[3].body.upstreamModelId === 'fixture-import' && calls[3].body.discoveryEndpoint === provider.endpoint && calls[3].body.capabilities.tools === false && calls[3].body.capabilitySources.tools === 'upstream', '导入保存丢失端点或显式能力证据');
+        results.value.push('PASS 手填与导入各自提交 / 精确映射 / 能力来源边界');
+        buttonByText(dialog, '完成').click();
+        await settle();
+        await verifyClosed();
+        results.value.push('DONE 5 组添加模型交互回归通过');
+      } catch (error) {
+        results.value.push(`FAIL ${error.message}`);
+      } finally {
+        api.post = originalPost;
+        running.value = false;
+      }
     }
     async function runTests() { // 浏览器交互回归入口
       if (running.value) return;

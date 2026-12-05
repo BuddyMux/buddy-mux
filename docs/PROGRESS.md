@@ -1,5 +1,15 @@
 # 实施记录
 
+## 2026-12-05 · 添加模型交互去重
+
+- 工具栏移除「添加模型」下拉菜单，模型空状态由两个分流按钮合并为同名入口；`addModels`（打开模型添加窗口）不再传递预选方式。目标 Provider 的自动选定及多 Provider 显式选择规则保留。
+- `DiscoverDialog.vue` 固定标题为「添加模型 · Provider code」，使用已有 Reka UI 页签区分导入和手填；`addMethod`（模型添加方式）是唯一方式状态，`manualMode`（当前是否手填模型）由它派生。去掉正文中的往返切换按钮；获取按钮仅放在导入面板，说明按方式就近呈现，保留黛蓝语义主题。页签采用方向键移动焦点、Enter / Space 激活模式，不自动将焦点挪入正文。
+- 切换保留手填草稿、映射代码、列表、勾选和筛选，不触发上游请求；获取或保存期间禁止切换。既有精确 ID / alias 校验、发现端点证据、手填不附发现能力、逐项保存和关闭脏草稿确认未改变；工具接入仍独立预览确认。
+- 使用已可用的 Tailwind 技能，另查阅 UI/UX Pro Max 公开技能说明；未安装技能或依赖。扩展既有 `apps/web/test/dialog-close.html`，新增 `runModelTests`（添加模型交互回归），以纯内存 API 替身检查统一标题、默认方式、打开/切换不请求、两种草稿隔离、列表缓存、请求锁定及取消后的晚到响应、两种提交的映射和能力证据。该夹具是浏览器回归，不计入 Node 测试数。
+- 已验证：`node scripts/test.mjs apps/web/test/model.test.ts apps/web/test/discovery.test.ts` **30/30 通过**；`node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit` 退出 0；`node apps/web/node_modules/vite/bin/vite.js build apps/web` 通过，保留既有 Tauri API 静态/动态混合导入分块警告；改动 Vue/HTML 文件 IDE 诊断为 0，`git diff --check` 通过。
+- 浏览器：通过 `node apps/web/node_modules/vite/bin/vite.js apps/web --host 127.0.0.1 --port 5173 --strictPort` 仅启动前端夹具，新增 **5 组模型添加交互回归通过**；既有 **16 项弹窗关闭回归通过**，覆盖关闭按钮、页脚、Esc、遮罩和脏草稿继续编辑 / 放弃，未遗留遮罩或指针锁。另以实际点击和 ArrowRight → Enter 验证手填页签激活，焦点保留于页签。首轮发现测试把隐藏面板计入可见面板、仅用 DOM click 未触发 Reka 页签、完成后按钮变为「完成」；更正夹具为可见面板计数、派发组件实际使用的鼠标按下事件、点击「完成」后复验通过。未改第三方依赖。初次误用根目录 Vite 路径报模块不存在，改用前端现有依赖后正常启动，无安装操作。
+- 边界：本轮未启动或打包 Tauri APP，未做真实 IPC / 上游调用，未读写真实数据库或 WorkBuddy / CodeBuddy 配置；主页面入口和多 Provider 选择接线经源码核对，不冒充桌面整页点击验收。前端构建不等于已更新已安装 APP。
+
 ## 2026-12-05 · Tauri dev 开发实例隔离
 
 - `apps/desktop` 的 `dev` 脚本改为 `scripts/dev.mjs`，依次加载 `.env`、`.env.dev`、`.env.local`（后者覆盖前者）；除隔离参数外，继承当前进程环境。`BUDDYMUX_DATA_DIR`、`WORKBUDDY_CONFIG_DIR`、`BUDDYMUX_GATEWAY_PORT` 只取这些文件中的显式设置，否则强制使用开发默认值，避免 shell 全局变量将开发实例重定向到真实数据。
