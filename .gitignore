@@ -80,3 +80,11 @@ Desktop.ini
 # --- 密钥类文件兜底（如误落入仓库）---
 *.pem
 *.key
+
+# --- Tauri / Rust ---
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+
+# --- CodeBuddy team runtime data ---
+.codebuddy/teams

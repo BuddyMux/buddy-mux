@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { capabilitiesDraft, configurationStatus, deriveDefaultEffort, filterRoutes, loadView, mappingErrors, parseModelIds, providerDraft, routeInput, savedFeedback, serializeCapabilities, serializeProvider, suggestModelCode, versionState } from '../src/model.ts';
+import { capabilitiesDraft, configurationStatus, deriveDefaultEffort, filterRoutes, loadView, mappingErrors, parseModelIds, providerDraft, removeCustomUaCandidate, routeInput, savedFeedback, serializeCapabilities, serializeProvider, setCustomUaCandidate, suggestModelCode, versionState } from '../src/model.ts';
 import type { AppState } from '../src/api.ts';
 
-import type { CapabilityKey, CapabilitySource, ModelRoute } from '@buddymux/contracts';
+import { uaClientSchema, type CapabilityKey, type CapabilitySource, type ModelRoute } from '@buddymux/contracts';
 import * as model from '../src/model.ts';
 
 const provider = { id: 'p1', code: 'A', name: '研究上游', endpoint: 'http://127.0.0.1:9811/v1', protocol: 'chat' as const, enabled: false, headerNames: ['X-Tenant'], hasCredentials: true };
@@ -15,11 +15,18 @@ test('版本只比较相等，未应用与旧快照不伪装对齐', () => {
   assert.deepEqual(versionState({ saved: 2, applied: 2, synced: 2 }), { applied: 'same', synced: 'same', aligned: true });
 });
 
+const targetFixture = (): AppState['targets'][number] => ({
+  id: 't1', name: 'WorkBuddy', tool: 'workbuddy', path: '/fixture/models.json', revision: 1,
+  selection: { mode: 'all', routeIds: [] }, receipt: null, legacySyncedVersion: null,
+  desiredModels: [], needsUpdate: false, lastError: null, clientRefresh: 'unverified',
+});
+
 function configurationFixture(): AppState {
   return {
     mode: 'real', providers: [], routes: [], versions: { saved: 2, applied: 2, synced: 2 },
     gateway: { state: 'running', version: 2, port: 0, error: null, configurationError: null },
-    workbuddy: { path: '', lastBackup: null, lastError: null, clientRefresh: 'unverified' }, lastError: null,
+    workbuddy: { path: '', lastBackup: null, lastError: null, clientRefresh: 'unverified' },
+    targets: [], lastError: null,
   };
 }
 
@@ -86,18 +93,18 @@ test('WorkBuddy以无需更新表达配置投影一致，错误先于相等回�
   }
 });
 
-test('保存反馈区分已保存、网关生效与WorkBuddy部分失败', () => {
+test('保存反馈区分已保存、网关生效与工具目标部分失败', () => {
   const state = configurationFixture();
-  assert.deepEqual(savedFeedback(state), { message: '更改已保存。网关更改已生效；WorkBuddy 配置无需更新。', tone: 'success' });
+  assert.deepEqual(savedFeedback(state), { message: '更改已保存。网关更改已生效；尚未添加工具接入。', tone: 'success' });
   state.gateway.configurationError = '应用未确认';
   assert.equal(savedFeedback(state, '模型能力').tone, 'error');
   assert.match(savedFeedback(state, '模型能力').message, /^模型能力已保存。网关未确认更新/);
   assert.doesNotMatch(savedFeedback(state).message, /更改已生效/);
-  state.workbuddy.lastError = '目标文件正忙';
-  assert.match(savedFeedback(state).message, /网关未确认更新.*WorkBuddy 配置更新未完成/);
+  state.targets = [{ ...targetFixture(), lastError: '目标文件正忙' }];
+  assert.match(savedFeedback(state).message, /网关未确认更新.*工具配置更新未完成/);
   state.gateway.configurationError = null;
   assert.equal(savedFeedback(state).tone, 'error');
-  assert.match(savedFeedback(state).message, /网关更改已生效.*WorkBuddy 配置更新未完成/);
+  assert.match(savedFeedback(state).message, /网关更改已生效.*工具配置更新未完成/);
 });
 
 test('保存到已停止的网关是正常保存，待确认不伪装为生效', () => {
@@ -105,11 +112,12 @@ test('保存到已停止的网关是正常保存，待确认不伪装为生效',
   state.gateway.state = 'stopped';
   state.versions.synced = null;
   assert.equal(savedFeedback(state).tone, 'success');
-  assert.match(savedFeedback(state).message, /启动时会加载.*WorkBuddy 尚未接入/);
+  assert.match(savedFeedback(state).message, /启动时会加载.*尚未添加工具接入/);
   state.gateway.state = 'running';
   state.gateway.version = null;
   state.versions.synced = 1;
-  assert.match(savedFeedback(state).message, /网关更新待确认.*WorkBuddy 配置需要更新/);
+  state.targets = [{ ...targetFixture(), needsUpdate: true }];
+  assert.match(savedFeedback(state).message, /网关更新待确认.*1 个工具配置待预览更新/);
   state.gateway.state = 'error';
   assert.equal(savedFeedback(state).tone, 'error');
   assert.match(savedFeedback(state).message, /更改已保存。网关不可用/);
@@ -162,16 +170,29 @@ test('Provider 编辑不发送不可变 code，回填 Key 未改不发送，直�
   assert.throws(() => serializeProvider({ ...draft, endpoint: 'https://user:secret@example.test/v1' }, true));
 });
 
-test('Provider 草稿保留客户端白名单，取消所有勾选也会保存', () => {
-  const saved = { ...provider, uaAllowlist: ['workbuddy', 'opencode'] as Array<'workbuddy' | 'opencode'> };
+test('Provider 草稿保留完整出站 UA 白名单，清空目标也会保存', () => {
+  const saved = { ...provider, uaAllowlist: ['workbuddy', 'opencode'] };
   const draft = providerDraft(saved);
+  assert.deepEqual(draft.uaAllowlist, ['workbuddy', 'opencode']);
   assert.deepEqual(serializeProvider(draft, true).uaAllowlist, ['workbuddy', 'opencode']);
-  draft.uaAllowlist.splice(0);
+  draft.uaAllowlist = ['codex', 'CodeBuddyCompatible/9.9'];
+  assert.deepEqual(serializeProvider(draft, true).uaAllowlist, ['codex', 'CodeBuddyCompatible/9.9']);
+  draft.uaAllowlist = [''];
   assert.deepEqual(saved.uaAllowlist, ['workbuddy', 'opencode']);
   assert.deepEqual(serializeProvider(draft, true).uaAllowlist, []);
   draft.replaceHeaders = true;
   draft.headers = [{ name: ' User-Agent ', value: 'Example/1.0' }];
   assert.throws(() => serializeProvider(draft, true), /User-Agent/);
+});
+
+test('自定义 UA 候选编辑原位替换，启用插到首位，取消只移除候选', () => {
+  const presetIds = new Set<string>(uaClientSchema.options); // 预设客户端 ID 集合（presetIds）用于区分预设与自定义候选。
+  assert.deepEqual(setCustomUaCandidate(['Custom/1', 'codex'], 'Custom/2', presetIds), ['Custom/2', 'codex']);
+  assert.deepEqual(setCustomUaCandidate(['codex', 'Custom/1', 'claude'], 'Custom/2', presetIds), ['codex', 'Custom/2', 'claude']);
+  assert.deepEqual(setCustomUaCandidate(['codex', 'Custom/1', 'Extra/1'], 'Custom/2', presetIds), ['codex', 'Custom/2', 'Extra/1']);
+  assert.deepEqual(setCustomUaCandidate(['codex'], 'Custom/1', presetIds), ['Custom/1', 'codex']);
+  assert.deepEqual(setCustomUaCandidate(['codex'], '', presetIds), ['', 'codex']);
+  assert.deepEqual(removeCustomUaCandidate(['Custom/1', 'codex', 'Extra/1'], presetIds), ['codex']);
 });
 
 test('请求头整体替换需显式选择且拒绝重复或受控头', () => {

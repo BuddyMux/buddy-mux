@@ -1,16 +1,17 @@
 {
   "name": "buddymux",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.0.4",
   "engines": { "node": ">=22.13.0" },
   "scripts": {
-    "start": "node --import tsx apps/cli/src/index.ts start",
-    "dev": "node --import tsx apps/cli/src/index.ts start --demo  --port 12341 --gateway-port 12342",
+    "start": "cd apps/desktop && node node_modules/@tauri-apps/cli/tauri.js dev",
+    "dev": "cd apps/desktop && node node_modules/@tauri-apps/cli/tauri.js dev",
     "doctor": "tsx apps/cli/src/index.ts doctor",
-    "build": "pnpm --filter @buddymux/web build",
-    "desktop": "pnpm --filter @buddymux/desktop start",
+    "build": "node scripts/build-app.mjs",
+    "desktop": "cd apps/desktop && node node_modules/@tauri-apps/cli/tauri.js dev",
+    "desktop:build": "node scripts/build-app.mjs",
     "release:local": "node scripts/release-local.mjs",
     "build:app": "node scripts/build-app.mjs",
     "test": "node scripts/test.mjs"

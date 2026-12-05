@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAppState } from '../src/api.ts';
 
-const state = { mode: 'demo', providers: [], routes: [], versions: { saved: 1, applied: null, synced: null }, gateway: { state: 'stopped', version: null, port: 3210, error: null }, workbuddy: { path: '/tmp/buddymux/config.json', lastBackup: null, lastError: null, clientRefresh: 'unverified' }, lastError: null };
+const state = { mode: 'demo', providers: [], routes: [], targets: [], versions: { saved: 1, applied: null, synced: null }, gateway: { state: 'stopped', version: null, port: 3210, error: null }, workbuddy: { path: '/tmp/buddymux/config.json', lastBackup: null, lastError: null, clientRefresh: 'unverified' }, lastError: null };
 
 test('空配置仅在完整状态回执时接受，缺字段和带秘密Provider拒绝进入界面', () => {
   assert.deepEqual(parseAppState(state), state);

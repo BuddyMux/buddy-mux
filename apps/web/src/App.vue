@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { DropdownMenuItem } from 'reka-ui';
 import type { ModelRoute, PublicProvider } from '@buddymux/contracts';
 import { api, parseAppState, type AppState } from './api';
@@ -54,11 +56,9 @@ const toolRemovals = computed(() => removalImpacts(state.value?.targets ?? []));
 const pendingTargets = computed(() => (state.value?.targets ?? []).filter(target => target.needsUpdate));
 const workspaceOptions = [{ value: 'models', label: '模型库' }, { value: 'tools', label: '工具接入' }];
 const knownDemoEndpoint = ref('');
-let sessionReady = false;
 let disposed = false;
 let refreshController: AbortController | undefined;
-let sessionController: AbortController | undefined;
-let timer: ReturnType<typeof setTimeout> | undefined;
+let unlistenEvents: (() => void) | undefined;
 let requestVersion = 0;
 const mutations = ref(0);
 let stopObservingMutations: (() => void) | undefined;
@@ -122,24 +122,25 @@ async function refresh() {
   const signal = refreshController.signal;
   loading.value = true;
   try {
-    if (!sessionReady) {
-      sessionController?.abort();
-      sessionController = new AbortController();
-      await api.session(window.location.href, url => history.replaceState(history.state, '', url), sessionController.signal);
-      sessionReady = true;
-    }
     const result = await api.request<AppState>('/api/state', { signal });
     if (version === requestVersion && !disposed) { setState(result); readError.value = ''; }
   } catch (cause) {
-    if (!signal.aborted && !sessionController?.signal.aborted && version === requestVersion) readError.value = errorMessage(cause);
+    if (!signal.aborted && version === requestVersion) readError.value = errorMessage(cause);
   } finally { if (version === requestVersion) loading.value = false; }
 }
-function schedulePoll() {
-  timer = setTimeout(async () => {
-    if (disposed) return;
-    if (sessionReady && mutations.value === 0 && !document.hidden) await refresh();
-    schedulePoll();
-  }, 5000);
+/** 订阅内核事件（零轮询）：网关状态变化与配置变更由 Rust 主动推送 */
+async function subscribeEvents() {
+  const offGateway = await listen<AppState['gateway']>('gateway://state-changed', event => {
+    if (disposed || mutations.value > 0 || !state.value) return;
+    state.value = { ...state.value, gateway: event.payload };
+  });
+  const offConfig = await listen('config://mutated', () => {
+    if (!disposed) void refresh();
+  });
+  const offError = await listen<{ code: string; message: string }>('app://error', event => {
+    if (!disposed) operationError.value = event.payload.message;
+  });
+  unlistenEvents = () => { offGateway(); offConfig(); offError(); };
 }
 function createProvider() { mobileNav.value = false; editingProvider.value = null; providerOpen.value = true; }
 function editProvider() { if (!selectedProvider.value) return; editingProvider.value = JSON.parse(JSON.stringify(selectedProvider.value)) as PublicProvider; providerOpen.value = true; }
@@ -292,12 +293,22 @@ async function saveAssignments() {
 }
 function beforeUnload(event: BeforeUnloadEvent) { if (modalOpen.value) event.preventDefault(); }
 onMounted(() => {
+  // 主窗口默认隐藏防首帧闪烁；WebView 挂载后立即显示，避免只有托盘可用。
+  void getCurrentWindow().show();
+  void getCurrentWindow().setFocus();
   stopObservingMutations = api.observeMutations({ start: beginMutation, commit: acceptMutationState, finish: finishMutation });
-  void refresh();
-  schedulePoll();
+  // 先订阅状态事件，再读取状态；否则启动恢复推送可能先于订阅发出而被错过。
+  void (async () => {
+    try {
+      await subscribeEvents();
+      await refresh();
+    } catch {
+      void refresh();
+    }
+  })();
   window.addEventListener('beforeunload', beforeUnload);
 });
-onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeout(timer); refreshController?.abort(); sessionController?.abort(); window.removeEventListener('beforeunload', beforeUnload); });
+onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); unlistenEvents?.(); refreshController?.abort(); window.removeEventListener('beforeunload', beforeUnload); });
 </script>
 
 <template>
@@ -327,12 +338,12 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
 
       <main id="routes-workspace" class="flex min-w-0 flex-1 flex-col bg-bm-surface outline-none" tabindex="-1" aria-label="路由工作区">
         <StatusStrip v-if="state" class="shrink-0 workspace:hidden" :state="state" :apply-error="actionErrors.apply || ''" :sync-error="actionErrors.sync || ''" />
-        <section v-else class="flex min-h-14 shrink-0 items-center border-b border-bm-line bg-bm-subtle px-6 text-caption text-bm-secondary" aria-live="polite">{{ loading ? '正在读取会话与本地配置…' : '尚未取得配置事实；不会把读取失败视为空配置。' }}</section>
+        <section v-else class="flex min-h-14 shrink-0 items-center border-b border-bm-line bg-bm-subtle px-6 text-caption text-bm-secondary" aria-live="polite">{{ loading ? '正在读取本地配置…' : '尚未取得配置事实；不会把读取失败视为空配置。' }}</section>
 
         <div class="min-h-0 flex-1 overflow-y-auto">
           <div v-if="view === 'loading'" class="px-8 py-12" role="status"><h1 class="mt-2 text-[28px] font-semibold tracking-[-0.04em]">正在读取配置</h1><p class="mt-2 text-ui text-bm-secondary">等待本地管理服务返回真实状态。</p><div class="mt-8 space-y-3"><div v-for="index in 6" :key="index" class="bm-skeleton h-3" :class="index % 3 === 0 ? 'w-1/3' : 'w-2/3'" /></div></div>
 
-          <section v-else-if="view === 'error'" class="max-w-[680px] px-8 py-20" role="alert"><h1 class="mt-2 text-[30px] font-semibold tracking-[-0.04em]">无法读取本地配置</h1><p class="bm-break-anywhere mt-4 text-[14px] leading-7 text-bm-secondary">{{ readError }}</p><p class="mt-3 text-ui leading-6 text-bm-secondary">请确认 CLI 仍在运行。登录链接失效时，请从 CLI 重新打开；现有配置没有被当作空配置。</p><UiButton variant="primary" class="mt-6" :loading="loading" @click="refresh">重新读取配置</UiButton></section>
+          <section v-else-if="view === 'error'" class="max-w-[680px] px-8 py-20" role="alert"><h1 class="mt-2 text-[30px] font-semibold tracking-[-0.04em]">无法读取本地配置</h1><p class="bm-break-anywhere mt-4 text-[14px] leading-7 text-bm-secondary">{{ readError }}</p><p class="mt-3 text-ui leading-6 text-bm-secondary">请确认 BuddyMux 桌面 APP 仍在运行；如已退出，请从托盘重新打开。现有配置没有被当作空配置。</p><UiButton variant="primary" class="mt-6" :loading="loading" @click="refresh">重新读取配置</UiButton></section>
 
           <template v-else-if="state">
             <div v-if="readError || operationError || state.lastError || actionErrors.start || actionErrors.stop || state.gateway.error" class="space-y-2 px-6 pt-4">
@@ -365,7 +376,7 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); clearTimeou
               </div>
             </div>
 
-            <section v-if="!state.providers.length" class="border-t border-bm-line px-6 py-16"><h2 class="mt-5 text-[26px] font-semibold tracking-[-0.035em]">先连接一家上游服务</h2><p class="mt-3 max-w-[560px] text-[14px] leading-7 text-bm-secondary">添加 Provider 后，再选择共享模型并分配给 WorkBuddy 或 CodeBuddy。保存后自动更新运行中的网关；工具配置经预览确认后单独写入。</p><UiButton variant="primary" class="mt-7" @click="createProvider"><UiIcon name="plus" :size="14" />添加 Provider</UiButton><p v-if="state.mode === 'demo'" class="bm-break-anywhere mt-6 max-w-[600px] text-caption leading-6 text-bm-pending">{{ defaultEndpoint ? '已保留本会话确认的 mock 端点，添加 Provider 时会自动填入。' : '本次尚无可用 mock 地址。请停止并重新启动 CLI 演示环境，再从新登录链接进入；不要填写真实端点。' }}</p></section>
+            <section v-if="!state.providers.length" class="border-t border-bm-line px-6 py-16"><h2 class="mt-5 text-[26px] font-semibold tracking-[-0.035em]">先连接一家上游服务</h2><p class="mt-3 max-w-[560px] text-[14px] leading-7 text-bm-secondary">添加 Provider 后，再选择共享模型并分配给 WorkBuddy 或 CodeBuddy。保存后自动更新运行中的网关；工具配置经预览确认后单独写入。</p><UiButton variant="primary" class="mt-7" @click="createProvider"><UiIcon name="plus" :size="14" />添加 Provider</UiButton><p v-if="state.mode === 'demo'" class="bm-break-anywhere mt-6 max-w-[600px] text-caption leading-6 text-bm-pending">{{ defaultEndpoint ? '已保留本会话确认的 mock 端点，添加 Provider 时会自动填入。' : '本次尚无可用 mock 地址。请重新启动演示环境；不要填写真实端点。' }}</p></section>
 
             <template v-else>
               <div class="flex flex-wrap items-center gap-3 px-6 pb-5">

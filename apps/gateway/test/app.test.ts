@@ -72,25 +72,25 @@ test('完整 alias 区分相同上游模型，仅改写 model 并隔离请求和
   assert.deepEqual(captured.map(value => value.headers['user-agent']), ['OtherClient/1.0', 'OtherClient/1.0']);
 });
 
-test('按 Provider 透传实际 UA，未命中或缺失使用 BuddyMux，忽略旧自定义 UA', { timeout: 5000 }, async t => {
+test('按 Provider 改写出站 UA，未配置时透传入站 UA，忽略旧自定义 UA', { timeout: 5000 }, async t => {
   const seen: Array<string | undefined> = [];
   const endpoint = await upstream(t, (request, response) => {
     seen.push(request.headers['user-agent']);
     response.writeHead(200, { 'content-type': 'application/json' }); response.end('{"choices":[]}');
   });
   const value = snapshot(endpoint);
-  value.providers[0]!.uaAllowlist = ['workbuddy'];
+  value.providers[0]!.uaAllowlist = ['codex', 'dsh'];
   value.providers[0]!.credentials.headers = { 'User-Agent': 'LegacyFixture/1.0' };
   value.providers[1]!.uaAllowlist = [];
   const { url, app } = await gateway(t, value);
-  for (const [model, ua] of [['one/chat', 'wOrKbUdDy/5.11 CLI/2.176'], ['one/chat', 'OtherClient/1.0'], ['two/chat', 'OtherClient/1.0']]) {
+  for (const [model, ua] of [['one/chat', 'CodeBuddy/4.12.4'], ['one/chat', 'OtherClient/1.0'], ['two/chat', 'OtherClient/1.0']]) {
     const response = await chat(url, { model }, { 'user-agent': ua });
     assert.equal(response.status, 200);
     await response.text();
   }
   const missing = await app.inject({ method: 'POST', url: '/v1/chat/completions', headers: { host: new URL(url).host, authorization: 'Bearer gateway-secret' }, payload: { model: 'one/chat' } });
   assert.equal(missing.statusCode, 200);
-  assert.deepEqual(seen, ['wOrKbUdDy/5.11 CLI/2.176', 'BuddyMux/0.1.0', 'OtherClient/1.0', 'BuddyMux/0.1.0']);
+  assert.deepEqual(seen, ['codex_cli_rs/0.172.0', 'codex_cli_rs/0.172.0', 'OtherClient/1.0', 'codex_cli_rs/0.172.0']);
 });
 
 test('Bearer、精确 Host 与同源边界同时保护推理和模型列表，健康接口不泄密', { timeout: 5000 }, async t => {

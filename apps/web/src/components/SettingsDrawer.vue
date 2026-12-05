@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api, parseAppState, type AppState } from '../api';
-import { configurationStatus, confirmDiscard, errorMessage, savedFeedback } from '../model';
+import { confirmDiscard, errorMessage, savedFeedback } from '../model';
 import { confirm, notify } from '../feedback';
 import { appearancePreference, appearanceSaveError, resolvedAppearance, setAppearancePreference } from '../appearance';
 import UiButton from './UiButton.vue';
@@ -24,7 +24,6 @@ const importText = ref('');
 const exportText = ref('');
 const fileInput = ref<HTMLInputElement | null>(null);
 const dirty = computed(() => !!importText.value.trim());
-const managementOrigin = window.location.origin;
 const gatewayAddress = computed(() => props.state.gateway.port > 0 ? `http://127.0.0.1:${props.state.gateway.port}/v1` : '尚未分配端口');
 const tokenLoading = ref(false);
 const maskedToken = ref('');
@@ -66,10 +65,6 @@ async function copyGatewayToken() {
   } catch (cause) { error.value = `读取本机网关凭据失败。${errorMessage(cause)}`; }
   finally { tokenLoading.value = false; }
 }
-async function copy(text: string, successMessage = '已复制') {
-  try { await navigator.clipboard.writeText(text); notify(successMessage); }
-  catch { error.value = '无法访问剪贴板，请选中文字手动复制。'; }
-}
 async function close() {
   if (busy.value || !await confirmDiscard(dirty.value)) return;
   visible.value = false;
@@ -80,7 +75,7 @@ async function exportConfig() {
   error.value = '';
   busy.value = 'export';
   try {
-    const result = await api.post<{ providers: unknown[]; routes: unknown[] }>('/api/export');
+    const result = await api.request<{ providers: unknown[]; routes: unknown[] }>('/api/export');
     exportText.value = JSON.stringify(result, null, 2);
     const blob = new Blob([exportText.value], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -147,8 +142,8 @@ async function importConfig() {
       <section class="bm-form-section">
         <h3>运行与安全</h3>
         <dl class="mt-4 bm-settings-facts grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] gap-y-4 text-caption">
-          <dt class="text-bm-secondary">当前模式</dt><dd class="m-0" :class="state.mode === 'demo' ? 'text-bm-pending' : ''">{{ state.mode === 'demo' ? '演示模式 · 临时数据与内存演示凭据' : '真实模式 · 系统凭据库，不作明文降级' }}</dd>
-          <dt class="text-bm-secondary">管理端地址</dt><dd class="bm-break-anywhere m-0 font-mono">{{ managementOrigin }}</dd>
+          <dt class="text-bm-secondary">当前模式</dt><dd class="m-0" :class="state.mode === 'demo' ? 'text-bm-pending' : ''">{{ state.mode === 'demo' ? '演示模式 · 临时数据与内存演示凭据' : '桌面模式 · 配置与凭据明文存于本机 buddymux.db，以文件权限保护' }}</dd>
+          <dt class="text-bm-secondary">管理方式</dt><dd class="m-0">Tauri 桌面 IPC，无 HTTP 管理服务</dd>
           <dt class="text-bm-secondary">推理端地址</dt><dd class="bm-break-anywhere m-0 font-mono">{{ gatewayAddress }}</dd>
           <dt class="text-bm-secondary">本机网关 Bearer</dt>
           <dd class="m-0 flex items-center gap-2">
@@ -156,21 +151,17 @@ async function importConfig() {
             <UiButton variant="quiet" size="xs" icon :loading="tokenLoading" aria-label="复制本机网关 Bearer" title="复制本机网关 Bearer" @click="copyGatewayToken"><UiIcon v-if="!tokenLoading" name="copy" :size="14" /></UiButton>
           </dd>
         </dl>
-        <p class="bm-field-help">本机网关 Bearer 就是同步到 WorkBuddy 后模型条目的 apiKey，仅用于本机推理鉴权；它与上游 API Key 是不同凭据，上游秘密本界面仍不回显。关闭管理页不会停止网关。</p>
+        <p class="bm-field-help">本机网关 Bearer 会作为模型条目的 apiKey 写入所选工具配置，仅用于本机推理鉴权；它与上游 API Key 不同。请勿分享数据库或工具配置文件。关闭窗口只隐藏，退出 APP 才停止网关。</p>
       </section>
 
       <section class="bm-form-section">
-        <h3>WorkBuddy 同步位置</h3>
-        <p v-if="state.mode === 'demo'" class="mt-2 text-caption text-bm-pending">临时演示配置，不是你的 WorkBuddy 配置。</p>
-        <div class="bm-readonly mt-4"><span class="block text-caption font-semibold">当前同步目标（CLI 指定，只读）</span><code class="bm-break-anywhere mt-2 block text-caption">{{ state.workbuddy.path || '未指定同步路径' }}</code><UiButton v-if="state.workbuddy.path" variant="quiet" size="sm" class="mt-2" @click="copy(state.workbuddy.path)">复制路径</UiButton></div>
-        <p class="bm-field-help">要更改同步目标，请使用 CLI 的同步路径参数重新启动。界面不会修改同步位置。</p>
-        <dl class="mt-4 bm-settings-facts grid grid-cols-[minmax(0,118px)_minmax(0,1fr)] gap-y-4 text-caption"><dt class="text-bm-secondary">接入状态</dt><dd class="m-0">{{ configurationStatus(state).workbuddy.label }}</dd><dt class="text-bm-secondary">真实备份回执</dt><dd class="bm-break-anywhere m-0 font-mono">{{ state.workbuddy.lastBackup || '尚无备份回执' }}<UiButton v-if="state.workbuddy.lastBackup" variant="quiet" size="sm" class="ml-2" @click="copy(state.workbuddy.lastBackup)">复制备份位置</UiButton></dd><dt class="text-bm-secondary">客户端刷新</dt><dd class="m-0">尚未确认</dd></dl>
-        <p v-if="state.workbuddy.lastError" class="bm-break-anywhere mt-3 text-caption text-bm-danger">未确认上次同步成功：{{ state.workbuddy.lastError }}</p>
+        <h3>工具接入</h3>
+        <p class="bm-field-help">请在「工具接入」中管理各个 WorkBuddy / CodeBuddy 配置路径与模型分配，预览并确认后才写入。写入回执及原文备份位置按目标分别显示；写入成功不代表客户端已刷新。</p>
       </section>
 
       <section class="bm-form-section">
         <h3>导入与导出</h3>
-        <p class="bm-field-help">导出只含安全定义，不含 API Key、请求头值或本机网关 token。导入增量合并，不静默覆盖碰撞条目。</p>
+        <p class="bm-field-help">用于迁移 Provider 与模型定义，不含 API Key、请求头值或本机网关 token，也不包含工具目标、写入回执和运行状态，不能代替完整数据备份。定义仍含端点与模型信息，分享前请检查。导入增量合并，标识碰撞会拒绝，凭据需重新填写。</p>
         <div class="mt-4 flex flex-wrap gap-2"><UiButton :loading="busy === 'export'" :disabled="!!busy" @click="exportConfig">导出无秘密配置</UiButton><UiButton :disabled="!!busy" @click="fileInput?.click()">选择 JSON 文件</UiButton><input ref="fileInput" type="file" accept=".json,application/json" class="bm-visually-hidden" tabindex="-1" aria-label="导入配置文件" @change="readFile" /></div>
         <details class="mt-4 border-t border-bm-line pt-4"><summary class="cursor-pointer text-caption font-semibold text-bm-accent">高级：粘贴配置 JSON</summary>
           <label class="bm-field mt-4"><span class="bm-field-label">导入配置 JSON</span><textarea v-model="importText" class="bm-textarea font-mono" rows="8" spellcheck="false" :disabled="!!busy" aria-describedby="import-help" /><span id="import-help" class="bm-field-help">可先检查内容再导入；失败时保留输入。请勿在这里粘贴秘密。</span></label>

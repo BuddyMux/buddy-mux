@@ -141,6 +141,8 @@
 
 .bm-sheet-overlay { position: fixed; inset: 0; z-index: 300; background: var(--bm-scrim); }
 .bm-sheet { position: fixed; z-index: 301; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(var(--bm-sheet-width, 640px), calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: 86dvh; display: flex; flex-direction: column; overflow: hidden; outline: none; border: 1px solid var(--bm-line-strong); border-radius: var(--radius-panel); background: var(--bm-surface); color: var(--bm-ink); box-shadow: var(--bm-shadow-sheet); }
+.bm-sheet-overlay--confirm { z-index: 320; }
+.bm-sheet--confirm { z-index: 321; }
 .bm-sheet--drawer { left: auto; right: 0; top: 0; height: 100dvh; max-height: none; transform: none; border-radius: 0; width: min(var(--bm-sheet-width, 560px), 100vw); }
 .bm-sheet-header { min-height: 72px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--bm-line); }
 .bm-sheet--drawer { border-top: 0; }

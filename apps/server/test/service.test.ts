@@ -79,16 +79,16 @@ test('Provider UA 设置默认不限，更新保留，进入运行快照且可�
   const id = service.state().providers[0].id;
   assert.deepEqual(repo.definitions().providers[0].uaAllowlist, []);
 
-  await service.updateProvider(id, { uaAllowlist: ['opencode', 'codex'] });
+  await service.updateProvider(id, { uaAllowlist: ['codex', 'dsh'] });
   await service.updateProvider(id, { name: '保留 UA 设置' });
-  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, ['opencode', 'codex']);
+  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, ['codex', 'dsh']);
   await service.startGateway();
-  assert.deepEqual(gateway.calls.at(-1)?.snapshot.providers[0]?.uaAllowlist, ['opencode', 'codex']);
+  assert.deepEqual(gateway.calls.at(-1)?.snapshot.providers[0]?.uaAllowlist, ['codex', 'dsh']);
   const exported = service.exportDefinitions();
-  assert.deepEqual(exported.providers[0].uaAllowlist, ['opencode', 'codex']);
+  assert.deepEqual(exported.providers[0].uaAllowlist, ['codex', 'dsh']);
   await service.deleteProvider(id);
   await service.importDefinitions(exported);
-  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, ['opencode', 'codex']);
+  assert.deepEqual(repo.definitions().providers[0].uaAllowlist, ['codex', 'dsh']);
   await service.updateProvider(id, { uaAllowlist: [] });
   assert.deepEqual(repo.definitions().providers[0].uaAllowlist, []);
 });

@@ -9,6 +9,7 @@ import { confirmState, resolveConfirm } from '../feedback';
     :open="confirmState.open"
     :title="confirmState.title"
     width="480px"
+    layer="confirm"
     :close-on-backdrop="false"
     @close="resolveConfirm(false)"
   >

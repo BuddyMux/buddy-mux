@@ -42,6 +42,8 @@ export interface TargetPreview {
   removed: string[];
   updated: string[];
   unchanged: string[];
+  /** 待恢复托管标记的模型列表，必须明确确认。 */
+  repaired: string[];
   changed: boolean;
   exists: boolean;
   empty: boolean;
@@ -101,7 +103,7 @@ export function assignmentChanges(baseline: AssignmentBaseline[], selectedIds: s
 
 export function removalImpacts(targets: PublicTarget[], disabledProviderIds: string[] = []): RemovalImpact[] {
   const disabled = new Set(disabledProviderIds);
-  return targets.flatMap(target => {
+  return targets.flatMap((target): RemovalImpact[] => {
     const summary = { targetId: target.id, name: target.name, tool: target.tool, path: target.path };
     if (!target.receipt) {
       const mayBeAffected = target.legacySyncedVersion !== null || target.desiredModels.some(model => disabled.has(model.providerId));

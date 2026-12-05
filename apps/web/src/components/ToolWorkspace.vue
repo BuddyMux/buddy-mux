@@ -22,6 +22,7 @@ const error = ref('');
 const ownershipIssue = ref<{ targetId: string; details: ModelOwnershipConflict; clear: boolean; phase: 'preview' | 'commit' } | null>(null);
 const plan = ref<TargetPreview | null>(null);
 const emptyConfirmed = ref(false);
+const repairConfirmed = ref(false); // 托管标记恢复确认
 const previewsBusy = ref('');
 const candidates = ref<Array<{ path: string; exists: boolean; format: 'valid' | 'missing' | 'invalid' | 'denied' }>>([]);
 const presets = ref<Array<{ tool: TargetTool; name: string; path: string; compatibility: string }>>([]);
@@ -31,7 +32,7 @@ const dirty = computed(() => JSON.stringify(serializeTargetDraft(draft.value)) !
 const conflict = computed(() => !!editingId.value && targets.value.find(target => target.id === editingId.value)?.revision !== sourceRevision.value);
 const planTarget = computed(() => targets.value.find(target => target.id === plan.value?.targetId));
 const blockedGateway = computed(() => props.state.gateway.state === 'running' && (!!props.state.gateway.configurationError || props.state.gateway.version !== props.state.versions.saved));
-const canCommit = computed(() => !!plan.value && !busy.value && !(plan.value.empty && !plan.value.exists) && (!(plan.value.empty && plan.value.removed.length) || emptyConfirmed.value) && (!blockedGateway.value || plan.value.clear));
+const canCommit = computed(() => !!plan.value && !busy.value && !(plan.value.empty && !plan.value.exists) && (!(plan.value.empty && plan.value.removed.length) || emptyConfirmed.value) && (!plan.value.repaired.length || repairConfirmed.value) && (!blockedGateway.value || plan.value.clear));
 
 function busyState(value: boolean) { busy.value = value; emit('busy-change', value || editor.value || !!plan.value); }
 async function loadPresets() {
@@ -95,7 +96,7 @@ async function save() {
 }
 async function previewTarget(id: string, clear = false) {
   if (busy.value || editor.value) return;
-  error.value = ''; ownershipIssue.value = null; emptyConfirmed.value = false; previewsBusy.value = id;
+  error.value = ''; ownershipIssue.value = null; emptyConfirmed.value = false; repairConfirmed.value = false; previewsBusy.value = id;
   busyState(true);
   try { plan.value = await api.post<TargetPreview>(`/api/targets/${encodeURIComponent(id)}/preview`, { clear }); }
   catch (cause) {
@@ -109,7 +110,7 @@ async function commit() {
   if (!canCommit.value || !plan.value) return;
   busyState(true); error.value = ''; ownershipIssue.value = null;
   try {
-    await api.post<AppState>(`/api/targets/${encodeURIComponent(plan.value.targetId)}/commit`, { approvalId: plan.value.approvalId, confirmEmpty: emptyConfirmed.value });
+    await api.post<AppState>(`/api/targets/${encodeURIComponent(plan.value.targetId)}/commit`, { approvalId: plan.value.approvalId, confirmEmpty: emptyConfirmed.value, confirmRepair: repairConfirmed.value });
     const clear = plan.value.clear;
     plan.value = null;
     notify(clear ? '已清理托管条目并停止管理；其他配置保留。' : '配置文件已确认更新；工具是否刷新仍需在客户端确认。');
@@ -176,7 +177,7 @@ defineExpose({ openTarget, previewTarget });
             <p class="mt-2 text-caption text-bm-secondary">错误码：CONFIG_CONFLICT</p>
           </div>
         </div>
-        <p v-if="target.tool === 'codebuddy-cn'" class="mt-3 text-caption leading-6 text-bm-secondary">本机 CodeBuddy 国内版 4.12.4 已实机验证可用；不代表仅支持此版本。项目级 .codebuddy/models.json 可覆盖用户配置；CodeBuddy 内编辑模型可能移除归属标记，后续同步会安全拒绝覆盖。</p>
+        <p v-if="target.tool === 'codebuddy-cn'" class="mt-3 text-caption leading-6 text-bm-secondary">本机 CodeBuddy 国内版 4.12.4 已实机验证可用；不代表仅支持此版本。项目级 .codebuddy/models.json 可覆盖用户配置；客户端编辑模型可能移除托管标记；有本目标历史回执且网关连接信息匹配时，可在预览中确认恢复，无需手改文件；证据不足时仍拒绝接管。</p>
         <div class="mt-4 flex flex-wrap gap-3"><UiButton variant="quiet" size="sm" :disabled="busy" @click="detach(target)">仅停止管理</UiButton><UiButton variant="danger-quiet" size="sm" :disabled="busy" @click="previewTarget(target.id, true)">清理托管项后退出…</UiButton></div>
       </article>
     </div>
@@ -206,6 +207,9 @@ defineExpose({ openTarget, previewTarget });
       <p v-if="state.gateway.state !== 'running'" class="bm-alert bm-alert--warning mt-4">网关未运行；可以写入配置，但工具暂时无法调用模型。</p>
       <p v-if="blockedGateway && !plan.clear" class="bm-alert bm-alert--warning mt-4">网关尚未确认使用最新配置，请先返回模型库重试更新。</p>
       <div class="mt-5 grid gap-3 sm:grid-cols-2"><section v-for="group in [{ label: '新增', values: plan.added }, { label: '移除', values: plan.removed }, { label: '更新', values: plan.updated }, { label: '保留不变', values: plan.unchanged }]" :key="group.label" class="rounded-control border border-bm-line p-3"><h3 class="text-ui font-semibold">{{ group.label }} {{ group.values.length }}</h3><ul class="mt-2 space-y-1"><li v-for="id in group.values" :key="id"><code class="bm-break-anywhere text-caption">{{ id }}</code></li></ul></section></div>
+      <section v-if="plan.repaired.length" class="bm-alert bm-alert--warning mt-4">
+        <div><h3 class="font-semibold">恢复托管标记 {{ plan.repaired.length }} 项</h3><p class="mt-2">这些模型有本目标写入回执，且模型 ID、本机网关地址和凭据一致，可能由客户端编辑丢失标记。确认后会恢复归属并按上方预览更新或移除；客户端对托管字段的修改会被当前模型库覆盖，其他字段保留。</p><ul class="mt-2"><li v-for="id in plan.repaired" :key="id"><code class="bm-break-anywhere">{{ id }}</code></li></ul><label class="mt-3 flex items-start gap-2"><input v-model="repairConfirmed" type="checkbox" :disabled="busy" class="mt-1" /><span>确认这些是本目标原先托管的模型，允许恢复标记并执行本次预览。</span></label></div>
+      </section>
       <p v-if="!plan.changed" class="mt-4 text-ui text-bm-secondary">当前文件没有模型或名单差异。确认只记录核对回执，不重写文件。</p>
       <p v-if="plan.empty && !plan.exists" class="bm-alert bm-alert--warning mt-4">没有模型且目标文件不存在，不会创建空文件。请返回分配模型。</p>
       <label v-if="plan.empty && plan.removed.length" class="mt-5 flex items-start gap-2 text-ui text-bm-danger"><input v-model="emptyConfirmed" type="checkbox" :disabled="busy" class="mt-1" /><span>确认移除此目标的全部 {{ plan.removed.length }} 个托管模型，其他条目保留{{ plan.clear ? '，然后停止管理此目标' : '' }}。</span></label>

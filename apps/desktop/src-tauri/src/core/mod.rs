@@ -1,0 +1,13 @@
+//! Rust 业务内核（业务核心模块集合）
+pub mod credentials;
+pub mod discovery;
+pub mod errors;
+pub mod gateway;
+pub mod hash;
+pub mod http;
+pub mod models;
+pub mod protocol;
+pub mod repository;
+pub mod routing;
+pub mod service;
+pub mod targets;

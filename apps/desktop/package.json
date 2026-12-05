@@ -1,19 +1,15 @@
 {
   "name": "@buddymux/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "BuddyMux 桌面 APP：窗口+托盘，由 APP 进程用自带 Node 拉起管理服务与网关（ADR-011）",
-  "main": "src/main.mjs",
+  "description": "BuddyMux 桌面 APP：Tauri Rust Host + 系统 WebView，含托盘与进程内网关（ADR-013）",
   "scripts": {
-    "start": "NODE_OPTIONS=\"--import tsx\" electron src/main.mjs",
-    "icons": "node scripts/make-tray-icons.mjs"
-  },
-  "dependencies": {
-    "@buddymux/server": "workspace:*"
+    "dev": "node scripts/dev.mjs",
+    "build": "tauri build",
+    "icons": "tauri icon assets/app-icon.png --output src-tauri/icons"
   },
   "devDependencies": {
-    "electron": "45.4.1",
-    "tsx": "4.23.15"
+    "@tauri-apps/cli": "^2.0.0"
   }
 }

@@ -1,4 +1,4 @@
-import { capabilitiesSchema, capabilityFieldsSchema, codeSchema, providerInputSchema, providerUpdateSchema, routeInputSchema, type Capabilities, type CapabilityKey, type CapabilitySource, type CapabilitySources, type DiscoveredModel, type ModelRoute, type ProviderInput, type ProviderUpdate, type PublicProvider, type RouteInput, type UaClientId, type Versions } from '@buddymux/contracts';
+import { capabilitiesSchema, capabilityFieldsSchema, codeSchema, providerInputSchema, providerUpdateSchema, routeInputSchema, type Capabilities, type CapabilityKey, type CapabilitySource, type CapabilitySources, type DiscoveredModel, type ModelRoute, type ProviderInput, type ProviderUpdate, type PublicProvider, type RouteInput, type Versions } from '@buddymux/contracts';
 import type { AppState } from './api';
 import { confirm } from './feedback';
 
@@ -125,18 +125,33 @@ export function mappingErrors(rows: ModelMapping[], existing: ModelRoute[]): str
   });
 }
 
-export interface ProviderDraft { code: string; name: string; endpoint: string; protocol: 'chat' | 'responses'; enabled: boolean; uaAllowlist: UaClientId[]; apiKey: string; replaceHeaders: boolean; headers: { name: string; value: string }[] }
+export interface ProviderDraft { code: string; name: string; endpoint: string; protocol: 'chat' | 'responses'; enabled: boolean; uaAllowlist: string[]; apiKey: string; replaceHeaders: boolean; headers: { name: string; value: string }[] }
 export function providerDraft(provider?: PublicProvider | null): ProviderDraft {
   return { code: provider?.code ?? '', name: provider?.name ?? '', endpoint: provider?.endpoint ?? '', protocol: provider?.protocol ?? 'chat', enabled: provider?.enabled ?? true, uaAllowlist: [...(provider?.uaAllowlist ?? [])], apiKey: '', replaceHeaders: false, headers: [] };
 }
 
+// 自定义 UA 候选设置函数：已有自定义项原位替换，没有则插到首位，避免编辑改变实际出站 UA。
+export function setCustomUaCandidate(allowlist: readonly string[], value: string, presetIds: ReadonlySet<string>): string[] {
+  const next = [...allowlist];
+  const index = next.findIndex(entry => !presetIds.has(entry));
+  if (index >= 0) next[index] = value.trim();
+  else next.unshift(value.trim());
+  return next;
+}
+
+// 自定义 UA 候选移除函数：只移除自定义候选，保留预设候选及其顺序。
+export function removeCustomUaCandidate(allowlist: readonly string[], presetIds: ReadonlySet<string>): string[] {
+  return allowlist.filter(entry => presetIds.has(entry));
+}
+
 export function serializeProvider(draft: ProviderDraft, editing: boolean, originalApiKey = ''): ProviderInput | ProviderUpdate {
-  const input: Record<string, unknown> = { name: draft.name.trim(), endpoint: draft.endpoint.trim(), protocol: draft.protocol, enabled: draft.enabled, uaAllowlist: [...draft.uaAllowlist] };
+  const uaAllowlist = draft.uaAllowlist.map(value => value.trim()).filter(Boolean);
+  const input: Record<string, unknown> = { name: draft.name.trim(), endpoint: draft.endpoint.trim(), protocol: draft.protocol, enabled: draft.enabled, uaAllowlist };
   if (!editing) input.code = draft.code;
   if (!editing || draft.apiKey !== originalApiKey) input.apiKey = draft.apiKey;
   if (draft.replaceHeaders) {
     const names = draft.headers.map(header => header.name.trim().toLowerCase());
-    if (names.includes('user-agent')) throw new Error('User-Agent 由客户端透传白名单管理，请移除同名自定义请求头。');
+    if (names.includes('user-agent')) throw new Error('User-Agent 由出站客户端 UA 设置管理，请移除同名自定义请求头。');
     if (new Set(names).size !== names.length) throw new Error('请求头名称不能重复');
     input.headers = Object.fromEntries(draft.headers.map(header => [header.name.trim(), header.value]));
   }

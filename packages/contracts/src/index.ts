@@ -72,32 +72,38 @@ export type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
 export const uaClientSchema = z.enum(['dsh', 'opencode', 'zcode', 'codex', 'claude', 'hermes', 'openminis', 'workbuddy', 'cursor']);
 export type UaClientId = z.infer<typeof uaClientSchema>;
 export const uaClients = {
-  dsh: { label: 'DeepSeek Harness', prefix: 'deepseek-harness/' },
-  opencode: { label: 'OpenCode', prefix: 'opencode/' },
-  zcode: { label: 'ZCode', prefix: 'ZCode/' },
-  codex: { label: 'Codex CLI', prefix: 'codex_cli_rs/' },
-  claude: { label: 'Claude Code', prefix: 'claude-cli/' },
-  hermes: { label: 'Hermes Agent', prefix: 'HermesAgent/', note: '仅部分内置路由发送' },
-  openminis: { label: 'OpenMinis', prefix: 'Minis/' },
-  workbuddy: { label: 'WorkBuddy', prefix: 'WorkBuddy/', note: '桌面版默认，有例外' },
-  cursor: { label: 'Cursor', prefix: 'Cursor/', note: '桌面版自定义 API 实录' },
-} as const satisfies Record<UaClientId, { label: string; prefix: string; note?: string }>;
-const uaAllowlistSchema = z.array(uaClientSchema).max(uaClientSchema.options.length)
-  .refine(ids => new Set(ids).size === ids.length, '客户端不能重复');
-export const buddyMuxUserAgent = 'BuddyMux/0.1.0';
+  dsh: { label: 'DeepSeek Harness', prefix: 'deepseek-harness/', ua: 'deepseek-harness/0.2.3-alpha.3 (+https://github.com/deepseek-ai/deepseek-harness)', note: '源码格式，版本取公开包元数据' },
+  opencode: { label: 'OpenCode', prefix: 'opencode/', ua: 'opencode/2.4.3', note: 'v1 源码格式；v2 使用 opencode/channel/version/name' },
+  zcode: { label: 'ZCode', prefix: 'ZCode/', ua: 'ZCode/3.11.2', note: '本机官方包记录' },
+  codex: { label: 'Codex CLI', prefix: 'codex_cli_rs/', ua: 'codex_cli_rs/0.172.0', note: '真实 CLI 还会带系统和终端信息；此项为兼容前缀形式' },
+  claude: { label: 'Claude Code', prefix: 'claude-cli/', ua: 'claude-cli/2.1.332 (external, cli)', note: 'npm 最新版本 + 官方常见 USER_TYPE' },
+  hermes: { label: 'Hermes Agent', prefix: 'HermesAgent/', ua: 'HermesAgent/0.13.0', note: 'GitHub 版本；仅部分 Provider 默认发送' },
+  openminis: { label: 'OpenMinis', prefix: 'Minis/', ua: 'Minis/1.10', note: '源码格式还带平台信息；上游按前缀识别时可用' },
+  workbuddy: { label: 'WorkBuddy', prefix: 'WorkBuddy/', ua: 'WorkBuddy/5.11.3', note: '本机官方包记录' },
+  cursor: { label: 'Cursor', prefix: 'Cursor/', ua: 'Cursor/1.0.0', note: '仅第三方记录；精确值请用自定义 UA' },
+} as const satisfies Record<UaClientId, { label: string; prefix: string; ua: string; note?: string }>;
+export const uaTargetSchema = z.string().trim().min(1).max(512)
+  .refine(value => !/[\r\n\0]/.test(value), '客户端标识不能包含控制字符');
+export type UaTarget = z.infer<typeof uaTargetSchema>;
+const uniqueUaTargets = <T extends z.ZodType<string>>(schema: T) => z.array(schema)
+  .refine(values => new Set(values).size === values.length, '客户端标识不能重复');
+const uaAllowlistSchema = uniqueUaTargets(uaTargetSchema).max(uaClientSchema.options.length);
+export const buddyMuxUserAgent = 'BuddyMux/0.2.0';
 
-export function resolveUserAgent(provider: Pick<Provider, 'uaAllowlist'>, incoming?: string): string {
-  if (!incoming?.trim()) return buddyMuxUserAgent;
-  const allowed = provider.uaAllowlist;
-  if (!allowed?.length) return incoming;
-  const product = incoming.trimStart().split(/\s/, 1)[0].toLowerCase();
-  return allowed.some(id => {
-    const prefix = uaClients[id].prefix.toLowerCase();
-    return product.length > prefix.length && product.startsWith(prefix);
-  }) ? incoming : buddyMuxUserAgent;
+export function resolveUaTarget(target?: string): string {
+  const value = target?.trim();
+  if (!value) return '';
+  const parsed = uaClientSchema.safeParse(value.toLowerCase());
+  return parsed.success ? uaClients[parsed.data].ua : value;
 }
 
-const providerHeadersSchema = headersSchema.refine(headers => !Object.keys(headers).some(name => name.toLowerCase() === 'user-agent'), 'User-Agent 由 Provider 的客户端透传策略管理');
+export function resolveUserAgent(provider: Pick<Provider, 'uaAllowlist'>, incoming?: string): string {
+  const target = resolveUaTarget(provider.uaAllowlist?.find(Boolean));
+  if (target) return target;
+  return incoming?.trim() || buddyMuxUserAgent;
+}
+
+const providerHeadersSchema = headersSchema.refine(headers => !Object.keys(headers).some(name => name.toLowerCase() === 'user-agent'), 'User-Agent 由 Provider 的出站客户端标识管理');
 export const providerInputSchema = z.strictObject({
   code: codeSchema,
   name: nonemptyString,

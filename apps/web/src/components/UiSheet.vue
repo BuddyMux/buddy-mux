@@ -9,7 +9,8 @@ withDefaults(defineProps<{
   placement?: 'center' | 'right';
   closeOnBackdrop?: boolean;
   showClose?: boolean;
-}>(), { width: '640px', placement: 'center', closeOnBackdrop: true, showClose: true });
+  layer?: 'default' | 'confirm';
+}>(), { width: '640px', placement: 'center', closeOnBackdrop: true, showClose: true, layer: 'default' });
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -21,10 +22,10 @@ function onOpenChange(value: boolean) {
 <template>
   <DialogRoot :open="open" @update:open="onOpenChange">
     <DialogPortal>
-      <DialogOverlay class="bm-sheet-overlay" />
+      <DialogOverlay class="bm-sheet-overlay" :class="layer === 'confirm' ? 'bm-sheet-overlay--confirm' : undefined" />
       <DialogContent
         class="bm-sheet"
-        :class="placement === 'right' ? 'bm-sheet--drawer' : 'bm-sheet--dialog'"
+        :class="[placement === 'right' ? 'bm-sheet--drawer' : 'bm-sheet--dialog', layer === 'confirm' ? 'bm-sheet--confirm' : undefined]"
         :style="{ '--bm-sheet-width': width }"
         @interact-outside="event => { if (!closeOnBackdrop) event.preventDefault() }"
         @escape-key-down="event => { if (!showClose) event.preventDefault() }"

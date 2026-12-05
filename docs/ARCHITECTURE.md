@@ -1,5 +1,13 @@
 # 架构与边界
 
+## 当前实现口径（2026-11-27）
+
+- 产品运行入口为 Tauri：Rust Host 承载管理内核与本机 HTTP 推理网关，Vue 管理界面通过 IPC 调用，不再作为 Node HTTP 管理页发布。下文 Node、Electron 和旧发布包章节属于架构演进记录，不作为当前运行指南。
+- 桌面仅使用 `buddymux.db` 保存配置及明文凭据；不再自动复制旧库、升级旧表结构、合并独立凭据库或读取旧钥匙串。已有主库须符合当前结构，凭据缺失直接拒绝启动；仅全新实例初始化网关令牌。
+- 保留初始化建表、事务、权限保护、SQLite 完整性设置与业务恢复点。已有工具目标和历史同步信息保留，但不再自动补建旧默认目标、不再以旧全局同步水位替代逐目标写入回执。
+- 根 `start`/`dev`/`desktop` 统一进入 Tauri 开发模式（实际数据目录，非隔离演示）；`build`/`build:app`/`desktop:build`/`release:local` 统一调用 Tauri 构建。Tauri 钩子先构建 Vue 产物；直接运行旧 CLI 的 start/service 拒绝执行，旧 Node 模块暂留供逻辑测试。
+- 当前实例的数据核验与切换尚未完成；自动化通过和 APP 可构建不代表真实数据已迁移。实际结果、备份及交互验收门禁见 `docs/PROGRESS.md` 的 2026-11-27 记录。
+
 ## ADR-001：本地 Web + 双进程
 管理服务持有 SQLite、凭据访问、模型发现、WorkBuddy 配置写入和 Web 静态托管。网关是 `fork()` 子进程，只有收到版本化完整快照后才接受推理请求；IPC 确认后才更新 appliedVersion。浏览器关闭不退出管理服务；总开关只控制网关。管理退出时停止子进程；父进程断开时子进程自停。
 
@@ -25,23 +33,23 @@ endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）�
 
 两种协议都：下游断开取消上游；禁自动跳转，防带密钥跨域。错误仅返回稳定脱敏信息，不把上游正文或系统凭据异常直接回显。停止时关闭新请求入口，排空在途，截止时间到后 abort。
 
-### Provider 的 User-Agent 透传
+### Provider 的出站 User-Agent 改写
 
-`uaAllowlist` 存在 SQLite 定义侧，不是凭据。旧库添加列前备份；旧定义缺字段与空数组等效。网关仅按入站 UA 的首个产品标识作大小写不敏感的前缀匹配，命中保留原值，不改版本或附加信息。空列表透传任何非空 UA；未匹配、缺失或管理服务发起的模型发现使用 `BuddyMux/0.1.0`。不合成其他客户端的 UA；通用自定义头不再接收 UA，旧凭据中的同名头保留但不发送。白名单不阻断请求，也不是身份验证；网关仍要求独立 Bearer。
+`uaAllowlist` 存在 SQLite 定义侧，不是凭据；字段名保留以兼容旧库。界面恢复为多选白名单：勾选该上游允许的客户端，BuddyMux 按勾选顺序取第一个有效项作为出站 UA，其余作为候选保留。选择预设时 **覆盖** CodeBuddy、SDK 或其他客户端发来的入站 UA；选择自定义时发送填写的完整值。自定义候选首次启用插到首位，之后编辑原位替换，不以预设在前、自定义在后的方式重建数组；取消勾选只移除候选并保留输入文本，避免普通编辑意外切换实际出站 UA。全部留空时透传非空入站 UA；入站缺失时使用 `BuddyMux/0.2.0`。推理请求与模型发现使用同一出站 UA。通用自定义头不接受 User-Agent，旧凭据中的同名头保留但不发送；网关仍要求独立 Bearer。此设置是兼容性标识，不是身份验证，也不等于伪造特定客户端的完整请求特征。
 
-| 可选客户端 | 识别前缀 | 证据与范围 |
+| 可选客户端 | 构造的出站 UA | 格式与版本依据 |
 | --- | --- | --- |
-| DeepSeek Harness | `deepseek-harness/` | [官方发送代码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm/src/attribution.ts) |
-| OpenCode | `opencode/` | 官方 [v1 模型请求](https://github.com/anomalyco/opencode/blob/v1.19.0/packages/opencode/src/session/llm/request.ts)、[v2 UA 定义](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/app.ts) |
-| ZCode | `ZCode/` | 本机官方包 3.11.2，`Resources/glm/zcode.cjs` 默认 Provider 请求头，可被配置覆盖 |
-| Codex CLI | `codex_cli_rs/` | [官方 CLI 默认 Originator 和 UA](https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/default_client.rs)，不泛化到其他 Codex 客户端 |
-| Claude Code | `claude-cli/` | [自定义端点实录](https://dev.to/peter_kelly_741c8f476225d/fun-monitoring-claude-code-1ind)，非官方协议承诺 |
-| Hermes Agent | `HermesAgent/` | [部分 Provider 的发送代码](https://github.com/NousResearch/hermes-agent/pull/21701/files)；[普通自定义端点](https://github.com/NousResearch/hermes-agent/blob/main/tests/agent/test_provider_attribution_headers.py) 可能只发通用 SDK UA，不据此匹配 |
-| OpenMinis | `Minis/` | 官方 [iOS](https://github.com/OpenMinis/OpenMinis/blob/main/src/ios/Shared/MinisUserAgent.swift) 和 [Android](https://github.com/OpenMinis/OpenMinis/blob/main/src/android/app/src/main/java/com/openminis/app/provider/UserAgentOverride.kt) |
-| WorkBuddy | `WorkBuddy/` | 本机桌面 5.11.3 官方包静态链路：`main/client-info-env.js` 注入产品名，CLI 共享 REST 层前置它；特殊模式可能省略 |
-| Cursor | `Cursor/` | [桌面自定义 API 实录](https://github.com/archestra-ai/archestra/issues/7375)，不泛化到 Cursor CLI |
+| DeepSeek Harness | `deepseek-harness/0.2.3-alpha.3 (+https://github.com/deepseek-ai/deepseek-harness)` | [官方源码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm/src/attribution.ts) 格式为 `product/version (+url)`，版本取公开包 0.2.3-alpha.3 |
+| OpenCode | `opencode/2.4.3` | [v1 模型请求](https://github.com/anomalyco/opencode/blob/v1.19.0/packages/opencode/src/session/llm/request.ts) 格式为 `opencode/version`；[v2 源码](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/app.ts) 为 `opencode/channel/version/name`，版本取 core 包 2.4.3 |
+| ZCode | `ZCode/3.11.2` | 本机官方包 3.11.2，`Resources/glm/zcode.cjs` 默认 Provider 请求头，可被配置覆盖 |
+| Codex CLI | `codex_cli_rs/0.172.0` | [官方源码](https://github.com/openai/codex/blob/main/codex-rs/login/src/auth/default_client.rs) 为 `originator/version (os; arch) terminal`；版本取 npm `0.172.0`，此处为兼容前缀形式 |
+| Claude Code | `claude-cli/2.1.332 (external, cli)` | 源码镜像格式为 `claude-cli/version (USER_TYPE)`；版本取 npm `@anthropic-ai/claude-code` 2.1.332 |
+| Hermes Agent | `HermesAgent/0.13.0` | [官方 PR](https://github.com/NousResearch/hermes-agent/pull/81321/files) 为 `HermesAgent/version`；版本取仓库记录 0.13.0，仅部分 Provider 默认发送 |
+| OpenMinis | `Minis/1.10` | [iOS](https://github.com/OpenMinis/OpenMinis/blob/main/src/ios/Shared/MinisUserAgent.swift) 和 [Android](https://github.com/OpenMinis/OpenMinis/blob/main/src/android/app/src/main/java/com/openminis/app/provider/UserAgentOverride.kt) 格式为 `Minis/version (platform; model)`；此处为兼容前缀形式 |
+| WorkBuddy | `WorkBuddy/5.11.3` | 本机桌面 5.11.3 官方包静态链路：`main/client-info-env.js` 注入产品名，CLI 共享 REST 层前置它；特殊模式可能省略 |
+| Cursor | `Cursor/1.0.0` | [桌面自定义 API 实录](https://github.com/archestra-ai/archestra/issues/7375)，仅第三方记录，精确值请用自定义完整 UA |
 
-以上为可识别的自然请求标识，不保证实际版本一定发送，也不是任一 Provider 的兼容性验收。
+预设是按公开格式和版本元数据构造的兼容值，不代表本机实际客户端版本；带平台、终端、渠道等动态字段的真实 UA 已压缩为可被上游前缀识别的稳定形式。上游若要求精确字节匹配，使用“自定义完整 UA”。这些值不构成任一 Provider 的兼容性验收。
 
 ## ADR-005：自动更新网关与目标级文件状态
 业务变更事务递增 savedVersion；运行中保存后自动发送最新快照，只有子进程回执后更新 appliedVersion；失败保留保存结果并显示独立重试入口，停止时不自启。显式启动与后台恢复均按恢复点语义执行（见 ADR-008），不再加载最新保存定义。常规流程没有独立「应用」步骤。
@@ -212,3 +220,35 @@ BuddyMux.app/
 - 产物为 **ad-hoc 签名**：本机可运行、Keychain 可访问，但未公证，首次打开需右键「打开」；正式分发须补 Developer ID 签名 + 公证 + 可能需 `com.apple.security.keychain-access-groups`。
 - `.app` 约 294MB、dmg 约 150MB（Electron 259M + 裁剪后依赖）。
 - 升级/卸载、登录自启偏好持久化随发布形态再设计；本 ADR 只保证首次安装后可运行、服务由 APP 自拉起。
+
+## ADR-013：纯 Rust + Tauri 全量重写（取代 ADR-010/011/012）
+
+**状态：采纳，分支 `refactor/tauri-app` 实施中。** 用户裁定删除 Electron 壳与本地管理 HTTP 服务：Tauri 承载界面与托盘，系统 WebView 呈现；业务逻辑、SQLite、凭据、目标投影与网关协议转换全部用 Rust 重写；只保留网关服务（本机推理端点）。ADR-010（Electron 选型）、ADR-011（Node 进程内起服务 + HTTP 管理页）、ADR-012（Electron 打包）随之作废，但 ADR-008 恢复点、ADR-009 期望状态/崩溃限次的产品语义继续有效。
+
+### 决策
+
+1. **Rust Host 为可靠性锚点**：`tauri::Builder` 掌管单实例、窗口生命周期（关窗隐藏、托盘常驻）、托盘（`TrayIconBuilder`）、退出编排；状态机与事件推送在 Rust 侧，前端不持有权威状态。
+2. **无 HTTP 管理平面**：Tauri 打包 `apps/web/dist` 静态资源，前端通过 `#[tauri::command]` + `invoke()` 调用后端；删除 Fastify `/api/*`、bootstrap token、HttpOnly cookie、CSRF 整套机制。管理页不再监听端口。
+3. **网关进程内化**：网关作为 Rust tokio task 监听回环推理端口，经 `Arc<Mutex<…>>` 与内核共享快照；不再 `fork()` Node 子进程和 Node IPC。恢复点、`gateway_desired`、崩溃限次恢复在新形态下保留语义。
+4. **零轮询**：网关状态变化由状态机主动 `emit` 事件；托盘直接刷新，前端 `listen` 订阅。禁止 `setInterval`/递归 `setTimeout` 拉取状态。
+5. **体积目标**：仅系统 WebView + Rust 二进制，去除 Chromium 与 Node 运行时，目标安装包 < 30MB（对比 Electron 269MB）。
+
+### 安全边界
+
+Tauri capabilities 只放行本 APP 命令；推理 Bearer 不进前端持久化。**2026-11-25 用户明确选择个人本机明文存储并要求合库**：桌面端 Provider API Key、自定义认证头和本机网关令牌存于 `buddymux.db` 的凭据表；Provider 定义、凭据变更及不再引用的旧凭据清理使用同一 SQLite 事务。恢复点只存引用，常规状态和配置导出不含凭据包。此决策取代 ADR-002 对桌面端的钥匙串约定；旧 TS CLI/server 仍使用系统凭据库。
+
+`buddymux.db` 使用 DELETE 回滚日志、FULL 同步与 secure_delete；专用数据目录权限 `0700`、数据库及启动时已存在的 journal/WAL/SHM 权限 `0600`，拒绝末级符号链接。权限不是加密，secure_delete 不保证抹除文件系统快照、SSD 或备份；同用户进程仍可能读取密钥。数据库、SQLite 日志及数据库备份均为敏感文件，不得当作脱敏配置分享或加入诊断附件。备份前退出应用并停止写入，私下保留整个数据目录及必要的 SQLite 伴生文件。
+
+现行桌面版本不迁移旧 `state.db` 或 `credentials.db`，不读取旧钥匙串，不修改这些旧数据。仅在全新实例初始化网关令牌；已有实例的令牌或当前配置、禁用 Provider、恢复点所需的凭据缺失或无效时明确报错，不轮换令牌或回退到旧存储。
+
+删去 HTTP 后，Host/Origin/CSRF 防护不再适用于管理平面，但推理端点的 Bearer 校验、回环监听、上游失败脱敏继续保留。
+
+### 2026-11-27 收尾：配置交换、归属恢复和异常数据
+
+- **配置交换保留**：导入/导出用于迁移 Provider 与模型定义，不是网关运行前置条件，也不是完整备份；不含凭据、工具目标、回执或运行状态。定义仍含端点与模型信息，分享前检查。设置页通过只读 IPC 导出，工具路径和回执统一逐目标展示。
+- **可确认的丢标记恢复**：补充 ADR-006 的拒绝策略。仅当本目标历史回执记录了模型 ID、文件中该 ID 唯一、`buddyMuxOwner`（托管归属标记）缺失/null/空串，且 URL 与本机网关凭据均匹配当前实例时，预览列出待恢复项；用户单独确认后才恢复并按本次投影更新/移除。不自动接管，没有回执、其他实例标记、畸形字段、重复 ID 或连接信息不匹配仍报脱敏冲突。普通更新、取消分配及清理都检查历史条目。备份保留修复前原文，提交持锁重核验文件摘要与归属证据。未知字段保留，托管字段仍以 BM 为准。客户端若同时改写连接信息或实例换端口，不在本轮恢复范围。
+- **异常数据不降级**：Rust 仓储逐行读取完整集合；Provider、模型路由及目标结构化字段损坏时返回 `DATABASE_READ_FAILED`（数据库读取或内容校验失败），不跳行、不默认空能力/全选/无回执；定义替换前校验已有定义与目标，失败不进入替换事务。提示要求退出、备份后检查或恢复，不暴露 SQL、原始数据或凭据，不自动修库。这是读取/反序列化保护，不声称覆盖全部业务语义或替代 SQLite 完整性检查。
+
+### 已知边界与门禁
+
+P0–P4 范围见 [迁移方案](plans/2026-11-24-tauri-full-rewrite.md)；实际测试和打包记录见 [PROGRESS](PROGRESS.md)。当前版本仍需真实实例备份及隔离核对、WebView 与托盘交互、release DMG 验收；正式签名、公证、升级卸载及 Windows/Linux 适配均未验证。

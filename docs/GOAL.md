@@ -1,6 +1,6 @@
 # BuddyMux 首版目标与验收
 
-状态：首版已批准实施，2026-11-20；2026-11-21 增量进入 WorkBuddy + CodeBuddy CN IDE 4.12.4 多工具接入。项目目录 `/Users/mac/WorkBuddy/BuddyMux`。
+状态：首版已批准实施，2026-11-20；2026-11-21 增量进入 WorkBuddy + CodeBuddy CN IDE 4.12.4 多工具接入。下文保留首版目标与当时的 Node/Web 验收口径；当前桌面形态以 [ADR-013](ARCHITECTURE.md#adr-013纯-rust--tauri-全量重写取代-adr-010011012) 和 [路线图](ROADMAP.md) 为准，旧启动命令不再适用。
 
 ## 目标
 用独立的本地 Web 工具管理任意 OpenAI Chat Completions 兼容 Provider；让 WorkBuddy 同时使用 `A/gpt-6.2-sol` 和 `B/gpt-6.2-sol`，网关按完整 alias 精确映射到各自真实上游模型。不依赖 OpenCode，不采用桌面壳。
@@ -15,7 +15,7 @@
 - [ ] 启用即发布：启用的路由进入网关与 WorkBuddy 同步配置；停止网关不删除条目。
 - [ ] 配置同步保留用户/未知字段，拒绝非自有同 ID 冲突；备份、锁、冲突检测、原子替换。
 - [ ] 正常保存自动更新运行中网关，失败单独重试；工具接入按目标分配、预览、确认写入与记录结果，不把文件写入等同客户端界面刷新。原WorkBuddy路径与owner幂等迁移，兼容水位不代表其他工具已更新。
-- [ ] 仅回环监听，管理 API 防 Host/Origin/跨站请求，推理接口要求本机 Bearer；秘密不入日志/SQLite/上游投影或常规状态；Provider 编辑可经受保护接口回填 API Key，默认隐藏、小眼睛切换显示，仅编辑内存暂存。
+- [ ] 仅回环监听，管理 API 防 Host/Origin/跨站请求，推理接口要求本机 Bearer；秘密不入日志、上游投影或常规状态；桌面端凭据明文存于 `buddymux.db`（2026-11-25 用户确认，见 ADR-013）；Provider 编辑可经受保护接口回填 API Key，默认隐藏、小眼睛切换显示，仅编辑内存暂存。
 
 ## 开发与交付边界
 日常 `pnpm start` 进入正常模式，允许配置用户自己的上游，使用系统凭据库，失败不得明文降级。启动与保存 Provider 不调用上游、不写 WorkBuddy 配置。开发使用 `pnpm dev`，也可用 `pnpm start --demo`：演示上游、临时 SQLite、内存演示凭据与临时 WorkBuddy 配置。

@@ -47,7 +47,7 @@ test('发现区分列表路径错误、鉴权拒绝和无效 JSON，不回显上
     await service.updateProvider(id, { endpoint: `${base}/v1` });
     assert.deepEqual(await service.discoverModels(id), { endpoint: `${base}/v1`, models: [{ id: 'qwen3:8b' }] });
     assert.equal(paths.at(-1), '/v1/models');
-    assert.equal(agents.at(-1), 'BuddyMux/0.1.0');
+    assert.equal(agents.at(-1), 'WorkBuddy/5.11.3');
   });
   for (const [label, prefix, code, message] of [
     ['凭据拒绝', '/auth', 'DISCOVERY_AUTH_FAILED', /401.*API Key/],

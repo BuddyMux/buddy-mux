@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { apiKeySchema, codeSchema, endpointSchema, uaClientSchema, uaClients, type PublicProvider } from '@buddymux/contracts';
+import { apiKeySchema, codeSchema, endpointSchema, resolveUaTarget, uaClientSchema, uaClients, type PublicProvider } from '@buddymux/contracts';
 import { api, parseAppState } from '../api';
-import { confirmDiscard, definitionChanged, errorMessage, providerDraft, serializeProvider } from '../model';
+import { confirmDiscard, definitionChanged, errorMessage, providerDraft, removeCustomUaCandidate, serializeProvider, setCustomUaCandidate } from '../model';
 import { notify } from '../feedback';
 import UiButton from './UiButton.vue';
 import UiCopyButton from './UiCopyButton.vue';
@@ -26,7 +26,27 @@ const dirty = computed(() => draft.apiKey !== loadedApiKey.value || draftWithout
 const busy = ref(false);
 const error = ref('');
 const fieldErrors = reactive<Record<string, string>>({});
-const uaOptions = uaClientSchema.options.map(id => ({ id, ...uaClients[id] }));
+const uaOptions = uaClientSchema.options.map(id => ({ id, note: '', ...uaClients[id] }));
+const uaPresetIds = new Set<string>(uaClientSchema.options);
+const uaCustomTargets = computed(() => draft.uaAllowlist.filter(value => !uaPresetIds.has(value)));
+// 自定义出站 UA 文本（customUaText）：取消勾选后仍保留输入，便于重新勾选时原样恢复。
+const customUaText = ref(uaCustomTargets.value[0] ?? '');
+const uaCustom = computed({
+  get: () => customUaText.value,
+  set: (value: string) => {
+    customUaText.value = value;
+    if (uaCustomTargets.value.length) draft.uaAllowlist = setCustomUaCandidate(draft.uaAllowlist, value, uaPresetIds);
+  },
+});
+const includeUaCustom = computed({
+  get: () => uaCustomTargets.value.length > 0,
+  set: (enabled: boolean) => {
+    draft.uaAllowlist = enabled
+      ? setCustomUaCandidate(draft.uaAllowlist, customUaText.value, uaPresetIds)
+      : removeCustomUaCandidate(draft.uaAllowlist, uaPresetIds);
+  },
+});
+const outboundUa = computed(() => draft.uaAllowlist.map(resolveUaTarget).find(Boolean) || '入站 UA（未配置改写）');
 const hasLegacyUa = computed(() => baseline.value?.headerNames.some(name => name.toLowerCase() === 'user-agent'));
 const showApiKey = ref(false);
 const keyLoading = ref(!!props.provider?.hasCredentials);
@@ -97,6 +117,7 @@ async function reloadLatest() {
   if (busy.value || !props.latest || !await confirmDiscard(dirty.value)) return;
   baseline.value = JSON.parse(JSON.stringify(props.latest)) as PublicProvider;
   Object.assign(draft, providerDraft(props.latest));
+  customUaText.value = draft.uaAllowlist.find(value => !uaPresetIds.has(value)) ?? '';
   loadedApiKey.value = '';
   initial.value = draftWithoutApiKey();
   void loadApiKey();
@@ -151,14 +172,24 @@ async function save() {
 
       <section class="bm-form-section">
         <fieldset aria-describedby="provider-ua-help">
-          <legend class="bm-field-label">客户端 UA 透传白名单</legend>
-          <p id="provider-ua-help" class="bm-field-help mt-1">不勾选则透传所有入站 UA；勾选后只透传匹配的客户端。未匹配、没有 UA 或由 BuddyMux 发起的模型发现请求使用 BuddyMux 自身 UA。此设置不是身份验证。</p>
+          <legend class="bm-field-label">上游客户端 UA 白名单</legend>
+          <p id="provider-ua-help" class="bm-field-help mt-1">勾选该上游允许的客户端。BuddyMux 按勾选顺序取第一个有效 UA 覆盖 CodeBuddy 等客户端发来的 UA，其余作为候选保留；模型发现使用同一 UA。启用自定义完整 UA 时它排到候选首位，之后编辑保持原位。全部留空则透传入站 UA。此设置不是身份验证。</p>
           <div class="mt-3 grid grid-cols-1 gap-x-3 sm:grid-cols-2">
-            <label v-for="option in uaOptions" :key="option.id" class="flex cursor-pointer items-center gap-2 py-2 min-h-11 text-caption">
-              <input v-model="draft.uaAllowlist" :value="option.id" type="checkbox" class="accent-bm-accent" />
-              <span>{{ option.label }} <code class="text-bm-secondary">{{ option.prefix }}</code><span v-if="'note' in option" class="bm-field-help block">{{ option.note }}</span></span>
+            <label v-for="option in uaOptions" :key="option.id" class="flex cursor-pointer items-start gap-2 py-2 min-h-11 text-caption">
+              <input v-model="draft.uaAllowlist" :value="option.id" type="checkbox" class="accent-bm-accent mt-1" />
+              <span class="min-w-0"><span class="font-medium">{{ option.label }}</span> <code class="text-bm-secondary break-all">{{ option.ua }}</code><span v-if="option.note" class="bm-field-help block break-words">{{ option.note }}</span></span>
             </label>
           </div>
+          <label class="flex cursor-pointer items-center gap-2 py-2 text-caption">
+            <input v-model="includeUaCustom" type="checkbox" class="accent-bm-accent" />
+            <span>自定义完整 UA</span>
+          </label>
+          <label v-if="includeUaCustom" class="bm-field mt-2">
+            <span class="bm-field-label">自定义出站 UA</span>
+            <input v-model="uaCustom" class="bm-input" maxlength="512" autocomplete="off" spellcheck="false" placeholder="例如 codex_cli_rs/0.172.0 (macOS 15.7; arm64)" />
+            <span class="bm-field-help">填写上游允许的完整请求头值；不含换行或控制字符。取消勾选只移除候选，保留此处文本；重新勾选后恢复为首位候选。</span>
+          </label>
+          <p class="bm-field-help mt-3 bm-break-anywhere">实际出站 UA：<code>{{ outboundUa }}</code></p>
         </fieldset>
       </section>
 
@@ -178,7 +209,7 @@ async function save() {
           <span v-if="keyError" class="bm-field-error" role="alert">{{ keyError }}<button type="button" class="ml-2 underline" @click="loadApiKey">重试</button></span>
         </div>
         <div class="mt-5 border-t border-bm-line pt-5"><h3>自定义请求头</h3><p class="bm-field-help">{{ baseline?.headerNames.length ? `已存名称：${baseline.headerNames.join('、')}。头值不会回显。` : '尚无已存自定义请求头。' }}</p>
-          <p class="bm-field-help">User-Agent 由客户端透传设置管理，不接受自定义值。<template v-if="hasLegacyUa">已保存的同名请求头不会发送。</template></p>
+          <p class="bm-field-help">User-Agent 由上方“出站客户端 UA”管理，不接受同名自定义请求头。<template v-if="hasLegacyUa">已保存的同名请求头不会发送。</template></p>
           <label class="mt-3 flex items-center gap-2 text-caption"><input v-model="draft.replaceHeaders" type="checkbox" class="accent-bm-accent" />{{ provider ? '整体替换已存请求头' : '配置请求头' }}</label>
           <p v-if="draft.replaceHeaders && provider" class="bm-field-help">只保存下面列出的头；空列表将清除已存自定义头，不影响 API Key。</p>
           <div v-if="draft.replaceHeaders" class="mt-4 space-y-3">

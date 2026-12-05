@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>BuddyMux 弹窗关闭隔离回归</title>
+  <div id="fixture"></div>
+  <script type="module">
+    import { createApp, h, nextTick, ref } from 'vue';
+    import UiConfirmHost from '../src/components/UiConfirmHost.vue';
+    import ProviderDialog from '../src/components/ProviderDialog.vue';
+    import RouteDrawer from '../src/components/RouteDrawer.vue';
+    import DiscoverDialog from '../src/components/DiscoverDialog.vue';
+    import { confirmState } from '../src/feedback.ts';
+    import '../src/styles.css';
+
+    const activeDialog = ref(''); // 当前隔离业务弹窗
+    const results = ref([]); // 浏览器回归结果
+    const running = ref(false); // 回归运行状态
+    const provider = { id: 'fixture-provider', code: 'fixture', name: '隔离上游', endpoint: 'http://127.0.0.1:1/v1', protocol: 'chat', enabled: true, headerNames: [], hasCredentials: false }; // 内存上游夹具
+    const route = { id: 'fixture-route', providerId: provider.id, alias: 'fixture/model', modelCode: 'model', upstreamModelId: 'model', name: '隔离模型', enabled: true, capabilities: { contextWindow: null, maxOutputTokens: null, inputModalities: ['text'], outputModalities: ['text'], tools: false, reasoning: false, reasoningEfforts: [], canDisableReasoning: false } }; // 内存模型夹具
+    const closeDialog = () => { activeDialog.value = ''; }; // 隔离关闭回执
+
+    createApp({
+      setup: () => () => h('main', { style: 'padding:32px' }, [
+        h('h1', '弹窗关闭隔离回归（不调用 IPC、不读写数据库）'),
+        ...['provider', 'route', 'discover'].map(kind => h('button', { 'data-open': kind, class: 'bm-button bm-button--soft bm-button--md', onClick: () => { activeDialog.value = kind; } }, `打开 ${kind}`)),
+        h('button', { 'data-run': '', class: 'bm-button bm-button--primary bm-button--md', disabled: running.value, onClick: runTests }, '运行关闭回归'),
+        h('pre', { 'data-results': '', 'data-running': String(running.value) }, results.value.join('\n')),
+        activeDialog.value === 'provider' ? h(ProviderDialog, { provider: null, latest: null, mode: 'real', defaultEndpoint: '', existingCodes: [], onClose: closeDialog }) : null,
+        activeDialog.value === 'route' ? h(RouteDrawer, { route, latest: route, onClose: closeDialog }) : null,
+        activeDialog.value === 'discover' ? h(DiscoverDialog, { provider, routes: [], mode: 'real', manual: true, onClose: closeDialog }) : null,
+        h(UiConfirmHost),
+      ]),
+    }).mount('#fixture');
+
+    async function settle() { // 等待 Vue、Teleport 与 Reka 注册/清理完成
+      await nextTick();
+      for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
+      await nextTick();
+    }
+    function check(condition, message) { // 浏览器断言
+      if (!condition) throw new Error(message);
+    }
+    function businessDialog() { // 当前业务弹窗内容
+      return [...document.querySelectorAll('[role="dialog"]')].find(element => !element.textContent.includes('放弃未保存的更改？'));
+    }
+    function confirmationDialog() { // 放弃更改确认层
+      return [...document.querySelectorAll('[role="dialog"]')].find(element => element.textContent.includes('放弃未保存的更改？'));
+    }
+    function buttonByText(root, text) { // 按钮文本定位
+      return [...root.querySelectorAll('button')].find(button => button.textContent.trim() === text);
+    }
+    async function editDraft(kind) { // 只修改内存草稿，不保存或请求上游
+      const dialog = businessDialog();
+      const input = dialog.querySelector(kind === 'provider' ? '[name="name"]' : kind === 'route' ? '[name="contextWindow"]' : 'textarea');
+      check(input, `${kind} 缺少草稿输入框`);
+      input.value = kind === 'route' ? '4096' : kind === 'provider' ? '未保存名称' : 'fixture-model';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    }
+    async function requestClose(entrance) { // 触发各关闭入口
+      const dialog = businessDialog();
+      if (entrance === 'escape') dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else if (entrance === 'backdrop') {
+        const overlay = [...document.querySelectorAll('.bm-sheet-overlay')].at(-1);
+        overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 0 }));
+        overlay.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'mouse', button: 0 }));
+        overlay.click();
+      } else if (entrance === 'close') dialog.querySelector('[aria-label="关闭"]').click();
+      else {
+        const button = [...dialog.querySelectorAll('footer button')].find(element => /取消|放弃|关闭/.test(element.textContent));
+        check(button, '缺少取消/放弃/关闭按钮');
+        button.click();
+      }
+      await settle();
+    }
+    async function verifyConfirmation() { // 视觉层必须与交互栈顶一致
+      const dialog = confirmationDialog();
+      check(confirmState.open && dialog, '未显示放弃确认');
+      const button = buttonByText(dialog, '放弃更改');
+      const bounds = button.getBoundingClientRect();
+      const top = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      check(button.contains(top), '确认按钮被业务弹窗遮挡，视觉层与交互层不一致');
+      check(dialog.contains(document.activeElement), '焦点未进入确认层');
+    }
+    async function verifyClosed() { // 关闭后不可遗留遮罩或全局指针锁
+      check(!activeDialog.value && !confirmState.open, '业务弹窗仍打开');
+      check(!document.querySelector('[role="dialog"]') && !document.querySelector('.bm-sheet-overlay'), '遗留弹窗/遮罩');
+      check(document.body.style.pointerEvents !== 'none', '遗留 body 指针锁');
+    }
+    async function runTests() { // 浏览器交互回归入口
+      if (running.value) return;
+      running.value = true;
+      results.value = [];
+      try {
+        for (const entrance of ['close', 'cancel', 'escape', 'backdrop']) {
+          activeDialog.value = 'provider';
+          await settle();
+          await requestClose(entrance);
+          await verifyClosed();
+          results.value.push(`PASS 干净 Provider · ${entrance}`);
+        }
+        for (const kind of ['provider', 'route', 'discover']) {
+          for (const entrance of ['close', 'cancel', 'escape', 'backdrop']) {
+            activeDialog.value = kind;
+            await settle();
+            await editDraft(kind);
+            await requestClose(entrance);
+            await verifyConfirmation();
+            buttonByText(confirmationDialog(), '继续编辑').click();
+            await settle();
+            check(activeDialog.value === kind && !confirmState.open, '取消确认未保留业务草稿');
+            await requestClose(entrance);
+            await verifyConfirmation();
+            confirmationDialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            await settle();
+            check(activeDialog.value === kind && !confirmState.open, '确认层 Esc 未返回编辑');
+            await requestClose(entrance);
+            await verifyConfirmation();
+            confirmationDialog().querySelector('[aria-label="关闭"]').click();
+            await settle();
+            check(activeDialog.value === kind && !confirmState.open, '确认层关闭按钮未返回编辑');
+            await requestClose(entrance);
+            await verifyConfirmation();
+            buttonByText(confirmationDialog(), '放弃更改').click();
+            await settle();
+            await verifyClosed();
+            results.value.push(`PASS 脏草稿 ${kind} · ${entrance} · 继续编辑/Esc/×/确认放弃`);
+          }
+        }
+        results.value.push('DONE 16 项浏览器关闭回归通过');
+      } catch (error) {
+        results.value.push(`FAIL ${error.message}`);
+      } finally {
+        running.value = false;
+      }
+    }
+  </script>
+</html>

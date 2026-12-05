@@ -1,6 +1,6 @@
 {
   "name": "@buddymux/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@buddymux/contracts": "workspace:*",
+    "@tauri-apps/api": "^2.0.0",
     "reka-ui": "^2.11.0",
     "vue": "3.5.45"
   },

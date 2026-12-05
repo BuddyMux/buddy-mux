@@ -1,5 +1,180 @@
 # 实施记录
 
+## 2026-12-05 · Tauri dev 开发实例隔离
+
+- `apps/desktop` 的 `dev` 脚本改为 `scripts/dev.mjs`，依次加载 `.env`、`.env.dev`、`.env.local`（后者覆盖前者）；除隔离参数外，继承当前进程环境。`BUDDYMUX_DATA_DIR`、`WORKBUDDY_CONFIG_DIR`、`BUDDYMUX_GATEWAY_PORT` 只取这些文件中的显式设置，否则强制使用开发默认值，避免 shell 全局变量将开发实例重定向到真实数据。
+- 默认隔离数据根为仓库 `.data/tauri-dev`，WorkBuddy 目标为其下 `workbuddy/models.json`，网关端口 `12323`；开发 bundle 标识覆写为 `com.buddymux.desktop.dev`，窗口标题标注开发隔离。正式 build 配置与正式版默认 `com.buddymux.desktop`、`~/Library/Application Support/BuddyMux`、`~/.workbuddy/models.json`、端口 `12322` 均不变。
+- 开发脚本拒绝选中正式数据目录、正式 WorkBuddy 目标或端口 `12322`。相对 env 路径按 BuddyMux 根目录解析。`.env*` 当前支持普通 `KEY=value`、可选 `export`、单/双引号和行尾注释；不支持多行值或变量插值。
+- 验证：`node --check apps/desktop/scripts/dev.mjs` 通过；`pnpm --filter @buddymux/desktop dev -- --print-dev-config` 输出隔离 bundle ID、数据目录、WorkBuddy 路径及端口；把正式数据目录放入 shell 环境的验证仍输出安全的开发默认目录。`ReadLints` 对 `apps/desktop/package.json` 与脚本无诊断。Tauri `--config` 参数已用 `tauri dev --help` 确认为官方支持的配置合并入口；本轮未启动完整 Rust GUI，也未验证 `.env` 中自定义覆盖或同时运行两实例。
+
+## 2026-12-01 · 修复自定义 UA 候选顺序评审点
+
+- 评审点：编辑自定义 UA 时原 setter 按“预设在前、自定义追加到最后”重建 `uaAllowlist`，若自定义原本排在预设之前，首个有效候选会从自定义变为预设，实际出站 UA 被意外切换；取消再勾选还会丢失输入文本。认定为有效的 P2，不是误报。
+- 设计取舍：不把自定义与预设改成互斥模式。实际出站值只能有一个，但 `uaAllowlist` 是多选候选池；互斥会丢掉其余候选，也不符合此前确认的多选白名单语义。改为：自定义首次启用插到候选首位，之后编辑原位替换，取消勾选只移除候选并保留输入文本，重新勾选恢复为首位。新增纯函数 `setCustomUaCandidate`（自定义 UA 候选设置函数）与 `removeCustomUaCandidate`（自定义 UA 候选移除函数）承载顺序规则；前端帮助文案和架构/UI 文档同步说明。
+- 验证：`node scripts/test.mjs apps/web/test/model.test.ts` **23/23 通过**；`node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit` 退出 0；根 `node scripts/test.mjs` **259/259 通过**；`cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` **44/44 通过**（另一个 bin/doc test 目标 0 项）；改动 TS/Vue 文件 IDE 诊断 0。组件挂载测试框架未引入，候选顺序由纯函数单测覆盖，设置器接线经阅读核对，不冒充已做 GUI 点击验证。
+- 打包：`node scripts/build-app.mjs` 完成 Vite 与 Rust release 构建并生成 `.app`，但首次 dmg 阶段因沙箱注入的 `grep` shim 不支持 `bundle_dmg.sh` 的 `--color=never` 而失败，并遗留挂载中的中间镜像。强制卸载残留镜像、清理临时文件后，只对 `target/.../bundle/dmg/bundle_dmg.sh` 这个生成产物把两处 `grep` 改为绝对路径 `/usr/bin/grep`，源码脚本未改；用该脚本重建 dmg。`.app` 以 `codesign --force --deep --sign - --identifier com.buddymux.desktop` 重签，`codesign --verify --deep --strict` 通过；签名后再次重建 dmg，脚本输出确认 `Making link to Applications dir`，`hdiutil verify` 通过。最终产物 `apps/desktop/src-tauri/target/release/bundle/dmg/BuddyMux_0.2.0_aarch64.dmg`，SHA-256 `00d718eb5570043ff34f08c23ca36ac8c768ba491fedc8434f804fbcc40243d2`。未安装、未启动 GUI、未连接真实上游，用户安装后的实机确认仍待进行。
+
+## 2026-11-30 · 修正 Provider UA 为出站改写
+
+- 用户澄清产品语义：Provider 选择一个上游允许的客户端后，BuddyMux 应把 CodeBuddy、SDK 等入站 UA **改写**为该客户端 UA，而不是要求客户端先发对应 UA。此前实现是“入站 UA 白名单筛选”，未命中即发送 `BuddyMux/0.2.0`；这是功能实现错误，不是上游检测差异的证据。
+- 历史定位：现有记录显示 2026-11-21 明确“移除固定的第三方 UA，改为透传白名单”；2026-11-24 产品版本统一升 0.2.0 并沿用该实现。工作区没有 0.1.0 源码可直接逐行确认，不能把“0.1.0 正确”写成已复核事实。
+- 修正：共享契约保留 `uaAllowlist` 字段名兼容旧库并恢复多选白名单；按勾选顺序取第一个有效项作为出站 UA，其余候选保留。预设 ID 按公开源码格式和版本元数据构造 UA，支持自定义完整 UA；推理和模型发现都使用同一出站 UA；设置目标时没有入站 UA 也照常改写；未配置时透传入站 UA，缺失时才用 BuddyMux。Rust 网关显式跳过历史同名 UA 凭据头，避免重复 User-Agent。
+- 补充调查：联网核对 Codex、OpenCode、DeepSeek Harness、OpenMinis、Hermes、Claude Code 的公开源码/版本元数据。此前填的 `1.0.0/2.0.0` 是占位，不是真实版本；现已改为源码格式加可核实版本，带平台/终端/渠道动态字段的真实 UA 压缩为上游前缀可识别的稳定形式。ZCode/WorkBuddy 使用本机包记录，Cursor 仍仅第三方记录并提示用自定义完整 UA。
+- 验证：TypeScript 全量 **258/258 通过**，Rust 全量 **44/44 通过**，前端 `tsc --noEmit` 通过，改动文件 0 IDE 诊断。Tauri release `.app` 与 dmg 构建成功；`.app` ad-hoc 重签后 `codesign --verify --deep --strict` 通过。dmg 使用 Tauri 自带 `bundle_dmg.sh` 重建，脚本输出确认创建 `/Applications` 拖放链接，`hdiutil verify` 通过，SHA-256 `1aeb30068aeadff8bff272f809548c77d82238fb80e5a99a7f8a56ef91842fb3`。未安装、未启动新 GUI、未连接真实上游；用户安装后的实机确认仍待进行。
+
+## 2026-11-27 · 人工验收前收尾
+
+### 功能判断与修改
+
+- 配置导入/导出不是网关运行必需条件，但保留作 Provider/模型定义迁移；不是完整备份，不含凭据、目标、回执或运行状态。修复设置页误用 POST 导出导致 IPC 前失败，新增从实际设置页导出函数提取请求并验证 IPC 命令的回归；不将源码契约检查冒充点击按钮的 GUI 验收。
+- 客户端编辑丢失 `buddyMuxOwner`（托管归属标记）不再一律要求手改文件：有本目标历史回执、唯一模型 ID、当前网关 URL 与凭据匹配且标记缺失/null/空串时，预览列出恢复项，必须另勾选确认；后端也强制检查确认。确认后按本次投影恢复并更新或移除，原文备份保留修复前字节，未知字段保留。没有历史、不同实例标记、畸形标记、重复 ID 或连接指纹变化仍拒绝。取消分配与清理同时核验历史条目，避免归属变化被静默遗漏。当前不支持客户端同时修改连接信息或换网关端口后的自动恢复。
+- 仓储取消 Provider/路由的静默跳行；请求头元数据、白名单、未知协议、能力/来源、目标分配/回执损坏不再默认空值、全选或无历史。公开 `DATABASE_READ_FAILED`（数据库读取或内容校验失败）提示，不输出原始内容/SQL。定义替换前核验已有定义和目标，失败不进入替换事务，坏记录与保存水位保留。不是自动修库，也不声称覆盖全部业务语义。
+- 设置页改为凭据明文共库、Tauri IPC 事实；移除旧 HTTP 管理地址、CLI 同步路径和全局 WorkBuddy 回执，统一引导「工具接入」。
+- 整理用户指定的 `logs/20261127/验收步骤.md`：恢复 Markdown 标题/命令/表格/清单，补齐三终端操作、归属恢复确认、安全失败及独立真实数据切换门禁；人工项目保持未执行。
+
+### 实际验证与未验证
+
+- 最终 `cargo test --offline --locked`：**44 通过、0 失败**，新增 4 项覆盖完整归属恢复/拒绝/清理及数据库异常不丢行、不改版本。首轮严格协议解析误用了对外协议名而非库内合法 `chat`，修正后复验通过；新增测试类型名误写导致一次编译失败，修正为实际模型路由类型后全绿。没有跳过或排除失败测试。
+- 根目录 `node scripts/test.mjs`：**258 通过、0 失败**（本轮新增设置页 2 项）；已有依赖 `./node_modules/.bin/tsc --noEmit -p apps/web/tsconfig.json` 通过；本轮源码 IDE 诊断为 0。
+- 最终 `node scripts/build-app.mjs --debug --bundles app -- --offline --locked` 通过；产物 `apps/desktop/src-tauri/target/debug/bundle/macos/BuddyMux.app`，约 **52.58 MiB**。Vite 仍有既有 Tauri API 静态/动态混合导入分块警告，不阻断构建。
+- 未打开/安装 APP，未做窗口/托盘/剪贴板或实际恢复确认交互；未重打 release DMG、正式签名或公证。未读写真实运行数据库/客户端配置、未调用真实上游、未执行 Git 或安装依赖。辅助只读调查不计为独立复核通过。
+
+## 2026-11-27 · P4 清理复查
+
+- 保留现行 Tauri 打包入口 `scripts/build-app.mjs`。移除未使用的 `tsconfig.release.json` 和旧 CLI 的 launchd 实现，封堵无参数仍能进入旧管理服务的路径。`doctor` 保留，只报告环境和建议路径；旧 Node 管理与网关模块保留作历史回归，不是第二条产品运行链。
+- `node scripts/test.mjs`：清理后 **256 通过、0 失败**；退役的 launchd 契约测试移除，新增无参数拒绝用例。未重打 release DMG，也未启动应用或核验真实数据。
+- 清理并复核三个失败打包遗留的中间镜像及三个 Rust 测试夹具；不删除 `releases/` 下的用户产物、正式安装包、真实数据库或来源未确认的临时数据。
+
+## 2026-11-27 · Tauri 关键修复与旧兼容收口
+
+### 任务状态
+
+| 项目 | 状态 | 本轮结果 |
+|---|---|---|
+| 数据保护边界 | 已确定 | 不操作真实库、钥匙串和客户端配置；实例切换单独验收 |
+| 目标增删改卡死 | 已完成 | 命令进入写队列，释放目标锁后读取回执并发布状态事件；覆盖成功及修订冲突 |
+| 能力发现与网关停止 | 已完成 | 默认值不冒充目录证据；恢复 Ollama 上下文、视觉、工具与思考声明读取；挂起的错误正文可被停止取消 |
+| 旧数据库兼容 | 代码已收口 | 移除旧库复制、结构升级、独立凭据合并与钥匙串迁移；仅新实例创建令牌，已有实例缺失或无效令牌明确失败 |
+| 默认目标与全局同步 | 已完成 | 不再自动补建旧默认目标；逐目标写入只记录真实回执，不再更新旧全局同步水位；现有目标及历史水位仍可读取 |
+| 桌面入口 | 已完成 | 根启动、构建与本机发布入口统一到 Tauri；直接运行旧 CLI 的 start/service 明确拒绝；旧模块暂留作历史逻辑回归，不是第二条产品运行链 |
+| 自动化验收 | 已完成 | Rust 40/40、Node 263/263、前端类型检查与 macOS debug APP 打包通过 |
+| 桌面交互及真实实例切换 | 未完成 | 本轮未打开 APP、未核验或备份真实数据，不声称已完成迁移 |
+
+### 数据与构建约束
+
+- 保留新库建表、事务、目录与文件权限、外键、完整同步、安全删除和业务恢复点。当前主库结构不变；旧格式被拒绝而非自动修复。仅有旧数据文件时，不创建替代空主库；已有合法主库不会回读旧凭据文件。
+- 令牌缺失时不从旧钥匙串复活、不替换已有令牌。凭据检查包括禁用 Provider 和恢复点专用引用。数据库及其备份含明文凭据，不能分享。
+- 不删除真实 `state.db`、`credentials.db`、钥匙串条目或备份。结构迁移取消后，相应的迁移专用备份代码一并移除；业务恢复点、客户端配置原文备份、锁和原子替换保留。
+- `pnpm start`、`pnpm dev`、`pnpm desktop` 均进入 Tauri 开发模式，并使用实际数据目录，不是隔离演示模式。`pnpm build`、`pnpm build:app`、`pnpm desktop:build`、`pnpm release:local` 均构建 Tauri。构建不等于启动；本轮未执行这些开发启动命令。
+- Tauri 开发与构建钩子直接使用已安装 Vite 构建界面，避免旧 dist；脚本不安装依赖。开发模式当前使用静态构建界面，不承诺 HMR。
+
+### 实际验证
+
+- 在 `apps/desktop/src-tauri` 执行 `cargo test --offline --locked`：最终 **40 通过、0 失败**。涵盖目标锁释放、当前库重开保留历史目标/owner/修订/分配与恢复点、旧库拒绝且内容不变、权限、令牌不轮换、禁用及恢复点凭据、能力来源、Ollama 与挂起错误正文停止取消。
+- 在根目录执行 `node scripts/test.mjs`：最终 **263 通过、0 失败**，未跳过或排除失败测试。最初前端夹具缺 targets、全局同步及导出方法过期；另有 6 项旧 CLI/发布包测试与已停用契约冲突，已替换为拒绝旧入口、Tauri 参数/目录/失败状态验证后重跑通过。构建委托使用纯文本假 CLI，不复制或链接真实依赖。
+- `node node_modules/typescript/bin/tsc --noEmit -p apps/web/tsconfig.json`：通过。
+- `node scripts/build-app.mjs --debug --no-bundle -- --offline --locked`：前端及 Tauri 编译通过。
+- `node scripts/build-app.mjs --debug --bundles app -- --offline --locked`：打包通过，产物 `apps/desktop/src-tauri/target/debug/bundle/macos/BuddyMux.app`（debug、约 52.53 MiB）；未打开、安装或分发。DMG、release 优化、正式签名与公证未验证。
+- Vite 仍提示 Tauri API 同时静态和动态导入，动态导入不能独立分块；不阻断构建。本轮编辑文件的 IDE 检查无错误或警告。
+
+### 下一验收门禁
+
+1. 真实实例必须先停止写入，并以可恢复方式备份整个数据目录（含必要 SQLite 伴生文件）；备份仅本机私有保存。当前没有完成这一步的证据。
+2. 在隔离副本核对主库结构、安装归属、当前/禁用/恢复点凭据完整性、网关令牌延续与已有目标记录；只记录通过与否，不输出令牌或凭据。失败时回到备份及原版本，不删除来源文件或创建替代实例。
+3. 通过隔离副本后，再做桌面首次启动/重启、窗口与托盘、IPC/事件、目标增改删、逐目标预览确认写入及网关停止的交互验收；客户端写入仅使用专用 owner、唯一 alias、回环 mock 和隔离配置。
+4. 交互及重启均通过后才能认定当前实例切换完成。旧敏感文件是否最终清理另行明确，不自动删除。本轮未执行 Git、合并或部署。
+
+## 2026-11-25 · 桌面端凭据合并至主数据库
+
+- 用户要求取消独立凭据库，将明文凭据放入 `buddymux.db`；凭据和配置共用连接，Provider 新增、修改、删除与凭据写入及安全清理使用同一事务。恢复点仍只含引用；网关应用与数据库事务仍是不同操作。
+- 旧 `credentials.db` 若存在，首次启动在事务中读取并校验后复制全部凭据和迁移标志；源文件保留，失败回滚，已完成迁移不会再次覆盖。原钥匙串迁移流程保留。配置数据库及备份现均含明文凭据，不能当作脱敏文件分享。
+- `cargo test --offline`：34 项通过，覆盖旧独立库迁移失败回滚、重复迁移、源文件保留和 Provider 事务失败回滚；未使用真实钥匙串或真实用户数据。
+- 离线构建 macOS APP 成功；未实机验证真实数据升级、钥匙串迁移与运行中的凭据编辑。旧独立凭据库不会自动删除，仍属敏感文件。
+
+## 2026-11-25 · 桌面端凭据存储改造：系统钥匙串 → 独立本地 credentials.db
+
+- 背景与决策：用户重装新构建 APP 后钥匙串「BuddyMux 想要使用机密信息」授权弹窗反复出现——正式代码无凭据读取缓存（启动恢复/网关快照逐条读 13 个 provider 凭据 + 网关令牌，保存/编辑也会再读），且弹窗按具体钥匙串条目逐条授权；APP 为 adhoc 签名（`codesign` 实测 `TeamIdentifier=not set`），重编译替换后旧授权可能失效。用户明确裁定：个人本机使用，接受明文，不用系统凭据库——按「独立本地 SQLite 凭据库 + 一次性可重试迁移、保留旧钥匙串条目」方案落实（安全边界文档化于 ADR-013，取代 ADR-002 对桌面端的钥匙串约定；旧 TS CLI/server 不在范围仍用钥匙串）。
+- 改造（`core/credentials.rs` 重写 + `lib.rs` 装配）：① `CredentialStore::open` 使用数据目录内独立 `credentials.db`：目录 `0700`、主文件及启动时已存在的 journal/WAL/SHM `0600`、拒绝符号链接与非普通文件；DELETE 回滚日志 + FULL 同步 + `secure_delete`（不产生常驻 WAL）。② `get/set/delete` 走本地库，不回退钥匙串；③ `migrate_legacy` 首次迁移：引用集合 = 网关令牌 + 当前配置（含禁用 provider）+ 恢复点 credentialRef 去重；先迁令牌，成功条目立即落库并读回校验；授权失败/缺失/损坏不写完成标志，重启跳过已成功条目继续；完成后记 `keychain_migrated_v1`，此后不再访问钥匙串；旧钥匙串条目不删除。④ 网关令牌仅在钥匙串明确返回 NoEntry 时生成（43 字符 URL-safe），读取错误不轮换令牌（旧代码把错误当缺失会静默换 token，本次消除）；⑤ 迁移未完成时：令牌可用则保留管理台并显示脱敏错误、跳过启动自动恢复（`migration_complete` 门控）；令牌不可用则阻止启动。
+- 依赖：`keyring` crate 保留（仅迁移读取用）；无新增依赖。
+- 测试：`cargo test --offline` **33/33 通过**（原 27 + 新 6：私有权限与持久化/删除/无 WAL 残留、迁移中断恢复且已完成条目不再读钥匙串、缺失 provider 不忽略且坏令牌不轮换不持久化、全新安装生成稳定令牌、引用收集含禁用/恢复点/令牌去重、符号链接与损坏 JSON 拒绝不回退）。首轮 1 处为新测试夹具错误（`commit_applied(1,…)` 应为版本 0），修正后全绿；`read_lints` 本轮改动文件 0 诊断。
+- 构建：`pnpm --filter @buddymux/desktop build -- --offline` 首次 dmg 打包复现 hdiutil「资源忙」，强制卸载残留 disk4 后重试通过（.app 8.20 MiB / dmg 4.14 MiB）。
+- 文档同步：`ARCHITECTURE.md` ADR-013 安全边界（明文边界、权限不是加密、secure_delete 不保证抹除快照/SSD/既有备份、凭据库属敏感文件不入诊断附件、完整备份需两库同留）、`ROADMAP.md` 本机边界、`GOAL.md` 秘密不入配置 SQLite 边界行。
+- **未验证**：① 真实钥匙串首次迁移实机——用户重装本 APP 后首次启动仍会出现最后一轮钥匙串授权弹窗（逐条「始终允许」），此后日常不再弹；② 迁移中断后重启重试、恢复点引用凭据实际迁移走查；③ 运行中保存凭据、编辑回填 API Key 的实机路径；④ 升级场景完整备份流程未新增入口。
+
+## 2026-11-25 · P4 后修复：旧库迁移后所有定义保存误报 DEFINITION_CONFLICT
+
+- 用户实机反馈：编辑旧 Provider（禁用改启用）保存报「ID、code 或完整 alias 已存在 [DEFINITION_CONFLICT]」，而实际并无冲突。
+- 根因（迁移遗留，非数据损坏）：Tauri 重写后 `Repository::open` 将旧 TS 版 `state.db` 只读复制为 `buddymux.db`，但 `CREATE TABLE IF NOT EXISTS` 不会升级已存在的旧表，表结构仍是旧版：`providers.position`、`providers.has_credentials`、`routes.position` 均为 `NOT NULL` 且无默认值；而 `replace_definitions` 的 INSERT 列清单未提供这三列，任何定义写库都触发 NOT NULL 约束失败，该 rusqlite 错误被整体映射为 `AppError::DefinitionConflict`，文案误导为「已存在」。`save_target` 的 `client_targets` upsert 同样缺旧库废列 `payload`（NOT NULL 无默认值），目标写入也会失败。此前 27 项测试全绿是因为内存库走新表结构（两列有默认值），且旧库迁移测试只验证读取未验证写回——测试盲区。
+- 只读实测（`sqlite3 mode=ro` 检查真实库 `~/Library/Application Support/BuddyMux/buddymux.db`）：13 provider / 41 路由，无重复 code/alias、无孤儿路由、ua_allowlist/header_names 全部合法；`PRAGMA` 确认旧表结构。数据完好，无需手工修库。
+- 修复（`repository.rs`）：① 定义替换的 INSERT 显式补齐 `has_credentials`（按模型值）与 `position`（按序号），新旧表结构通吃；② `migrate_legacy` 重建 `client_targets` 移除 `payload` 废列，目标保存恢复可用，用户下次启动迁移自愈；③ 扩展 `legacy_database_is_copied_and_migrated`：断言 payload 列已移除，并实测迁移后定义替换（saved 3→4）与目标保存（revision 2→3）成功。
+- 实测：`cargo test --offline` 27/27 通过；`pnpm --filter @buddymux/desktop build` 重出 `.app` 与 dmg（hdiutil「资源忙」复现一次，强制卸载残留 disk4 后通过）。
+- **未验证**：用户重装 APP 后实机重试 Provider 保存；错误映射仍把所有 INSERT 约束失败笼统报为 DEFINITION_CONFLICT（本次未改文案，如再遇冲突需结合日志判断）。
+
+- 用户实机反馈：打开 APP 网关未自动启动，且界面始终显示"已停止"（托盘却可能显示运行中）；此前手动停止后前端也可能读到旧状态。
+- 根因定位：`GatewayController` 内部状态漂移（启动成败回停、停止、serve 异常）只经自身 watch 通道刷托盘，不回流 `ManagementService.gateway` 副本；前端 `get_state` 与 `gateway://state-changed` 事件都读该副本。三个漏同步点：`restore_from` 成功分支不发布状态；`stop_gateway_inner` 停机后不同步；启动恢复失败被 `let _ =` 静默吞掉（前端无提示）。此前 11-24 修复的 Keychain service 名解决的是恢复失败本身，本轮解决"恢复成功也不显示"。
+- 修复：`restore_from` 成败都 `publish_gateway_configuration` 控制器真实状态；`stop_gateway_inner` 停机后补发同步；`lib.rs` 启动恢复失败写入 `lastError` 供管理台顶部错误条展示；恢复测试补断言（恢复成功后内核副本必须为 `running`）。
+- 实测：`cargo test`（本机 cargo 已装，路径 `$HOME/.cargo/bin`）27 项通过、0 失败；`pnpm --filter @buddymux/desktop build` 重新构建 `.app` 与 dmg。dmg 打包曾因 hdiutil 残留挂载"资源忙"失败，强制卸载 5 个构建临时盘后重试通过。
+- **未验证**：真实安装后的实机确认——启动即自动恢复运行、托盘与前端状态一致、手动停止后前端同步为已停止、恢复失败原因在管理台可见。
+
+## 2026-11-24 · 分支 refactor/tauri-app：纯 Rust + Tauri 全量重写启动（P0 基座）
+
+- 用户裁定放弃 Electron 与本地 HTTP 管理页服务，改 Tauri + 纯 Rust：TrayIconBuilder 承载托盘、`#[tauri::command]` 承载管理操作、系统 WebView 加载打包界面，网关进程内化；明确不要轮询。架构落档 ADR-013，迁移方案见 `docs/plans/2026-11-24-tauri-full-rewrite.md`，取代 ADR-010/011/012（ADR-008/009 产品语义保留）。
+- 新增 `apps/desktop/src-tauri/`：Cargo.toml（Tauri 2 + rusqlite + keyring + axum + reqwest）、build.rs、tauri.conf.json（frontendDist=web/dist）、capabilities 最小权限；Rust 源码 `main.rs`/`lib.rs`/`state.rs`/`tray.rs`/`commands.rs` 与 `core/{models,errors,repository,routing,credentials,service,targets,gateway}.rs`。托盘菜单随网关状态刷新，状态变化由状态机 `emit` 事件推送；前端删 5 秒轮询。
+- `apps/web/src/api.ts` 传输层由 fetch/CSRF/session 改为 Tauri `invoke`（路径→命令映射，注入式 invoker，动态 import 避免测试环境缺包）；`App.vue` 删除 session 建立与 `schedulePoll`，改 `listen('gateway://state-changed'|'config://mutated')` 事件订阅；相关 UI 文案改为桌面 APP 语境。package.json 增 `@tauri-apps/api`，desktop 包换 Tauri 脚本，workspace 移除 electron allowBuild。
+- 删除 Electron 残留：`apps/desktop/src/{bootstrap.mjs,main.mjs,main.prod.mjs,service-control.mjs,service-control.d.mts}` 与旧托盘测试。
+- 产品版本统一升 `0.2.0`（用户裁定）：根与全部 11 个 workspace 包 package.json、src-tauri `Cargo.toml`/`tauri.conf.json`、CLI `.version()`、网关发现 UA 常量 `buddyMuxUserAgent`（`BuddyMux/0.2.0`）及 ADR-004 文档引用同步；对应 3 处测试断言更新。`release-local.test.ts` 夹具里的 manifest 假数据非产品版本，未改。Tauri 相关依赖均为 v2（`tauri = "2"`、`tauri-build = "2"`、`@tauri-apps/cli ^2.0.0`、`@tauri-apps/api ^2.0.0`、config schema `/config/2`），代码仅用 v2 API（TrayIconBuilder/tauri::menu/Emitter/capabilities/frontendDist）。
+- 实际执行：`node scripts/test.mjs apps/web/test/api.test.ts apps/web/test/mutation.test.ts` **8/8 通过**（两测试按 IPC 语义重写，覆盖命令映射/参数解析/错误白名单/串行队列）；全量 `node scripts/test.mjs` **263/263 通过**（原 268 减 5 个 Electron 托盘用例）；`tsc -p apps/web/tsconfig.json` 除 `@tauri-apps/api` 未安装（TS2307）外，另见既有 `tool-model.ts:104` flatMap 类型推断错误（本轮未触及该文件，非新引入）；`read_lints` 本轮改动文件 0 诊断。
+- **未验证/边界**：本机无 `cargo`/`rustc`（已实测），Rust 代码未经编译，仅人工静态复查；未装 Rust 工具链与 Tauri 系统依赖、未执行 Git/安装/打包；P1–P4 业务内核写事务、网关协议（chat/responses 双向转换与 SSE 失败语义）、目标投影、导入导出尚未实现（IPC 命令返回稳定 `OPERATION_FAILED`，不伪装成功）；未做 GUI 实机、签名公证、真实凭据/WorkBuddy 读写。typecheck 全绿需用户安装依赖并处理既有 `tool-model.ts` 类型问题。
+
+### 图标生成修复（用户实机跑 icons 报错后）
+- 用户执行 `pnpm --filter @buddymux/desktop icons` 报 `unexpected argument '--out'`：脚本参数误写，Tauri CLI 2.12.6 的 `tauri icon` 用 `--output`。已修正。
+- 顺带预防第二个必现错误：`tauri icon` 要求大尺寸输入，托盘源图仅 32×32。按 ADR-012 既有图形链，`sips -z 1024 1024` 放大生成 `assets/app-icon.png` 作为图标源（后续可换正式 1024 图标重跑覆盖）。
+- 实跑 `pnpm --filter @buddymux/desktop icons` 通过：`src-tauri/icons/` 生成 icon.icns（119KB）、32x32/64x64/128x128(@2x) 等全套；`file` 校验 icns/PNG 格式正确。`tauri.conf.json` bundle.icon 由临时 assets 引用改回标准 `icons/` 路径。
+- 用户 `pnpm i` 首次输出 `ERR_PNPM_IGNORED_BUILDS: electron@45.4.1` 为 lockfile 同步过渡期提示（electron 已随本轮从依赖移除，第二次 `pnpm i` 已 "Already up to date" 无报错），非当前问题。`cargo check` 仍未执行：本机仍无 Rust 工具链（本轮实测），待用户 `rustup` 安装后运行。
+- 托盘图标修正（用户质疑 SVG 支持后）：澄清 Tauri 工具链仅接受位图（`tauri icon` 仅 PNG、`Image` API 仅 PNG/ICO），SVG 不可直用；若以 SVG 为源可用 macOS 自带 `qlmanage -t -s 1024` 零安装转换。托盘由复用 1024 放大图改为 `tauri::include_image!` 编译期嵌入原始 32px `trayTemplate@2x.png` 并启用 `icon_as_template(true)`（菜单栏随深浅色反色，对齐原 Electron 模板图行为），`tauri` features 增加 `image-png`；双击托盘空占位补为真实打开管理台。
+- **P0 编译验证通过（用户安装 Rust 工具链后 `cargo check` 实测）**：首轮 11 错误 + 1 警告，全部修复至 `Finished dev profile` 零错误零警告。修复类别：① `versions()/snapshot()` 的 `AppError` 无法自动转命令层 `String`，改显式 `map_err`；② `TrayIconBuilder::with_id` 返回具体 `Wry` 类型，泛型 `<R>` 签名不匹配，`setup_tray` 改用具体 `AppHandle`；③ `TrayIcon` 无 `menu()` getter，改为 managed `TrayHandle`（存 MenuItem 句柄，`set_text`/`set_enabled` 直接更新，不重建菜单）；④ parking_lot `MutexGuard` 跨 await 导致 future 非 Send，守卫收缩到同步段（读版本/期望状态与提交恢复点分段）；⑤ `State` 借用不能进 `'static` future，新增 `GatewayControl`（service/gateway Arc 提取）；⑥ `quit_all` 中 State 借用与 `app` move 冲突，改为块作用域内提取 Arc；⑦ `spawn_tray_status_listener` 先完成首帧 emit 与 subscribe 再 move app；⑧ `MenuItem` 无默认泛型参数，补 `<Wry>`；⑨ manage 处变量名与声明不一致修正；⑩ 未使用 import 因 `GatewayControl` 引用消除警告。
+- **P0 仍未验证**：GUI 实机（APP 启动、托盘操作、关窗隐藏、退出链、WebView、IPC 和事件推送）未运行。
+
+## 2026-11-24 · Tauri P1：管理内核写事务与应用回执
+
+- 接通上游服务和模型路由的新增、修改、删除。SQLite 在同一事务内保存定义、清理已删除路由的工具分配并递增保存版本。局部更新保留未提交的能力配置；模型发现地址变化时拒绝使用旧结果。
+- 保存与应用串行执行。运行中的网关控制器确认新快照后，原子提交应用版本和同版本恢复点；应用失败保留保存结果、旧恢复点及其凭据，并返回脱敏错误。配置保存不推进工具同步版本。
+- 实测 `cargo test --offline`：3 项通过，覆盖凭据补偿、路由与工具分配事务、应用失败及重试。`cargo check --offline` 通过。测试使用内存 SQLite、内存凭据与占位网关控制器，未访问真实钥匙串或 WorkBuddy 配置。
+
+## 2026-11-24 · Tauri P2：进程内 HTTP 网关与协议转换
+
+- 占位网关替换为 axum 回环服务：精确 Host/同源/Bearer 校验、完整 alias 精确匹配、快照按请求捕获、凭据与上游请求头隔离、禁自动跳转、30s 响应头/120s 整请求超时、停止时拒绝新请求并排空或取消在途。测试覆盖本机边界、鉴权、未知路由、Chat 透传与 SSE 字节透传、停止取消。
+- 完整移植 Responses/Chat 双向转换：Chat 请求到 Responses 的 instructions/input/tools/tool_choice/token/结构化输出/reasoning 映射；非流式响应聚合文本、拒答、工具调用和 usage；流式事件逐条转换并在 `response.completed` 后补 `[DONE]`。HTTP 200 中的失败、空输出、无终止事件均按 502 分类；首字节后失败断连且不补 JSON；首字节前失败仍返回脱敏 JSON。未覆盖的 Responses 高级字段不向下游透传。
+- 启动恢复按 `gateway_desired` 与恢复点决策：用户停止后不拉起；无恢复点或版本异常使用最新保存配置；有恢复点则即使保存版本更新也按恢复点版本启动。意外退出按 1s/2s/4s 退避最多恢复 3 次，显式启动重置计数，用户停止抑制恢复。
+- 实测 `cargo test --offline`：19 项通过、0 失败；`cargo check --offline` 通过。测试全部使用内存 SQLite、内存凭据、随机回环端口与 mock 上游，未访问真实密钥、WorkBuddy 配置或真实 Provider。仍未验证：Tauri GUI/IPC 实机、真实 Provider 协议兼容性和进程重启的持久化恢复。
+
+## 2026-11-24 · Tauri P3：模型发现、工具目标与导入导出
+
+- 模型发现改为 Rust 实现：只查询已保存的 `/models`，不试探路径、不跟随重定向；稳定映射认证/重定向/接口缺失/格式错误码；兼容 camelCase、snake_case、OpenRouter、models.dev 与 Ollama 原生能力字段，目录补缺并区分 upstream/catalog 来源。
+- 工具目标接通 SQLite 持久化与 owner 增量合并：默认 WorkBuddy 目标初始化、绝对路径规范化与重复占用检查、演示目录隔离、目标 CRUD/选择校验；预览令牌一次性、5 分钟 TTL、绑定目标/版本/路径/摘要；写入前重新校验配置路径并确认运行中的网关已应用最新配置。
+- 文件写入实现原文 SHA-256 基线比对、0600 独占锁、原文备份、0600 临时文件 fsync 与原子替换；空投影需显式确认，外部改动拒绝旧批准，默认目标写入后推进 synced 水位。SHA-256 由内置实现提供，未新增依赖。
+- 导出剥离凭据引用与密钥；导入仅追加，拒绝秘密字段、未知字段、重复 ID/code/alias 和缺失能力的能力来源。
+- 实测 `cargo test --offline`：25 项通过、0 失败；`cargo check --offline` 通过。测试使用内存 SQLite、随机回环端口与隔离临时目录，未访问真实 WorkBuddy/CodeBuddy 配置或真实 Provider。GUI/IPC 实机、打包签名与真实客户端写入仍未验证。
+
+## 2026-11-24 · P0–P3 收口 review
+
+- 静态对账前后端契约发现并修复 4 个阻断项：`TargetSelection` 改为 camelCase 且拒绝未知字段；导出文件现可原样导入；`post` 接受前端已有的 signal 参数；`removalImpacts` 补全返回类型。另修复两项一致性问题：`CONFIG_CONFLICT` 现在携带白名单 details，公开目标状态不再下发 owner。
+- 实测 `cargo test --offline`：26 项通过、0 失败；`pnpm exec tsc --noEmit -p apps/web/tsconfig.json`：通过。review 未发现剩余阻断项。
+- 非阻断遗留：`app://error` 暂未被 WebView 订阅；`AppState.targets` 前端类型仍为可选；旧式 HTTP method 映射较宽松；Tauri IPC 不支持真正的请求取消，前端 signal 仅用于忽略过期结果；`sync_workbuddy` 保留映射但当前 UI 主要经目标确认写入完成同步。
+
+## 2026-11-24 · P4 前修复与首轮打包
+
+- 按 review 决策完成 P4 前收口：`app://error` 已由 WebView 订阅并展示；`AppState.targets` 前端改为必填并严格校验；旧式路径映射收紧 method 白名单；删除未使用的 `sync_workbuddy` IPC 暴露，工具写入统一走目标预览 + 用户确认。测试同步改为覆盖目标状态反馈。
+- 实测 `cargo test --offline` 26 项通过，前端 `tsc --noEmit` 与 `model.test.ts` 22 项通过。
+- 首轮 P4 构建：前端 Vite 构建通过；Tauri 产物构建通过；bundle identifier 从 `com.buddymux.app` 修正为 `com.buddymux.desktop`；`.app` 已 ad-hoc 签名并通过 `codesign --verify --deep --strict`，dmg 已重建。
+- GUI 实机首启崩溃已定位：崩溃日志显示主线程在 `didFinishLaunching` 阶段 abort。隔离目录直启复现出 `service.rs` 的 “there is no reactor running”，根因是在 Tauri setup 同步段直接 `tokio::spawn` 启动崩溃恢复监听。已改为先进入 `tauri::async_runtime`，再启动监听并执行启动恢复。隔离直启 5 秒后进程仍存活、无 panic。原始崩溃日志保留在 `logs/error-20261124205333000.txt`。
+- 补齐 GUI 初始可见性缺口：主窗口默认隐藏防首帧闪烁，但此前只有托盘动作能显示。前端挂载后立即调用 `getCurrentWindow().show()` 和 `setFocus()`；Tauri capability 已包含对应权限。
+- 实机进程级冒烟通过：隔离目录两次启动 `/health` 均返回 200；未授权 `/v1/models` 返回 401 和 `UNAUTHORIZED`；首轮 SQLite 状态为 `saved/applied/synced=0/0/null` 且恢复点存在；SIGTERM 关闭后重启仍能用同一恢复点拉起网关，两轮进程日志均为空。Accessibility 查询窗口被系统权限限制，窗口可见性已由代码修复但还待用户手动确认；WebView 内部 IPC 往返仍待实机验收。
+- 按用户决策，Tauri 版本改用独立数据库 `buddymux.db`，不再与旧版 `state.db` 冲突。首次启动若新库不存在，使用 SQLite `VACUUM INTO` 从旧库只读复制（含 WAL 已提交数据），随后只在新库执行 schema/capability/target 迁移；旧 `state.db` 原文件不修改。迁移后新库另存时间戳备份。新增旧库夹具测试确认旧文件仍保留 `payload` 结构、新文件完成迁移。全量 Rust 测试 27 项通过；最终 `.app`、dmg（含 `/Applications` 入口）、签名已重新生成。
+- 用户实机仍见 `get_state` 返回 `OPERATION_FAILED`。逐段诊断真实新库副本：`definitions=13/41`、`versions=125/125/125`、`targets=2`、`service.state()` 均成功，说明数据迁移本身可用。为避免工具目标字段的局部解析失败让整个配置页打不开，`state()` 改为对目标状态与元数据降级展示，并把定义/版本读取拆为明确错误码 `STATE_DEFINITIONS_FAILED` / `STATE_VERSIONS_FAILED`。临时诊断测试已删除，全量 Rust 测试仍为 27 项通过；`.app`/dmg/签名已再次重建。
+- 实机界面仍报“工具接入状态响应格式无效”。生成真实状态载荷定位到 `TargetModel` 未启用 camelCase：后端发出 `provider_id`，前端要求 `providerId`；历史回执也因此被当作无回执。已补 `serde(rename_all = "camelCase", deny_unknown_fields)`，旧库夹具测试同步覆盖回执 `providerId` 序列化/反序列化。真实载荷复查 `desiredModels[0].providerId` 与历史回执均正确；前端 `tsc`、27 项 Rust 测试、`.app`/签名/dmg 已重建。
+- 界面通过后启动网关报 `CREDENTIALS_MISSING`。对照旧版 `SystemCredentialStore`，Rust keyring service 错写成小写 `buddymux`；旧版实际是 `BuddyMux`。已对齐旧 service 名，使 `state.db` 迁移到 `buddymux.db` 的 Provider 凭据引用和本机网关 token 引用可复用。只检查钥匙串条目存在性（不读取密钥）：本机 token 与全部 13 个 Provider 引用均存在。正式 `.app` 已重新构建并 ad-hoc 签名，dmg（含 `/Applications` 入口）已重建且校验通过。
+
 ## 2026-11-24 · APP 包裁剪第二轮：语言包源头排除 + 依赖生产清理（291M→269M）
 
 - 用户质疑 Electron 形态过大。先量化体积构成：`Electron Framework` 二进制 198M（Chromium 硬底，不可裁）、ICU/资源 pak 24M（必需）、223 个 `.lproj` 语言包 15M、自动更新框架 <1M、包内依赖 33M、前端 dist 440K。结论：裁剪天花板约 23M，Electron 二进制决定 APP 版只能在 270M 级别。
