@@ -127,6 +127,12 @@ export class ApiClient {
   private mutationObserver: MutationObserver | undefined;
   constructor(private invoker: IpcInvoker = defaultInvoker()) {}
 
+  /** writeClipboardText（写入系统剪贴板）：text 为完整原值，等待桌面写入回执，不依赖浏览器权限。 */
+  async writeClipboardText(text: string): Promise<void> {
+    try { await this.invoker('write_clipboard_text', { text }); }
+    catch { throw new Error('无法写入系统剪贴板，请重试。'); }
+  }
+
   observeMutations(observer: MutationObserver): () => void {
     this.mutationObserver = observer;
     return () => { if (this.mutationObserver === observer) this.mutationObserver = undefined; };

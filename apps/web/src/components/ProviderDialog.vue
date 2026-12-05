@@ -100,9 +100,11 @@ function validate(): boolean {
   return Object.keys(fieldErrors).length === 0;
 }
 
+/** copyCode（复制上游稳定代码）。 */
 async function copyCode() {
-  try { await navigator.clipboard.writeText(props.provider?.code ?? draft.code); notify('Provider code 已复制'); }
-  catch { error.value = '无法访问剪贴板，请选中 code 手动复制。'; }
+  error.value = '';
+  try { await api.writeClipboardText(props.provider?.code ?? draft.code); notify('Provider code 已复制'); }
+  catch { error.value = '无法写入系统剪贴板，请重试，或选中 code 手动复制。'; }
 }
 
 async function close() {

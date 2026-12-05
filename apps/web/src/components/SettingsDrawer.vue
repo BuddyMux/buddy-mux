@@ -47,6 +47,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => tokenPreviewController.abort());
 
+/** copyGatewayToken（复制完整本机网关凭据）：界面只保留脱敏预览。 */
 async function copyGatewayToken() {
   if (tokenLoading.value) return;
   tokenLoading.value = true;
@@ -57,10 +58,10 @@ async function copyGatewayToken() {
     maskedToken.value = maskToken(result.token);
     tokenPreviewState.value = 'ready';
     try {
-      await navigator.clipboard.writeText(result.token);
+      await api.writeClipboardText(result.token);
       notify('已复制本机网关 Bearer（所有模型共用）');
     } catch {
-      error.value = '无法写入剪贴板，请允许浏览器访问剪贴板后再次点击复制。';
+      error.value = '无法写入系统剪贴板，请重试。';
     }
   } catch (cause) { error.value = `读取本机网关凭据失败。${errorMessage(cause)}`; }
   finally { tokenLoading.value = false; }

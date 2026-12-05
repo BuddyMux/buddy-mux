@@ -42,6 +42,16 @@ pub fn gateway_token(runtime: State<'_, AppRuntime>) -> CmdResult<Value> {
     Ok(json!({ "token": runtime.service.gateway_token() }))
 }
 
+/// write_clipboard_text（写入系统剪贴板命令）：text 为完整原值，不记录内容或原始系统错误。
+#[tauri::command]
+pub async fn write_clipboard_text(text: String) -> CmdResult<()> {
+    let result = tauri::async_runtime::spawn_blocking(move || crate::clipboard::write_text(&text)).await; // 系统写入回执
+    match result {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(r#"{"code":"CLIPBOARD_WRITE_FAILED","message":"无法写入系统剪贴板，请重试。"}"#.into()),
+    }
+}
+
 /// 读取 Provider API Key（密钥回填命令）
 #[tauri::command]
 pub fn provider_api_key(id: String, runtime: State<'_, AppRuntime>) -> CmdResult<Value> {

@@ -1,5 +1,15 @@
 # 实施记录
 
+## 2026-12-05 · 修复 Tauri 重构后复制失效
+
+- 定位：主页面通用复制、Provider code（上游稳定代码）、设置页 Bearer（本机网关凭据）仍直接调用浏览器剪贴板 API，而桌面 Host 没有剪贴板命令；两个 Bearer 入口还先异步读取凭据。截图的通用异常提示不能区分 API 缺失和 WebView 权限/用户激活限制，不把提示当成确定的浏览器授权问题。
+- `ApiClient.writeClipboardText`（写入系统剪贴板）统一调用 `write_clipboard_text`（系统剪贴板写入命令），所有入口等待真实写入回执后才提示成功。覆盖顶栏地址、完整 alias、上游模型 ID、Provider code 及两个 Bearer 入口；不裁剪内容，设置页继续只保留脱敏预览，错误不包含待复制内容或原始系统异常。
+- 新增 `clipboard.rs`：`write_text`（写入系统剪贴板）在 macOS 调用固定 `/usr/bin/pbcopy`，强制 UTF-8、只经 stdin 传值、不经过 shell、不向命令行参数或日志写入内容。`write_and_wait`（写入并确认复制完成）先关闭输入再等待退出，输入失败也回收进程；命令运行在阻塞任务中，不阻塞界面线程。没有新增依赖或开放剪贴板读取权限；Windows/Linux 明确返回失败，仍属未适配平台。
+- 实际验证：`node scripts/test.mjs apps/web/test/api.test.ts apps/web/test/settings.test.ts` **11/11 通过**；扩展执行 `node scripts/test.mjs apps/web/test/api.test.ts apps/web/test/settings.test.ts apps/web/test/mutation.test.ts apps/web/test/state.test.ts` **16/16 通过**。新增用例验证原样传参、等待回执、失败脱敏，以及三个入口和两个 Bearer 异步链路的源码契约；源码检查不冒充按钮点击验收。
+- Rust：`cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib clipboard::tests` 最终 **5/5 通过**，以纯内存写入替身验证 Unicode/空白/换行、失败退出、等待失败、输入失败回收及关闭顺序；`cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib commands::tests` **4/4 通过**。未安装或更新依赖。
+- 编译与诊断：`node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit` 退出 0；`node apps/web/node_modules/vite/bin/vite.js build apps/web` 通过，保留既有 Tauri API 静态/动态混合导入分块警告。其余本轮源码和测试 IDE 诊断为 0；`ProviderDialog.vue:29` 有原有 `note`（UA 选项说明）重复定义诊断，该行未改，未扩大本轮修复范围。
+- 未验证：未实际调用系统剪贴板、未读取或覆盖用户当前剪贴板，未启动或打包桌面 APP、未做 WebView 点击/粘贴验收。未读写真实数据库、工具配置或 Provider 凭据，未调用真实上游，未执行 Git；前端构建不等于已安装 APP 已更新。开发实例须重启含新 Rust 命令的版本，已安装版须重新构建才包含修复。
+
 ## 2026-12-05 · 添加模型交互去重
 
 - 工具栏移除「添加模型」下拉菜单，模型空状态由两个分流按钮合并为同名入口；`addModels`（打开模型添加窗口）不再传递预选方式。目标 Provider 的自动选定及多 Provider 显式选择规则保留。

@@ -1,4 +1,5 @@
 //! BuddyMux Rust Host：Tauri 应用装配（可靠性锚点）。
+mod clipboard;
 pub mod commands;
 pub mod core;
 pub mod state;
@@ -103,6 +104,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::gateway_token,
+            commands::write_clipboard_text,
             commands::provider_api_key,
             commands::start_gateway,
             commands::stop_gateway,

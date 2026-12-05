@@ -166,11 +166,14 @@ function confirmProviderPicker() {
 }
 function openRoute(route: ModelRoute) { editingRoute.value = JSON.parse(JSON.stringify(route)) as ModelRoute; }
 async function routeSaved() { editingRoute.value = null; notifySaved('能力声明'); await refresh(); }
+/** copy（复制完整原值）：value 为待复制内容，successMessage 为写入成功提示。 */
 async function copy(value: string, successMessage = '已复制完整原值') {
-  try { await navigator.clipboard.writeText(value); notify(successMessage); }
-  catch { operationError.value = '无法访问剪贴板，请选中文字手动复制。'; }
+  operationError.value = '';
+  try { await api.writeClipboardText(value); notify(successMessage); }
+  catch { operationError.value = '无法写入系统剪贴板，请重试。'; }
 }
 const tokenLoading = ref(false);
+/** copyGatewayToken（复制完整本机网关凭据）：先读取，再等待系统复制回执。 */
 async function copyGatewayToken() {
   if (tokenLoading.value) return;
   tokenLoading.value = true;
