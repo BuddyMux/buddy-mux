@@ -1,5 +1,13 @@
 # 实施记录
 
+## 2026-12-07 · 放大菜单栏托盘图标并修正嵌入方式
+
+- 用户确认 Dock 图标已恢复正常，但 macOS 顶部菜单栏托盘图标偏小。定位结果：`tray-icon 0.25.1` 把托盘图像整张画布缩放为 18pt；原 @2x 图虽为 32×32，可见图案 alpha 外接框仅 23×21 像素，实际约 12.9×11.8pt，透明留白被算进显示尺寸。
+- `apps/desktop/scripts/make-tray-icons.mjs` 已改为沿用当前猫耳头盔托盘母版，以 1.3 倍放大可见图案后居中生成 16/32 PNG；@2x 可见外接框变为 30×27 像素，约 16.9×15.2pt，保留耳朵、面罩孔与双眼，不再回到 Lucide network 旧图。生成器连续运行两次产物哈希一致。
+- `apps/desktop/src-tauri/src/tray.rs` 改用 `include_bytes!` 跟踪 `trayTemplate@2x.png`，并由 `tauri::image::Image::from_bytes` 解码；避免 `include_image!` 的 OUT_DIR 哈希缓存不随源 PNG 改变而重新嵌入。Dock 所用的 `src-tauri/icons/` 未改。
+- 实际验证：`node scripts/make-tray-icons.mjs` 生成成功；两档 PNG 均通过 PIL 解码且为 RGBA / 16×16、32×32；`node --check` 通过；`cargo check --tests` 通过；`cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 55/55 通过；`git diff --check` 对四个本轮文件通过。
+- 未验证：未在真实 macOS 菜单栏用 GUI 像素测量最终观感；需重启开发实例后再确认。未执行 Git 操作，未触碰 Dock 图标或其他项目。本轮工作区还有并行改动，未修改或回滚与本轮无关的文件。
+
 ## 2026-12-07 · 明确统一版本、发版与后续应用更新计划
 
 - 用户确认当前为个人自用，尚未进入向 GitHub Releases 分发阶段；本轮只维护文档，不实现版本脚本、不接入 updater、不升版或发布。

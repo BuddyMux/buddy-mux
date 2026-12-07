@@ -32,9 +32,13 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&status_item, &separator, &show, &start_item, &stop_item, &separator, &quit])?;
 
+    // 中文名：托盘模板图 —— 直接 include_bytes 跟踪 PNG，避免 include_image 的缓存不随源文件变化重编。
+    let icon_bytes = include_bytes!("../../assets/trayTemplate@2x.png");
+    // 中文名：托盘源图像 —— 从模板图解码出的图片数据，交给托盘构造器。
+    let tray_image = tauri::image::Image::from_bytes(icon_bytes)?;
     let icon = TrayIconBuilder::with_id("main-tray")
-        // 编译期嵌入原始 32px 模板图（清晰），并以模板模式呈现：菜单栏随深浅色自动反色。
-        .icon(tauri::include_image!("../assets/trayTemplate@2x.png"))
+        // 32px 模板图按菜单栏 18pt 显示，并以模板模式呈现：菜单栏随深浅色自动反色。
+        .icon(tray_image)
         .icon_as_template(true)
         .menu(&menu)
         .show_menu_on_left_click(true)
