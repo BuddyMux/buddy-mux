@@ -6,7 +6,7 @@
   "description": "BuddyMux 桌面 APP：Tauri Rust Host + 系统 WebView，含托盘与进程内网关（ADR-013）",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "tauri build",
+    "build": "node ../../scripts/build-app.mjs",
     "icons": "tauri icon assets/app-icon.svg --output src-tauri/icons"
   },
   "devDependencies": {

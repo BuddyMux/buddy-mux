@@ -12,7 +12,7 @@
 | 个人使用 | 用户本轮确认仍为个人自用，尚未进入向 GitHub Releases 发布的阶段；当前不要求接入应用更新器，也不在本轮构建或发布。 |
 | 本地构建 | `PROGRESS.md` 有历史 APP/DMG 构建记录，但不等于当前源码已重新打包、已安装验收或已向 GitHub Releases 发布；不把“尚未正式发布”写成“从未编译过”。 |
 | 版本字段 | 根清单、8 个 workspace 包清单、Tauri 配置及 Rust 包清单当前均为 `0.2.0`；目前分别维护，数值一致不代表已有自动同步。 |
-| 本地 release 入口 | `scripts/release-local.mjs` 只导入 `scripts/build-app.mjs`；后者调用 `tauri build --ci`，没有统一升版、版本一致性校验或上传 GitHub Releases 的逻辑。 |
+| 本地构建入口 | 根目录仅保留 `pnpm build`，桌面子包构建也委托 `scripts/build-app.mjs`，统一调用 `tauri build --ci`，默认向 Cargo 传入 `--locked`；可追加 `-- --offline`。重复别名与 `scripts/release-local.mjs` 已移除；目前没有独立发版入口，也没有统一升版、版本一致性校验或上传 GitHub Releases 的逻辑。 |
 | 版本管理脚本 | 尚无版本同步或只检查脚本；下文的命令名称是计划，不是现有可执行命令。 |
 | 应用更新器 | 尚未接入 Tauri updater，未配置更新端点、公钥、更新产物或客户端下载安装流程。 |
 | 阶段验收 | 路线图中的后台日用及安装、升级、失败恢复、卸载验收仍待逐项记录。个人自用不需要提前完成对外分发功能，但也不能据此宣称整个阶段已通过。 |

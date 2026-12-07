@@ -14,7 +14,7 @@ for (const args of [[], ['start', '--demo', '--real', '--port', 'invalid-private
     await assert.rejects(run(process.execPath, [...process.execArgv, entry, ...args], { timeout: 5_000 }), (error: Error & { code?: number; stdout?: string; stderr?: string }) => {
       assert.equal(error.code, 1);
       assert.equal(error.stdout, '');
-      assert.match(error.stderr ?? '', /旧 Node 管理服务已停用.*pnpm desktop/);
+      assert.match(error.stderr ?? '', /旧 Node 管理服务已停用.*pnpm dev（隔离开发）.*pnpm start（使用正式数据）/);
       assert.doesNotMatch(error.stderr ?? '', /一次性登录入口|网关已启动|invalid-private-value/);
       return true;
     });

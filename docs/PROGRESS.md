@@ -1,5 +1,14 @@
 # 实施记录
 
+## 2026-12-07 · 收敛根命令入口并接入开发隔离
+
+- 根目录仅保留三个启动/构建入口：`pnpm dev` 委托现有桌面隔离脚本；`pnpm start` 保留非隔离的 Tauri 源码启动，默认使用正式数据并继承进程环境；`pnpm build` 为唯一根构建入口。`doctor` 与 `test` 保留。删除 `desktop`、`desktop:build`、`build:app`、`release:local` 重复别名及只有导入语句的 `scripts/release-local.mjs`。
+- `scripts/build-app.mjs` 保留 Tauri `--ci`、桌面工作目录及退出状态透传，在 Cargo 参数段默认加入 `--locked`，调用者已经显式传入时不重复加入。默认不强制离线，必要时允许联网获取锁定依赖或索引；`pnpm build -- --offline` 使用同一入口限制 Cargo 联网，缓存不足即失败。桌面子包 `build` 也委托该脚本，避免绕过锁定规则。没有新增版本同步、发版或安装能力。
+- 旧 CLI 停用提示同步改为指向隔离 `dev` 与使用正式数据的 `start`；现行 README、架构口径、路线图及版本发版计划已同步。保留历史命令与历史验证记录，不倒改当时执行结果，未修改其他并行功能。
+- 原构建委托测试重命名为 `apps/cli/test/desktop-commands.test.ts` 并扩展：覆盖根入口清单、子包构建统一、空转调脚本已移除、默认锁定/可选离线/不重复参数、工作目录与失败退出码，以及根 `dev` 的默认隔离、正式 shell 定位覆盖、环境文件优先级、正式数据/工具目录/端口拒绝。夹具使用临时工程与纯文本假 CLI，不运行编译器，不复制或链接真实依赖，不读写真实数据。
+- 实际验证：`node scripts/test.mjs apps/cli/test/cli.test.ts apps/cli/test/desktop-commands.test.ts` **10/10 通过，0 失败、0 跳过**；`node --check scripts/build-app.mjs`、`node --check apps/desktop/scripts/dev.mjs` 通过；本轮修改的两份包清单、构建脚本、CLI 源码及两份测试 IDE 诊断为 0。回读现行命令说明并检索运行源码及现行文档，旧命令只保留删除说明、缺文件断言或历史记录，不再作为推荐入口。
+- 未验证：未执行真实 `dev`/`start`、完整 Tauri 编译与 APP/DMG 打包或 GUI 交互；假 CLI 回归不代替真实启动/打包验收。本轮未安装、更新或下载依赖，未打开真实数据库、工具配置或 Provider 凭据，未执行 Git、部署或操作其他项目。
+
 ## 2026-12-07 · 放大菜单栏托盘图标并修正嵌入方式
 
 - 用户确认 Dock 图标已恢复正常，但 macOS 顶部菜单栏托盘图标偏小。定位结果：`tray-icon 0.25.1` 把托盘图像整张画布缩放为 18pt；原 @2x 图虽为 32×32，可见图案 alpha 外接框仅 23×21 像素，实际约 12.9×11.8pt，透明留白被算进显示尺寸。

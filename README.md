@@ -16,12 +16,23 @@ B/gpt-6.2-sol → Provider B → gpt-6.2-sol
 从源码运行或构建时，先由用户安装项目依赖、Rust 工具链和 Tauri 系统依赖，再从工程根执行：
 
 ```sh
-pnpm desktop        # Tauri 开发模式；默认使用真实数据目录
-pnpm desktop:build  # macOS 构建目标为 .app 和 .dmg
+pnpm dev            # 隔离开发启动：独立数据、工具配置、端口和应用标识
+pnpm start          # 非隔离源码启动：默认使用正式数据，仍为 Tauri 开发模式
+pnpm build          # 唯一根构建入口；macOS 目标为 .app 和 .dmg
 pnpm doctor         # 只报告环境与建议路径
 ```
 
-`pnpm start`、`pnpm dev` 与 `pnpm desktop` 等价；`pnpm release:local` 同样委托 Tauri 构建，不生成带 `./start` 的旧 Node 发布包。旧 Node `start` 和 `service` 命令已停用。构建不会启动或替换正在运行的应用。
+`dev` 默认使用 `.data/tauri-dev` 数据目录、`.data/tauri-dev/workbuddy/models.json` 工具配置目标、端口 `12323` 和应用标识 `com.buddymux.desktop.dev`；通过现有桌面隔离脚本执行。该脚本依次读取 `apps/desktop/.env`、`.env.dev`、`.env.local`（后者覆盖前者），隔离定位参数不继承 shell 中的同名值，拒绝环境文件指定正式数据目录、正式 WorkBuddy 目录或端口 `12322`。隔离配置只改变 BuddyMux 的写入目标，不保证真实 WorkBuddy 客户端读取它。
+
+`start` 不加载上述开发隔离配置，继承当前进程环境；默认定位正式数据与端口 `12322`，会影响日常实例。它不是启动已打包的 APP，日常使用仍直接打开 `BuddyMux.app`。
+
+`build` 统一调用 `tauri build --ci` 并在 Cargo 参数段默认加入 `--locked`，不允许构建改写依赖锁定结果；默认不强制离线，复用缓存，但必要时可联网获取锁定依赖或索引。离线构建使用同一个入口：
+
+```sh
+pnpm build -- --offline
+```
+
+`--offline` 只限制 Cargo 联网，缓存不足则失败，不保证其他打包工具完全离线。`--ci` 用于非交互构建，不等于离线。桌面子包的 `build` 也委托同一脚本，不再绕过默认锁定参数。已移除 `desktop`、`desktop:build`、`build:app`、`release:local` 重复别名及空转调脚本；目前没有独立发版命令。旧 Node `start` 和 `service` 命令已停用。构建不会启动、安装或替换正在运行的应用。
 
 若有旧实例，先停止写入并备份整个数据目录，再用隔离副本核验。当前版本不自动复制旧 `state.db`、合并 `credentials.db` 或读取旧钥匙串。详细门禁见 [PROGRESS](docs/PROGRESS.md)。
 

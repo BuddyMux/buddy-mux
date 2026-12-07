@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const retiredMessage = '旧 Node 管理服务已停用；请使用 BuddyMux 桌面应用，或从工程根执行 pnpm desktop。未启动服务、未修改数据。';
+const retiredMessage = '旧 Node 管理服务已停用；请使用 BuddyMux 桌面应用，或从工程根执行 pnpm dev（隔离开发）/ pnpm start（使用正式数据）。未启动服务、未修改数据。';
 
 export function resolveRealPaths(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv) {
   const dataRoot = platform === 'darwin' ? join(home, 'Library', 'Application Support') : platform === 'win32' ? (env.APPDATA || join(home, 'AppData', 'Roaming')) : (env.XDG_DATA_HOME || join(home, '.local', 'share'));
