@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tauri build",
-    "icons": "tauri icon assets/app-icon.png --output src-tauri/icons"
+    "icons": "tauri icon assets/app-icon.svg --output src-tauri/icons"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"
