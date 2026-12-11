@@ -13,6 +13,7 @@ const busy = ref(false);
 const error = ref('');
 const draft = reactive(routeCapabilitiesDraft(props.route));
 const touched = reactive(new Set<CapabilityKey>());
+const unknownSelected = reactive(new Set<BooleanField>());
 const baseline = ref(JSON.parse(JSON.stringify(props.route)) as ModelRoute);
 const fieldErrors = reactive<Record<string, string>>({});
 const conflict = computed(() => definitionChanged(baseline.value, props.latest));
@@ -23,14 +24,20 @@ const someEffortsSelected = computed(() => draft.reasoningEfforts.some(effort =>
 const modalities = ['text', 'image', 'audio', 'video', 'file', 'pdf'];
 const booleanFields = ['tools', 'reasoning', 'canDisableReasoning'] as const;
 type BooleanField = (typeof booleanFields)[number];
-const source = (key: CapabilityKey) => touched.has(key) ? 'manual' : routeCapabilitySource(baseline.value, key);
-const sourceText = (key: CapabilityKey) => touched.has(key) ? '手工 · 未保存' : capabilitySourceLabel(source(key));
+const source = (key: CapabilityKey) => unknownSelected.has(key as BooleanField) ? 'unknown' : touched.has(key) ? 'manual' : routeCapabilitySource(baseline.value, key);
+const sourceText = (key: CapabilityKey) => touched.has(key) ? `${unknownSelected.has(key as BooleanField) ? '未知' : '手工'} · 未保存` : capabilitySourceLabel(source(key));
 const showManualAction = (key: CapabilityKey) => canMakeCapabilityManual(key, source(key), draft.reasoning);
 const booleanValue = (key: BooleanField) => source(key) === 'unknown' ? undefined : draft[key];
 
 function setBoolean(key: BooleanField, value: unknown) {
-  if (typeof value !== 'boolean') return;
-  draft[key] = value;
+  if (value === '') {
+    unknownSelected.add(key);
+    touched.add(key);
+    return;
+  }
+  if (value !== 'true' && value !== 'false') return;
+  unknownSelected.delete(key);
+  draft[key] = value === 'true';
   touched.add(key);
 }
 function markTouched(key: CapabilityKey) { touched.add(key); }
@@ -59,6 +66,7 @@ async function reloadLatest() {
   baseline.value = JSON.parse(JSON.stringify(props.latest)) as ModelRoute;
   Object.assign(draft, routeCapabilitiesDraft(props.latest));
   touched.clear();
+  unknownSelected.clear();
   error.value = '';
   for (const key of Object.keys(fieldErrors)) delete fieldErrors[key];
 }
@@ -72,7 +80,7 @@ async function save() {
     return;
   }
   try {
-    const patch = manualCapabilityPatch(draft, touched);
+    const patch = manualCapabilityPatch(draft, touched, unknownSelected);
     busy.value = true;
     parseAppState(await api.request(`/api/routes/${encodeURIComponent(props.route.id)}`, { method: 'PUT', body: JSON.stringify(patch) }));
     emit('saved');
@@ -108,14 +116,14 @@ async function save() {
 
       <section class="bm-form-section">
         <h3>工具调用</h3>
-        <label class="bm-field mt-4"><span class="bm-field-label">工具调用支持</span><select :value="booleanValue('tools') ?? ''" class="bm-select" aria-label="工具调用支持" @change="setBoolean('tools', $event.target.value === '' ? undefined : $event.target.value === 'true')"><option value="" disabled>未知</option><option value="true">支持</option><option value="false">不支持</option></select><span class="bm-field-help">{{ sourceText('tools') }} <button v-if="showManualAction('tools')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('tools')">设为手工</button></span></label>
+        <label class="bm-field mt-4"><span class="bm-field-label">工具调用支持</span><select :value="booleanValue('tools') ?? ''" class="bm-select" aria-label="工具调用支持" @change="setBoolean('tools', $event.target.value)"><option value="">未知</option><option value="true">支持</option><option value="false">不支持</option></select><span class="bm-field-help">{{ sourceText('tools') }} <button v-if="showManualAction('tools')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('tools')">设为手工</button></span></label>
       </section>
 
       <section class="bm-form-section">
         <h3>思考配置</h3>
-        <label class="bm-field mt-4"><span class="bm-field-label">思考支持</span><select :value="booleanValue('reasoning') ?? ''" class="bm-select" aria-label="思考支持" @change="setBoolean('reasoning', $event.target.value === '' ? undefined : $event.target.value === 'true')"><option value="" disabled>未知</option><option value="true">支持</option><option value="false">不支持</option></select><span class="bm-field-help">{{ sourceText('reasoning') }} <button v-if="showManualAction('reasoning')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('reasoning')">设为手工</button></span></label>
+        <label class="bm-field mt-4"><span class="bm-field-label">思考支持</span><select :value="booleanValue('reasoning') ?? ''" class="bm-select" aria-label="思考支持" @change="setBoolean('reasoning', $event.target.value)"><option value="">未知</option><option value="true">支持</option><option value="false">不支持</option></select><span class="bm-field-help">{{ sourceText('reasoning') }} <button v-if="showManualAction('reasoning')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('reasoning')">设为手工</button></span></label>
         <fieldset class="mt-4" :disabled="!draft.reasoning"><legend class="bm-field-label flex w-full items-center justify-between gap-3"><span>可接受的思考强度</span><label class="flex cursor-pointer items-center gap-2 text-caption text-bm-secondary"><input type="checkbox" class="accent-bm-accent" :checked="allEffortsSelected" :indeterminate="someEffortsSelected" @change="setAllEfforts(($event.target as HTMLInputElement).checked)" />全选</label></legend><div class="bm-choice-row mt-3"><label v-for="effort in effortOptions" :key="effort" class="bm-choice flex items-center gap-2" :class="{ 'is-active': draft.reasoningEfforts.includes(effort) }"><input v-model="draft.reasoningEfforts" type="checkbox" :value="effort" class="accent-bm-accent" @change="markTouched('reasoningEfforts')" />{{ effort }}</label></div><p class="bm-field-help">{{ sourceText('reasoningEfforts') }} <button v-if="showManualAction('reasoningEfforts')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('reasoningEfforts')">设为手工</button></p></fieldset>
-        <label class="bm-field mt-4"><span class="bm-field-label">允许关闭思考</span><select :value="booleanValue('canDisableReasoning') ?? ''" class="bm-select" :disabled="!draft.reasoning" aria-label="允许关闭思考" @change="setBoolean('canDisableReasoning', $event.target.value === '' ? undefined : $event.target.value === 'true')"><option value="" disabled>未知</option><option value="true">允许</option><option value="false">不允许</option></select><span class="bm-field-help">{{ sourceText('canDisableReasoning') }} <button v-if="showManualAction('canDisableReasoning')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('canDisableReasoning')">设为手工</button></span></label>
+        <label class="bm-field mt-4"><span class="bm-field-label">允许关闭思考</span><select :value="booleanValue('canDisableReasoning') ?? ''" class="bm-select" aria-label="允许关闭思考" @change="setBoolean('canDisableReasoning', $event.target.value)"><option value="">未知</option><option value="true" :disabled="!draft.reasoning">允许</option><option value="false" :disabled="!draft.reasoning">不允许</option></select><span class="bm-field-help">{{ sourceText('canDisableReasoning') }} <button v-if="showManualAction('canDisableReasoning')" type="button" class="ml-2 text-bm-accent underline" @click="markTouched('canDisableReasoning')">设为手工</button></span></label>
         <p class="bm-field-help">{{ !draft.reasoning ? '未声明支持思考时，强度和关闭选项不参与 WorkBuddy 投影；原值保留。' : defaultEffort ? `派生默认强度：${defaultEffort}。优先采用 high，否则取已选最高档。` : '没有已知的默认强度。' }}</p>
       </section>
 

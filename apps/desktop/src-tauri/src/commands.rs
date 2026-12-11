@@ -344,6 +344,15 @@ fn upsert_route(definitions: &mut Definitions, id: Option<&str>, mut input: Rout
     let fields = merged.as_object_mut().ok_or(AppError::OperationFailed)?;
     let supplied_sources = input.capability_sources.unwrap_or_default();
     if supplied_sources.keys().any(|key| !fields.contains_key(key)) { return Err(AppError::InvalidInput); }
+    let unknown_keys = supplied_sources.iter().filter_map(|(key, source)| (*source == CapabilitySource::Unknown).then_some(key.clone())).collect::<Vec<_>>();
+    if sources.is_none() && !unknown_keys.is_empty() {
+        sources = Some(std::collections::BTreeMap::new());
+    }
+    if let Some(sources) = &mut sources {
+        for key in &unknown_keys {
+            if same_model.is_some() { sources.insert(key.clone(), CapabilitySource::Unknown); }
+        }
+    }
     for (key, mut value) in input.capabilities {
         let current = fields.get_mut(&key).ok_or(AppError::InvalidInput)?;
         match key.as_str() {
@@ -717,7 +726,32 @@ mod tests {
         assert_eq!(route.capability_sources.as_ref().unwrap()["tools"], CapabilitySource::Upstream);
         assert_eq!(route.capabilities.input_modalities, ["text", "image"]);
         assert!(!route.enabled);
+        let mut reset: RouteInput = serde_json::from_value(json!({
+            "providerId":"p", "modelCode":"chat", "upstreamModelId":"gpt-4o", "name":"Mock",
+            "capabilities":{}, "capabilitySources":{"tools":"unknown"}
+        })).unwrap();
+        reset.enabled = false;
+        upsert_route(&mut definitions, Some(&route_id), reset).unwrap();
+        let route = &definitions.routes[0];
+        assert!(route.capabilities.tools);
+        assert_eq!(route.capability_sources.as_ref().unwrap()["tools"], CapabilitySource::Unknown);
+        assert_eq!(route.capability_sources.as_ref().unwrap()["inputModalities"], CapabilitySource::Catalog);
         assert_eq!(repo.replace_definitions(&definitions).unwrap(), 2);
+        let no_source: ModelRoute = serde_json::from_value(json!({
+            "id":"no-source", "providerId":"p", "alias":"mock/no-source", "modelCode":"no-source", "upstreamModelId":"no-source-upstream", "name":"No Source", "enabled":true,
+            "capabilities":{"contextWindow":null,"maxOutputTokens":null,"inputModalities":["text"],"outputModalities":["text"],"tools":true,"reasoning":true,"reasoningEfforts":[],"canDisableReasoning":false}
+        })).unwrap();
+        let mut no_source_definitions = definitions.clone();
+        no_source_definitions.routes.push(no_source);
+        let no_source_reset: RouteInput = serde_json::from_value(json!({
+            "providerId":"p", "modelCode":"no-source", "upstreamModelId":"no-source-upstream", "name":"No Source",
+            "capabilities":{}, "capabilitySources":{"tools":"unknown"}
+        })).unwrap();
+        upsert_route(&mut no_source_definitions, Some("no-source"), no_source_reset).unwrap();
+        let no_source_route = no_source_definitions.routes.iter().find(|item| item.id == "no-source").unwrap();
+        assert!(no_source_route.capabilities.tools);
+        assert_eq!(no_source_route.capability_sources.as_ref().unwrap()["tools"], CapabilitySource::Unknown);
+        assert_eq!(no_source_route.capability_sources.as_ref().unwrap().get("reasoning"), None);
         assert_eq!(repo.definitions().unwrap(), definitions);
         let mut conflicting = definitions.clone();
         conflicting.routes.push(conflicting.routes[0].clone());

@@ -207,10 +207,18 @@ export class ManagementService {
       const baseCapabilities = sameIdentity ? previousCapabilities! : catalogCapabilities(data.upstreamModelId);
       let capabilitySources: CapabilitySources | undefined = sameIdentity ? previousSources :
         Object.fromEntries(Object.keys(baseCapabilities).map(key => [key, 'catalog']));
+      const unknownKeys = Object.entries(suppliedSources ?? {}).filter(([, source]) => source === 'unknown').map(([key]) => key as CapabilityKey);
+      if (capabilitySources === undefined && unknownKeys.length) {
+        capabilitySources = {};
+      }
       if (capabilitySources !== undefined) {
         capabilitySources = { ...capabilitySources };
+        for (const key of unknownKeys) {
+          if (previous && sameIdentity) capabilitySources[key] = 'unknown';
+        }
         for (const key of Object.keys(supplied ?? {}) as CapabilityKey[]) {
           const source = suppliedSources?.[key];
+          if (source === 'unknown') continue;
           const unchanged = sameIdentity && JSON.stringify(baseCapabilities[key]) === JSON.stringify(supplied?.[key]);
           if (unchanged && source !== 'manual') continue;
           capabilitySources[key] = !previous && source !== undefined ? source : 'manual';

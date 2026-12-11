@@ -338,7 +338,7 @@ fn create_entries(definitions: &Definitions, token: &str, owner: &str, gateway_b
     for route in definitions.routes.iter().filter(|route| route.enabled) {
         let Some(provider) = definitions.providers.iter().find(|provider| provider.id == route.provider_id && provider.enabled) else { continue; };
         let caps = &route.capabilities;
-        let known = |key: &str| route.capability_sources.as_ref().map_or(true, |sources| {
+        let known = |key: &str| route.capability_sources.as_ref().is_some_and(|sources| {
             sources.get(key).is_some_and(|source| *source != CapabilitySource::Unknown)
         });
         let levels = ["low", "medium", "high", "xhigh", "max"];

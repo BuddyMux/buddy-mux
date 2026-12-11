@@ -72,8 +72,10 @@ export function createEntries(snapshot: ProjectionSnapshot, owner: string, gatew
     const provider = snapshot.providers.find(item => item.id === route.providerId);
     if (!provider) throw new AppError('INVALID_DEFINITIONS', '模型路由 Provider 不存在');
     const { capabilities, capabilitySources } = route;
-    const known = (key: keyof typeof capabilities) => capabilitySources === undefined ||
-      (capabilitySources[key] !== undefined && capabilitySources[key] !== 'unknown');
+    const known = (key: keyof typeof capabilities) => {
+      const source = capabilitySources?.[key];
+      return source !== undefined && source !== 'unknown';
+    };
     const levels = ['low', 'medium', 'high', 'xhigh', 'max'];
     const effortsKnown = known('reasoningEfforts');
     const disableKnown = known('canDisableReasoning');

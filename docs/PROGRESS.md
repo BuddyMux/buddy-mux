@@ -1,5 +1,13 @@
 # 实施记录
 
+## 2026-12-11 · 模型能力可恢复为未知
+
+- 能力配置三个布尔下拉框（工具调用、思考支持、允许关闭思考）的“未知”现在可重新选择；明确允许/不允许关闭思考仍仅在思考支持时可用。
+- 表单只为选中的字段提交 `unknown` 来源，不发送兼容占位值作为支持/否定。服务和 Rust 桌面内核只把该字段来源改为 `unknown`，充分保留能力值和未触碰字段的来源；来源映射缺失时按未知处理。不新增 `legacy` 来源或历史兼容分支；`capabilitySources` 仅保留上游声明、模型默认、手工和未知来源。同步更新 UI/架构说明并增加服务、前端、适配器与 Rust 回归断言。
+- 实际验证：`node scripts/test.mjs` **268/268 通过，0 失败、0 跳过**；聚焦 `node scripts/test.mjs apps/web/test/model.test.ts apps/server/test/service.test.ts packages/workbuddy-adapter/test/adapter.test.ts` **70/70 通过**；`cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` **56/56 通过**；`node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit` 通过；`node apps/web/node_modules/vite/bin/vite.js build apps/web` 通过（保留既有 Tauri API 混合导入 chunk 警告）；`ReadLints` 无诊断；`git diff --check` 通过。
+- 目录锁夹具：`apps/server/test/runtime.test.ts` 子进程原先丢弃 `lockRealData` 返回的释放句柄，SQLite 连接被垃圾回收时会偶发提前失去锁，导致全量运行偶发 `UNSUPPORTED_DATABASE_FORMAT`；现由子进程持有该句柄。此夹具修正与能力来源改动无关，修正后全量测试连续通过。
+- 未验证：未启动桌面应用做 GUI 点击验收；需要重新构建并重启应用后体验修复。本轮未访问真实数据库、Provider 凭据或工具配置，未安装依赖，未执行 Git 提交或部署。
+
 ## 2026-12-07 · 收敛根命令入口并接入开发隔离
 
 - 根目录仅保留三个启动/构建入口：`pnpm dev` 委托现有桌面隔离脚本；`pnpm start` 保留非隔离的 Tauri 源码启动，默认使用正式数据并继承进程环境；`pnpm build` 为唯一根构建入口。`doctor` 与 `test` 保留。删除 `desktop`、`desktop:build`、`build:app`、`release:local` 重复别名及只有导入语句的 `scripts/release-local.mjs`。

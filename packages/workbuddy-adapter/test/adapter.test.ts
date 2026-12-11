@@ -13,10 +13,14 @@ const entry = { id: 'A/new', name: '新模型', vendor: '甲', url: 'http://127.
 
 function snapshot(): RuntimeSnapshot {
   const capabilities = { contextWindow: 32000, maxOutputTokens: 4096, inputModalities: ['text', 'image'], outputModalities: ['text'], tools: true, reasoning: true, reasoningEfforts: ['low', 'high'], canDisableReasoning: true };
+  const capabilitySources = {
+    contextWindow: 'catalog', maxOutputTokens: 'catalog', inputModalities: 'catalog', outputModalities: 'catalog',
+    tools: 'upstream', reasoning: 'upstream', reasoningEfforts: 'upstream', canDisableReasoning: 'upstream',
+  } as const;
   return { version: 3, token: 'local-token', providers: [{ id: 'p', code: 'A', name: '甲', endpoint: 'https://upstream.test/v1', protocol: 'chat', enabled: true, credentialRef: 'ref', headerNames: ['x-secret'], hasCredentials: true, credentials: { apiKey: 'UPSTREAM-SECRET', headers: { 'x-secret': 'HEADER-SECRET' } } }], routes: [
-    { id: 'r1', providerId: 'p', modelCode: 'new', upstreamModelId: 'org/model', alias: 'A/new', name: '新模型', enabled: true, capabilities },
-    { id: 'r2', providerId: 'p', modelCode: 'private', upstreamModelId: 'private', alias: 'A/private', name: '启用但未勾发布', enabled: true, capabilities },
-    { id: 'r3', providerId: 'p', modelCode: 'disabled', upstreamModelId: 'disabled', alias: 'A/disabled', name: '已停用', enabled: false, capabilities },
+    { id: 'r1', providerId: 'p', modelCode: 'new', upstreamModelId: 'org/model', alias: 'A/new', name: '新模型', enabled: true, capabilities, capabilitySources },
+    { id: 'r2', providerId: 'p', modelCode: 'private', upstreamModelId: 'private', alias: 'A/private', name: '启用但未勾发布', enabled: true, capabilities, capabilitySources },
+    { id: 'r3', providerId: 'p', modelCode: 'disabled', upstreamModelId: 'disabled', alias: 'A/disabled', name: '已停用', enabled: false, capabilities, capabilitySources },
   ] };
 }
 
@@ -102,6 +106,16 @@ test('思考细项单独按来源投影，不补出未知强度或关闭能力',
   const [unknown] = createEntries(source, owner, 'http://127.0.0.1:18081');
   assert.equal(Object.hasOwn(unknown, 'supportsReasoning'), false);
   assert.deepEqual(unknown.buddyMuxCapabilities, {});
+});
+
+test('来源缺失按未知处理，不投影占位布尔值', () => {
+  const source = snapshot();
+  delete source.routes[0].capabilitySources;
+  const [missing] = createEntries(source, owner, 'http://127.0.0.1:18081');
+  assert.equal(Object.hasOwn(missing, 'supportsToolCall'), false);
+  assert.equal(Object.hasOwn(missing, 'supportsReasoning'), false);
+  assert.equal(Object.hasOwn(missing, 'maxInputTokens'), false);
+  assert.deepEqual(missing.buddyMuxCapabilities, {});
 });
 
 test('投影只允许本地回环网关 URL', () => {

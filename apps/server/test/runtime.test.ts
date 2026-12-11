@@ -48,7 +48,7 @@ test('真实数据目录锁跨进程与路径别名生效，异常退出后可�
   const moduleUrl = new URL('../src/data-lock.ts', import.meta.url).href;
   const child = spawn(process.execPath, [...process.execArgv, '--input-type=module', '-e', `
     import { lockRealData } from ${JSON.stringify(moduleUrl)};
-    lockRealData(process.argv[1]);
+    globalThis.__releaseRealDataLock = lockRealData(process.argv[1]);
     process.stdout.write('locked');
     process.stdin.resume();
   `, dir], { stdio: ['pipe', 'pipe', 'ignore'] });

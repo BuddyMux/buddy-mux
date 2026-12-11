@@ -21,7 +21,7 @@ Provider 凭据包 `{apiKey, headers}` 整体存系统凭据库；DB 只存 cred
 ## ADR-003：路由与能力
 code 使用 `[A-Za-z0-9][A-Za-z0-9._-]*`，区分大小写；Provider code 创建后固定。alias 为 providerCode/modelCode，完整字符串唯一、精确查表，不按 `/` 再拆。modelCode 与 upstreamModelId 独立，后者允许包含 `/`。显示名可改。
 
-能力字段为 `contextWindow`、`maxOutputTokens`、`inputModalities`、`outputModalities`、`tools`、`reasoning`、`reasoningEfforts`、`canDisableReasoning`。增量设计按字段择优：手工覆盖 > 已保存 Provider `/models` 的有效显式声明（包括 `false`，不把缺失、空值或类型错误当作否定）> 带出处的本地目录精确上游 ID 匹配 > 未知。缺少一个字段不能抹去其他有效字段。既有路由在发现、启动、应用与同步时均不被自动重算。
+能力字段为 `contextWindow`、`maxOutputTokens`、`inputModalities`、`outputModalities`、`tools`、`reasoning`、`reasoningEfforts`、`canDisableReasoning`。增量设计按字段择优：手工覆盖 > 已保存 Provider `/models` 的有效显式声明（包括 `false`，不把缺失、空值或类型错误当作否定）> 带出处的本地目录精确上游 ID 匹配 > 未知。用户可在能力表单将单个布尔能力显式重置为未知，不推断占位值为实际支持或否定。缺少一个字段不能抹去其他有效字段。既有路由在发现、启动、应用与同步时均不被自动重算。
 
 目录随源码维护，按完整区分大小写的 ID 查表，不用命名、前缀、截短 ID 或 alias 猜测。模型列表解析只投影允许的类型化元数据，不回显原始正文；不发送额外推理请求、不访问远程能力目录，也不把凭据交给其他端点。能力只作描述和同步投影，不改变网关透传行为；声明和目录默认都不是实测结果。
 
@@ -73,7 +73,7 @@ endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）�
 
 文件写入用侧车 `wx` 锁、写前原始内容摘要比对、备份、0600 临时文件、同目录 rename 替换。锁不强制破除；外部编辑并不遵守本工具锁，因此摘要检查不能消除最后检查到 rename 间的所有外部竞态，此限制需公开。同步失败不标记成功，恢复由用户重试或手动选择备份；不自动覆盖还原。文件与备份虽然没有上游 key，但有本机网关 token，应作为私密文件保管。空文件与 BOM 空白按首启空配置处理，非空无效 JSON 拒绝覆盖。
 
-带新能力来源的路由仅投影已知字段（保留明确 `false`，省略未知可选支持标记）；无来源的历史路由不重算或改变原投影。能力映射的字段兼容性基于参考实现，实际 WorkBuddy 接受性、热加载和别名显示仍需在授权范围内实机确认，不以注释当实证。
+带新能力来源的路由仅投影已知字段（保留明确 `false`，省略未知可选支持标记）；来源缺失与显式未知都按未知处理，不投影为已知能力。能力映射的字段兼容性基于参考实现，实际 WorkBuddy 接受性、热加载和别名显示仍需在授权范围内实机确认，不以注释当实证。
 
 ### CodeBuddy CN 首轮字段合同
 

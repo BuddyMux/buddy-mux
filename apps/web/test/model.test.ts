@@ -235,23 +235,24 @@ test('关闭思考时不输出停用的依赖声明，路由输入只序列化�
 });
 
 test('能力摘要将未知与有来源的明确否定区分开', () => {
-  const { capabilityStatus } = model as unknown as { capabilityStatus: (value: boolean, source: CapabilitySource | 'legacy' | undefined) => string };
+  const { capabilityStatus } = model as unknown as { capabilityStatus: (value: boolean, source: CapabilitySource | undefined) => string };
   assert.equal(typeof capabilityStatus, 'function', '能力摘要缺少已知或未知状态');
   assert.equal(capabilityStatus(false, 'unknown'), '未知');
   assert.equal(capabilityStatus(true, undefined), '未知');
+  assert.equal(capabilityStatus(false, undefined), '未知');
   assert.equal(capabilityStatus(false, 'upstream'), '不支持（上游声明）');
   assert.equal(capabilityStatus(true, 'manual'), '支持（手工）');
   assert.equal(capabilityStatus(true, 'catalog'), '支持（模型默认）');
-  assert.equal(capabilityStatus(false, 'legacy'), '未声明支持（历史记录）');
 });
 
 test('能力补丁仅发送触摸字段，允许明确提交 false', () => {
-  const { manualCapabilityPatch } = model as unknown as { manualCapabilityPatch: (draft: ReturnType<typeof capabilitiesDraft>, touched: Iterable<CapabilityKey>) => unknown };
+  const { manualCapabilityPatch } = model as unknown as { manualCapabilityPatch: (draft: ReturnType<typeof capabilitiesDraft>, touched: Iterable<CapabilityKey>, unknownSelected?: Iterable<CapabilityKey>) => unknown };
   assert.equal(typeof manualCapabilityPatch, 'function', '表单仍提交全量默认值');
   const draft = capabilitiesDraft({ ...capabilities, inputModalities: ['text', 'image', 'pdf'], reasoningEfforts: ['high'] });
   draft.contextWindow = 'invalid untouched value';
   assert.deepEqual(manualCapabilityPatch(draft, ['tools']), { capabilities: { tools: false }, capabilitySources: { tools: 'manual' } });
   assert.deepEqual(manualCapabilityPatch(draft, ['reasoningEfforts']), { capabilities: { reasoningEfforts: ['high'] }, capabilitySources: { reasoningEfforts: 'manual' } });
+  assert.deepEqual(manualCapabilityPatch(draft, ['tools'], ['tools']), { capabilities: {}, capabilitySources: { tools: 'unknown' } });
   assert.throws(() => manualCapabilityPatch(draft, ['contextWindow']), /正整数/);
 });
 
@@ -260,18 +261,20 @@ test('载入未知能力时表单不采用兼容占位值', () => {
   assert.equal(typeof routeCapabilitiesDraft, 'function', '表单未按来源过滤占位值');
   const existing: ModelRoute = { ...route, capabilities: { ...capabilities, contextWindow: 100, tools: true, canDisableReasoning: true, reasoningEfforts: ['high'] }, capabilitySources: { tools: 'unknown', outputModalities: 'catalog' } };
   assert.deepEqual(routeCapabilitiesDraft(existing), { contextWindow: '', maxOutputTokens: '', inputModalities: [], outputModalities: ['text'], tools: false, reasoning: false, reasoningEfforts: [], canDisableReasoning: false });
-  assert.equal(routeCapabilitiesDraft(route).inputModalities[0], 'text');
+  const known: ModelRoute = { ...route, capabilitySources: { inputModalities: 'catalog' } };
+  assert.equal(routeCapabilitiesDraft(known).inputModalities[0], 'text');
+  assert.deepEqual(routeCapabilitiesDraft(route).inputModalities, []);
 });
 
 const canMakeCapabilityManual = (model as typeof model & {
-  canMakeCapabilityManual?: (key: CapabilityKey, source: CapabilitySource | 'legacy', reasoningEnabled: boolean) => boolean;
+  canMakeCapabilityManual?: (key: CapabilityKey, source: CapabilitySource, reasoningEnabled: boolean) => boolean;
 }).canMakeCapabilityManual;
 
 test('同值转手工只为八项能力的已知自动来源提供入口', () => {
   assert.ok(canMakeCapabilityManual, '抽屉尚无独立的同值转手工入口条件');
   const fields: CapabilityKey[] = ['contextWindow', 'maxOutputTokens', 'inputModalities', 'outputModalities', 'tools', 'reasoning', 'reasoningEfforts', 'canDisableReasoning'];
   for (const key of fields) {
-    for (const source of ['upstream', 'catalog', 'manual', 'unknown', 'legacy'] as const) {
+    for (const source of ['upstream', 'catalog', 'manual', 'unknown'] as const) {
       assert.equal(canMakeCapabilityManual(key, source, true), source === 'upstream' || source === 'catalog', `${key}: ${source}`);
     }
   }

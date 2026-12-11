@@ -163,22 +163,21 @@ export function capabilitiesDraft(capabilities: Capabilities): CapabilitiesDraft
   return { ...capabilities, contextWindow: capabilities.contextWindow?.toString() ?? '', maxOutputTokens: capabilities.maxOutputTokens?.toString() ?? '', inputModalities: [...capabilities.inputModalities], outputModalities: [...capabilities.outputModalities], reasoningEfforts: [...capabilities.reasoningEfforts] };
 }
 
-export function routeCapabilitySource(route: ModelRoute, key: CapabilityKey): CapabilitySource | 'legacy' {
-  return route.capabilitySources === undefined ? 'legacy' : route.capabilitySources[key] ?? 'unknown';
+export function routeCapabilitySource(route: ModelRoute, key: CapabilityKey): CapabilitySource {
+  return route.capabilitySources?.[key] ?? 'unknown';
 }
 
-export function canMakeCapabilityManual(key: CapabilityKey, source: CapabilitySource | 'legacy', reasoningEnabled: boolean): boolean {
+export function canMakeCapabilityManual(key: CapabilityKey, source: CapabilitySource, reasoningEnabled: boolean): boolean {
   return (source === 'upstream' || source === 'catalog') &&
     (reasoningEnabled || (key !== 'reasoningEfforts' && key !== 'canDisableReasoning'));
 }
 
-export function capabilitySourceLabel(source: CapabilitySource | 'legacy' | undefined): string {
-  return { manual: '手工', upstream: '上游声明', catalog: '模型默认', legacy: '历史记录', unknown: '未知' }[source ?? 'unknown'];
+export function capabilitySourceLabel(source: CapabilitySource | undefined): string {
+  return { manual: '手工', upstream: '上游声明', catalog: '模型默认', unknown: '未知' }[source ?? 'unknown'];
 }
 
-export function capabilityStatus(value: boolean, source: CapabilitySource | 'legacy' | undefined): string {
+export function capabilityStatus(value: boolean, source: CapabilitySource | undefined): string {
   if (source === undefined || source === 'unknown') return '未知';
-  if (source === 'legacy') return `${value ? '已保存支持' : '未声明支持'}（历史记录）`;
   return `${value ? '支持' : '不支持'}（${capabilitySourceLabel(source)}）`;
 }
 
@@ -205,13 +204,14 @@ function positiveInteger(value: string, label: string) {
   return number;
 }
 
-export function manualCapabilityPatch(draft: CapabilitiesDraft, touched: Iterable<CapabilityKey>): { capabilities: Partial<Capabilities>; capabilitySources: CapabilitySources } {
+export function manualCapabilityPatch(draft: CapabilitiesDraft, touched: Iterable<CapabilityKey>, unknownSelected: Iterable<CapabilityKey> = []): { capabilities: Partial<Capabilities>; capabilitySources: CapabilitySources } {
   const keys = [...new Set(touched)];
-  const capabilities = capabilityFieldsSchema.parse(Object.fromEntries(keys.map(key => [key,
+  const unknown = new Set(unknownSelected);
+  const capabilities = capabilityFieldsSchema.parse(Object.fromEntries(keys.filter(key => !unknown.has(key)).map(key => [key,
     key === 'contextWindow' ? positiveInteger(draft[key], '上下文上限') :
     key === 'maxOutputTokens' ? positiveInteger(draft[key], '最大输出') : draft[key],
   ])));
-  return { capabilities, capabilitySources: Object.fromEntries(keys.map(key => [key, 'manual'])) };
+  return { capabilities, capabilitySources: Object.fromEntries(keys.map(key => [key, unknown.has(key) ? 'unknown' : 'manual'])) };
 }
 
 export function serializeCapabilities(draft: CapabilitiesDraft): Capabilities {

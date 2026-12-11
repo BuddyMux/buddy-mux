@@ -119,8 +119,12 @@ test('局部编辑不覆盖已有值或把未修改的自动来源写成手工',
   assert.deepEqual(unchanged.capabilitySources, edited.capabilitySources);
   const explicit = (await service.updateRoute(created.id, { capabilities: { tools: false }, capabilitySources: { tools: 'manual' } })).routes[0];
   assert.equal(explicit.capabilitySources.tools, 'manual');
+  const unknown = (await service.updateRoute(created.id, { capabilitySources: { tools: 'unknown' } })).routes[0];
+  assert.equal(unknown.capabilities.tools, false);
+  assert.equal(unknown.capabilitySources.tools, 'unknown');
+  assert.equal(unknown.capabilitySources.reasoning, undefined);
   const toggled = (await service.updateRoute(created.id, { enabled: false })).routes[0];
-  assert.deepEqual(toggled, { ...explicit, enabled: false });
+  assert.deepEqual(toggled, { ...unknown, enabled: false });
 });
 
 test('来源与能力值在无秘密导出和重新导入之间稳定', async t => {
@@ -179,16 +183,19 @@ test('发现所得能力只能提交给实际查询的端点，端点变更后�
   assert.equal(Object.hasOwn(saved.routes[0], 'discoveryEndpoint'), false);
 });
 
-test('历史路由的局部保存不推断来源或重新应用目录', async t => {
+test('无来源配置的局部保存不补来源，改回未知只改该字段', async t => {
   const { service, repo } = await setup(t);
   await service.createProvider(provider);
   const defs = repo.definitions();
-  const legacy = { ...route(defs.providers[0].id), id: 'legacy', alias: 'A/gpt-6.2-sol', upstreamModelId: 'gpt-4o', enabled: false, capabilities: { inputModalities: ['text'], reasoning: true, maxOutputTokens: 17 } };
-  await service.importDefinitions({ providers: [], routes: [legacy] });
+  const noSource = { ...route(defs.providers[0].id), id: 'no-source', alias: 'A/gpt-6.2-sol', upstreamModelId: 'gpt-4o', enabled: false, capabilities: { inputModalities: ['text'], reasoning: true, maxOutputTokens: 17 } };
+  await service.importDefinitions({ providers: [], routes: [noSource] });
   const before = service.state().routes[0];
-  const edited = (await service.updateRoute(legacy.id, { capabilities: { tools: true } })).routes[0];
+  const edited = (await service.updateRoute(noSource.id, { capabilities: { tools: true } })).routes[0];
   assert.deepEqual(edited, { ...before, capabilities: { ...before.capabilities, tools: true } });
   assert.equal(Object.hasOwn(edited, 'capabilitySources'), false);
+  const reset = (await service.updateRoute(noSource.id, { capabilitySources: { reasoning: 'unknown' } })).routes[0];
+  assert.equal(reset.capabilities.reasoning, true);
+  assert.deepEqual(reset.capabilitySources, { reasoning: 'unknown' });
 });
 
 test('更换精确上游身份不沿用旧身份的自动声明', async t => {

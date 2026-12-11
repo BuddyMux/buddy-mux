@@ -12,11 +12,15 @@ const token = 'local-secret-token';
 
 function snapshot(): RuntimeSnapshot {
   const capabilities = { contextWindow: 32000, maxOutputTokens: 2048, inputModalities: ['text', 'image'], outputModalities: ['text'], tools: false, reasoning: true, reasoningEfforts: ['low', 'high'], canDisableReasoning: false };
+  const capabilitySources = {
+    contextWindow: 'catalog', maxOutputTokens: 'catalog', inputModalities: 'catalog', outputModalities: 'catalog',
+    tools: 'manual', reasoning: 'manual', reasoningEfforts: 'manual', canDisableReasoning: 'manual',
+  } as const;
   return {
     version: 1,
     token,
     providers: [{ id: 'provider', code: 'A', name: 'Upstream', endpoint: 'https://upstream.test/v1', protocol: 'chat', enabled: true, credentialRef: 'ref', headerNames: [], hasCredentials: false }],
-    routes: [{ id: 'route', providerId: 'provider', modelCode: 'model', upstreamModelId: 'org/model', alias: 'A/model', name: 'Model', enabled: true, capabilities }],
+    routes: [{ id: 'route', providerId: 'provider', modelCode: 'model', upstreamModelId: 'org/model', alias: 'A/model', name: 'Model', enabled: true, capabilities, capabilitySources }],
   };
 }
 
@@ -40,6 +44,19 @@ test('CodeBuddy 投影不污染 WorkBuddy 投影且保留已知 false 能力', (
   assert.deepEqual(codebuddy[0].reasoning, { supportedEfforts: ['low', 'high'], defaultEffort: 'high', canDisableThinking: false });
   assert.equal(workbuddy[0].vendor, 'Upstream');
   assert.equal(JSON.stringify(codebuddy).includes('local-secret-token'), true);
+});
+
+test('来源缺失按未知处理，不把占位布尔值写进工具投影', () => {
+  const snapshotValue = snapshot();
+  delete snapshotValue.routes[0].capabilitySources;
+  const [workbuddy] = createToolEntries('workbuddy', snapshotValue, owner, 'http://127.0.0.1:18081');
+  const [codebuddy] = createToolEntries('codebuddy-cn', snapshotValue, owner, 'http://127.0.0.1:18081');
+  for (const key of ['supportsToolCall', 'supportsReasoning', 'maxInputTokens', 'thinkingLevelMap']) {
+    assert.equal(Object.hasOwn(workbuddy, key), false, key);
+    assert.equal(Object.hasOwn(codebuddy, key), false, key);
+  }
+  assert.deepEqual(workbuddy.buddyMuxCapabilities, {});
+  assert.equal(Object.hasOwn(codebuddy, 'buddyMuxCapabilities'), false);
 });
 
 test('inspect 只读并报告 own entry 的 alias diff，保留未知字段和 availableModels', async t => {
