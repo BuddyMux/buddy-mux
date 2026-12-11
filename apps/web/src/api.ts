@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { clientTargetSchema, modelOwnershipConflictSchema, providerSchema, routeSchema, type ModelOwnershipConflict, type ModelRoute, type PublicProvider, type Versions } from '@buddymux/contracts';
 import type { PublicTarget } from './tool-model';
 
@@ -47,11 +48,7 @@ export class ApiError extends Error {
 export type IpcInvoker = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 function defaultInvoker(): IpcInvoker {
-  // 动态加载：Node 测试环境无 Tauri 包时也能 import 本模块（测试注入自己的 invoker）。
-  return async (command, args) => {
-    const { invoke } = await import('@tauri-apps/api/core');
-    return invoke(command, args);
-  };
+  return (command, args) => invoke(command, args);
 }
 
 /** HTTP 路径 → Tauri command 的映射（保留旧调用点，零改动组件代码） */
