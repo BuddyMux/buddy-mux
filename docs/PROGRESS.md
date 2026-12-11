@@ -17,11 +17,29 @@
 - 实际验证：`node scripts/make-tray-icons.mjs` 生成成功；两档 PNG 均通过 PIL 解码且为 RGBA / 16×16、32×32；`node --check` 通过；`cargo check --tests` 通过；`cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` 55/55 通过；`git diff --check` 对四个本轮文件通过。
 - 未验证：未在真实 macOS 菜单栏用 GUI 像素测量最终观感；需重启开发实例后再确认。未执行 Git 操作，未触碰 Dock 图标或其他项目。本轮工作区还有并行改动，未修改或回滚与本轮无关的文件。
 
+## 2026-12-07 · CodeBuddy 自定义模型 Token 与上下文适配
+
+- 问题定位：Rust Chat 网关只改写 model 并透传 SSE；CodeBuddy CN 5.0.0 本机静态自定义模型实现会请求流式用量。Responses 转 Chat 原本只在非流式响应映射用量，流式 `response.completed` 中的用量被丢弃。CodeBuddy 静态代码确认其用量解析消费 `prompt_tokens_details.cached_tokens`、`completion_tokens_details.reasoning_tokens`，并兼容 `prompt_cache_hit_tokens`、`prompt_cache_write_tokens`、`completion_thinking_tokens`。
+- 请求适配：CodeBuddy CN 5.0.0 本机静态自定义模型实现已确认会在普通 Chat 流式请求设置 `stream_options.include_usage=true`；Chat 网关仅改写 model，其余请求字段（包括该选项）原样透传，不为其他客户端或 Provider 注入默认值。Chat 转 Responses 时丢弃 Chat 专属 `stream_options`，但将 `include_usage` 下游选择仅用于控制转换后的 Chat 用量帧；不把该字段发送到 Responses 上游。上游不支持或不返回用量时，不估算、不伪造 Token。
+- 响应适配：Responses 非流式有可映射用量时才附上 `usage`；流式仅在下游显式请求且上游提供可映射用量时，于终止帧后、`[DONE]` 前增加标准 `choices: []` 用量 chunk；显式关闭或上游缺少用量时不发空 usage。保留上游提供的 `credit` / `model_calls`。
+- 压缩阈值适配：自动压缩由 CodeBuddy 客户端执行，需要真实输入用量与 `maxInputTokens`。模型发现对 CodeBuddy 投影单个已知 `contextWindow`。各上限按首个有效候选选取：`capabilities` 同名 > 顶层同名 > 可识别结构化格式的 `limit.context` / `limit.output` > 明确别名 `context_window` / `context_length` / `max_output_tokens` > `top_provider.max_completion_tokens` 推荐值。这样推荐值不会压过明确上限；结构化字段只有在存在相应格式识别证据时才参与。官方 `models.json` 配置文档仅说明单值 `maxInputTokens`，公开信息未提供自定义模型多档窗口配置格式；不伪造档位或按模型名猜窗口。
+- 轮次证据与边界：本机 CodeBuddy 5.0.0 静态代码存在 `requestMaxStepLimit → CODEBUDDY_CODE_MAX_TURNS` 的客户端 Agent 主循环配置链路，Harness 普通 CLI 缺省最大轮次为 500。静态安装包有两份 Harness `product.json` 配置 `requestMaxStepLimit=100`，另有 Genie 打包 `product.json` 配置为 `100000`；产品权限解析器还会叠加入口 bootstrap 与已认证远端 overlay，故不能据静态值推断历史运行时实际阈值。未找到字面 `105`。相关文件位于 `/Applications/CodeBuddy CN.app/Contents/Resources/app/extensions/genie/harness/node_modules/@tencent-ai/agent-harness/cli/product.json`、`.../@tencent-ai/agent-harness-darwin-arm64/bin/runtime/codebuddy/product.json` 和 Genie 的 `product.json`；Harness `rP=500` 与 `resolveDefaultMaxTurns` 在 `.../@tencent-ai/agent-harness/cli/dist-server/5737.cjs` 第 5 行。只能确认此类限制属于客户端 Agent 执行循环，而不是 Token 上下文或 Chat Completions 协议；历史 `105` 来源未复现。BuddyMux 不计数或重置该上限。
+- 修复前验证记录（非本次结果）：先前版本 `cargo test --offline --locked --manifest-path apps/desktop/src-tauri/Cargo.toml` **55/55 通过**；`git diff --check` 通过。该版本曾包含错误的 Chat→Responses `stream_options` 透传断言，不能视为本次修复验收。CodeBuddy UI 实际看到真实 Token 用量为用户此前报告的端到端验收；自动压缩未实测。
+- 本次闭环验证：同一 Cargo 测试命令 **56/56 通过**；`git diff --check` 通过。新增 HTTP 回环验证 Chat 用量选项不进入 Responses 上游请求且 true/false 控制 Chat 用量帧；能力测试覆盖规范字段、结构化 limit、别名、top_provider 推荐值的冲突顺序与无效候选回退。未调用真实 Provider、未启动 CodeBuddy GUI；仅代码和测试闭环，不代表重新做了端到端验收。
+- 构建：`node scripts/build-app.mjs` 已完成 Vite、Rust release 和 `BuddyMux.app`，DMG 阶段复现既有 `bundle_dmg.sh` 与沙箱 `grep` 不兼容失败；改用 `node scripts/build-app.mjs --bundles app` 重试时，工作区同时出现的并行 `tray.rs` 改动一度引用不存在的图标路径导致编译失败。该并行任务随后已把路径修正为 `../../assets/trayTemplate@2x.png`；本适配任务未再重跑完整打包，不能把首次生成的 `.app` 当成当前全部并行改动后的最终安装包。
+- 未验证：本轮未调用真实 Provider、未读取真实数据库或 CodeBuddy 配置、未启动 CodeBuddy GUI，未在真实 105 轮会话复现或验收。Chat 路径仅透传调用方提供的 `stream_options.include_usage`；上游不支持/忽略该选项或本身不返回 usage 时，BuddyMux 无法凭空显示 Token。若上游与手动能力均未声明上下文窗口，仍需用户在模型能力中填写真实窗口并重新同步。当前代码变更需重新构建并重启 BuddyMux 后生效。
+
+## 2026-12-07 · 将 updater 接入设为正式发布前置门禁
+
+- 用户进一步确认：首次正式发布 GitHub Release 前，必须实现并验证 Tauri 官方 updater 接入；不再允许首版不带更新器、后续手动过渡的例外。当前个人自用仍不要求立即接入。
+- 同步修正路线图、版本发版计划及前一条记录：统一版本与一致性校验 → 构建候选包 → 手动升级/恢复验收 → updater 签名整包更新验收 → 正式发布。候选包和隔离升级演练不算正式 Release。
+- 此次仅变更发布门禁文档，updater 仍未实现，待办保持未完成；仅做文档回读与相关表述检索，不运行构建、测试、类型检查或发布操作，不读写运行数据。
+
 ## 2026-12-07 · 明确统一版本、发版与后续应用更新计划
 
 - 用户确认当前为个人自用，尚未进入向 GitHub Releases 分发阶段；本轮只维护文档，不实现版本脚本、不接入 updater、不升版或发布。
 - 新增 [统一版本、发版与应用更新计划](plans/2026-12-07-versioning-and-release.md)：根产品版本作为唯一人工来源，后续脚本同步 workspace 私有包、Tauri 及 Rust 自身版本，发版前只检查一致性，界面与 Host 整体发布；先验证手动升级，再接入签名整包更新。版本同步及校验脚本尚不存在，首次实际升版或发版准备时先实现并验证，不把建议入口写成现有命令。
-- 更新 [ROADMAP](ROADMAP.md) 的分发范围与未完成验收：明确 GitHub Releases 阶段必须补齐 Tauri updater，记录签名、更新清单、用户确认、网关重启边界、失败恢复和首版无更新器时的手动过渡路径；当前个人自用不提前实施。
+- 更新 [ROADMAP](ROADMAP.md) 的分发范围与未完成验收：明确首次正式发布 GitHub Release 前必须完成 Tauri updater 接入及验收，记录签名、更新清单、用户确认、网关重启边界和失败恢复；当前个人自用不提前实施。原先允许首版无更新器、手动过渡的安排已由同日后续确认取消。
 - 现状核对：`scripts/release-local.mjs` 只导入 `scripts/build-app.mjs`，后者仅调用 Tauri 构建；未发现版本同步/只检查入口及 updater 接入。历史 APP/DMG 构建不等于当前源码打包、已发布或安装升级验收，后台日用和分发验收不能由旧记录代替。
 - 文档校对：已回读新增计划及路线图，检查实现/规划边界、阶段顺序和未完成清单，未把待办勾选为完成。仅文档任务，未运行构建、测试、类型检查、安装或 Git 命令，未启动 APP、未读写真实运行数据或工具配置，未执行发布或部署。
 

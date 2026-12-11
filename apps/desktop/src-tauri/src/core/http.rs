@@ -454,8 +454,10 @@ async fn chat_inner(
 
     let source = guarded_stream(executed.bytes_stream(), cancel, request_deadline, guard);
     let body = if protocol_type == super::models::ProviderProtocol::Responses {
+        // 下游流式用量开关仅控制转换后的 Chat 响应，不发给 Responses 上游。
+        let include_stream_usage = body.get("stream_options").and_then(|options| options.get("include_usage")).and_then(Value::as_bool) == Some(true);
         let converted: Pin<Box<dyn Stream<Item = Result<Bytes, ProtocolError>> + Send>> =
-            Box::pin(protocol::responses_stream(&route.alias, source, Box::new(|_: &str| {})));
+            Box::pin(protocol::responses_stream(&route.alias, include_stream_usage, source, Box::new(|_: &str| {})));
         Body::from_stream(prime_converted(converted).await?)
     } else {
         Body::from_stream(source)
@@ -664,6 +666,46 @@ mod tests {
         upstream_task.abort();
     }
 
+    /// Chat 流式用量透传：调用方主动请求后，网关原样转发选项与上游用量帧。
+    #[tokio::test]
+    async fn chat_stream_usage_roundtrip() {
+        let capture = Capture::default();
+        let app = Router::new().route("/one/v1/chat/completions", post({
+            let capture = capture.clone();
+            move |AxumJson(body): AxumJson<Value>| {
+                let capture = capture.clone();
+                async move {
+                    *capture.body.lock() = body;
+                    let include_usage = capture.body.lock()["stream_options"]["include_usage"] == json!(true);
+                    let usage = if include_usage {
+                        "data: {\"id\":\"chatcmpl-project\",\"object\":\"chat.completion.chunk\",\"model\":\"one/chat\",\"choices\":[],\"usage\":{\"prompt_tokens\":842,\"completion_tokens\":96,\"total_tokens\":938,\"prompt_tokens_details\":{\"cached_tokens\":640},\"completion_tokens_details\":{\"reasoning_tokens\":31}}}\n\n"
+                    } else { "" };
+                    (
+                        [(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"))],
+                        format!("data: {{\"id\":\"chatcmpl-project\",\"object\":\"chat.completion.chunk\",\"model\":\"one/chat\",\"choices\":[{{\"index\":0,\"delta\":{{\"role\":\"assistant\",\"content\":\"BuddyMux 需要请求并透传 usage；上下文压缩依赖真实输入用量与 maxInputTokens。\"}},\"finish_reason\":null}}]}}\n\ndata: {{\"id\":\"chatcmpl-project\",\"object\":\"chat.completion.chunk\",\"model\":\"one/chat\",\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n{usage}data: [DONE]\n\n"),
+                    )
+                }
+            }
+        }));
+        let (upstream_port, upstream_task) = spawn_upstream(app).await;
+        let (gateway, port) = spawn_gateway(fixture_snapshot(upstream_port, ProviderProtocol::Chat)).await;
+        let response = client().post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+            .header("authorization", "Bearer gateway-secret")
+            .json(&json!({
+                "model":"one/chat","stream":true,"stream_options":{"include_usage":true},
+                "messages":[{"role":"user","content":"请说明 BuddyMux 如何透传流式用量，以及客户端如何使用上下文窗口。"}]
+            }))
+            .send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let text = response.text().await.unwrap();
+        assert_eq!((*capture.body.lock())["stream_options"]["include_usage"], true);
+        assert!(text.contains("\"prompt_tokens\":842"));
+        assert!(text.contains("\"cached_tokens\":640"));
+        assert!(text.contains("\"reasoning_tokens\":31"));
+        gateway.stop().await.unwrap();
+        upstream_task.abort();
+    }
+
     /// 验证 Responses 请求转换与非流式响应回转。
     #[tokio::test]
     async fn responses_request_and_json_response_roundtrip() {
@@ -759,6 +801,45 @@ mod tests {
         let failed = send("failed").await;
         assert_eq!(failed.status(), 200);
         assert!(failed.text().await.is_err());
+        gateway.stop().await.unwrap();
+        upstream_task.abort();
+    }
+
+    /// Responses 用量 HTTP 闭环：只读取下游 Chat 开关，不把 Chat 字段发给 Responses 上游。
+    #[tokio::test]
+    async fn responses_usage_option_controls_only_downstream_chat_frame() {
+        let capture = Capture::default();
+        let app = Router::new().route("/one/v1/responses", post({
+            let capture = capture.clone();
+            move |AxumJson(body): AxumJson<Value>| {
+                let capture = capture.clone();
+                async move {
+                    *capture.body.lock() = body;
+                    (
+                        [(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"))],
+                        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"正文\"}\n\n".to_owned()
+                            + "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":8,\"output_tokens\":2,\"total_tokens\":10}}}\n\n",
+                    )
+                }
+            }
+        }));
+        let (upstream_port, upstream_task) = spawn_upstream(app).await;
+        let (gateway, port) = spawn_gateway(fixture_snapshot(upstream_port, ProviderProtocol::Responses)).await;
+        let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+        for (include_usage, expect_usage) in [(true, true), (false, false)] {
+            let response = client().post(&url).header("authorization", "Bearer gateway-secret")
+                .json(&json!({
+                    "model":"one/chat","stream":true,
+                    "stream_options":{"include_usage":include_usage},
+                    "messages":[{"role":"user","content":"检查 Responses 用量开关"}]
+                }))
+                .send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let text = response.text().await.unwrap();
+            assert_eq!(text.contains("\"choices\":[]"), expect_usage);
+            assert_eq!(text.contains("\"prompt_tokens\":8"), expect_usage);
+            assert!((*capture.body.lock()).get("stream_options").is_none());
+        }
         gateway.stop().await.unwrap();
         upstream_task.abort();
     }

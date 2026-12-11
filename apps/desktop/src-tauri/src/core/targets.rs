@@ -726,6 +726,22 @@ mod tests {
         }
     }
 
+    /// CodeBuddy 仅投影已声明的上下文档位，未知窗口不伪造默认值。
+    #[test]
+    fn codebuddy_projects_known_context_window_only() {
+        let mut definitions = fixture_definitions();
+        definitions.routes[0].capabilities.context_window = Some(64000);
+        definitions.routes[0].capability_sources = Some(std::collections::BTreeMap::from([
+            ("contextWindow".into(), crate::core::models::CapabilitySource::Upstream),
+        ]));
+        let entries = create_entries(&definitions, "gateway-token", "owner", "http://127.0.0.1:12322", "codebuddy-cn");
+        assert_eq!(entries[0]["maxInputTokens"], 64000);
+        assert!(entries[0].get("contextWindow").is_none());
+        definitions.routes[0].capabilities.context_window = None;
+        let entries = create_entries(&definitions, "gateway-token", "owner", "http://127.0.0.1:12322", "codebuddy-cn");
+        assert!(entries[0].get("maxInputTokens").is_none());
+    }
+
     /// 预览令牌绑定、owner 投影、原文备份与源码外部变更拒绝。
     #[test]
     fn target_preview_and_commit_are_bound_and_isolated() {

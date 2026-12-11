@@ -122,6 +122,7 @@ fn read_upstream_fields(row: &Value) -> Value {
     let limit = row.get("limit").and_then(Value::as_object);
     let context = limit.and_then(|value| value.get("context")).and_then(positive);
     let output = limit.and_then(|value| value.get("output")).and_then(positive);
+    let top_provider_output = row.get("top_provider").and_then(|value| value.get("max_completion_tokens")).and_then(positive);
     let input_modalities = modalities_block.and_then(|value| value.get("input")).and_then(modalities);
     let output_modalities = modalities_block.and_then(|value| value.get("output")).and_then(modalities);
     let has_limit = context.is_some() || output.is_some();
@@ -129,11 +130,32 @@ fn read_upstream_fields(row: &Value) -> Value {
     let structured = (has_limit && has_modalities)
         || (input_modalities.is_some() && output_modalities.is_some())
         || (top.and_then(|value| value.get("tool_call")).and_then(Value::as_bool).is_some() && (has_limit || has_modalities));
-    if structured {
-        set(&mut fields, "contextWindow", context.map(|value| json!(value)));
-        set(&mut fields, "maxOutputTokens", output.map(|value| json!(value)));
+    let architecture_input = architecture.and_then(|value| value.get("input_modalities")).and_then(modalities);
+    let architecture_output = architecture.and_then(|value| value.get("output_modalities")).and_then(modalities);
+    let architecture_modalities = architecture_input.is_some() || architecture_output.is_some();
+    let architecture_evidence = architecture_modalities || top.and_then(|value| value.get("tool_call")).and_then(Value::as_bool).is_some();
+    let structured_evidence = structured || architecture_evidence;
+
+    // 上限候选顺序：capabilities 同名 > 顶层同名 > 被识别的结构化 limit > 明确别名 > top_provider 推荐值。
+    for (key, canonical, aliases, structured_value, recommendation) in [
+        ("contextWindow", "contextWindow", &["context_window", "context_length"][..], context, None),
+        (
+            "maxOutputTokens",
+            "maxOutputTokens",
+            &["max_output_tokens"][..],
+            output,
+            top_provider_output,
+        ),
+    ] {
+        let nested_value = nested.and_then(|map| map.get(canonical)).and_then(positive);
+        let top_value = top.and_then(|map| map.get(canonical)).and_then(positive);
+        let structured_value = structured_evidence.then_some(structured_value).flatten();
+        let alias_value = aliases.iter().flat_map(|name| {
+            [nested.and_then(|map| map.get(*name)), top.and_then(|map| map.get(*name))]
+        }).flatten().find_map(positive);
+        let selected = nested_value.or(top_value).or(structured_value).or(alias_value).or(recommendation);
+        set(&mut fields, key, selected.map(|value| json!(value)));
     }
-    set(&mut fields, "maxOutputTokens", row.get("top_provider").and_then(|value| value.get("max_completion_tokens")).and_then(positive).map(|value| json!(value)));
     let architecture_input = architecture.and_then(|value| value.get("input_modalities")).and_then(modalities);
     let architecture_output = architecture.and_then(|value| value.get("output_modalities")).and_then(modalities);
     set(&mut fields, "inputModalities", architecture_input.or_else(|| if structured { input_modalities } else { None }).map(|value| json!(value)));
@@ -143,8 +165,6 @@ fn read_upstream_fields(row: &Value) -> Value {
         set(&mut fields, "tools", Some(json!(true)));
     }
     for (key, aliases) in [
-        ("contextWindow", &["context_window", "context_length"][..]),
-        ("maxOutputTokens", &["max_output_tokens"][..]),
         ("inputModalities", &["input_modalities"][..]),
         ("outputModalities", &["output_modalities"][..]),
         ("tools", &["supports_tool_call", "supports_tools", "tool_call"][..]),
@@ -153,7 +173,7 @@ fn read_upstream_fields(row: &Value) -> Value {
         ("canDisableReasoning", &["can_disable_reasoning"][..]),
     ] {
         if let Some(value) = alias_value(top, nested, aliases) {
-            let structured_only = key == "contextWindow" || key == "maxOutputTokens" || key == "inputModalities" || key == "outputModalities";
+            let structured_only = key == "inputModalities" || key == "outputModalities";
             if !structured || !structured_only {
                 set(&mut fields, key, normalized(key, value));
             }
@@ -206,7 +226,6 @@ fn alias_value<'a>(top: Option<&'a serde_json::Map<String, Value>>, nested: Opti
 
 fn normalized(key: &str, value: &Value) -> Option<Value> {
     match key {
-        "contextWindow" | "maxOutputTokens" => positive(value).map(|number| json!(number)),
         "inputModalities" | "outputModalities" => modalities(value).map(|list| json!(list)),
         "reasoningEfforts" => efforts(value).map(|list| json!(list)),
         "tools" | "reasoning" | "canDisableReasoning" => value.as_bool().map(|flag| json!(flag)),
@@ -320,6 +339,47 @@ mod tests {
         assert_eq!(models[0].capability_sources.as_ref().unwrap()["inputModalities"], CapabilitySource::Catalog);
         assert_eq!(*capture.authorization.lock(), "Bearer fixture-key");
         task.abort();
+    }
+
+    /// 自定义模型上限候选按来源优先级选择，推荐值不能覆盖显式声明。
+    #[test]
+    fn token_limit_candidates_follow_source_priority() {
+        let complete = read_upstream_fields(&json!({
+            "id":"custom-chat",
+            "capabilities":{"contextWindow":262144,"maxOutputTokens":2048,"context_window":524288},
+            "contextWindow":196608,"maxOutputTokens":4096,"context_window":786432,"max_output_tokens":8192,
+            "limit":{"context":131072,"output":16384},
+            "modalities":{"input":["text"],"output":["text"]},
+            "top_provider":{"max_completion_tokens":32768}
+        }));
+        assert_eq!(complete["contextWindow"], 262144);
+        assert_eq!(complete["maxOutputTokens"], 2048);
+
+        let explicit_alias_beats_recommendation = read_upstream_fields(&json!({
+            "id":"custom-chat","max_output_tokens":4096,"top_provider":{"max_completion_tokens":32768}
+        }));
+        assert_eq!(explicit_alias_beats_recommendation["maxOutputTokens"], 4096);
+
+        let recognized_limit_beats_alias = read_upstream_fields(&json!({
+            "id":"custom-chat","context_window":960000,
+            "limit":{"context":131072},"modalities":{"input":["text"],"output":["text"]}
+        }));
+        assert_eq!(recognized_limit_beats_alias["contextWindow"], 131072);
+
+        let unrecognized_limit_does_not_shadow_alias = read_upstream_fields(&json!({
+            "id":"custom-chat","context_window":960000,"limit":{"context":131072}
+        }));
+        assert_eq!(unrecognized_limit_does_not_shadow_alias["contextWindow"], 960000);
+
+        let invalid_structured_uses_valid_alias = read_upstream_fields(&json!({
+            "id":"custom-chat","context_window":960000,"limit":{"context":-1},"modalities":{"input":["text"],"output":["text"]}
+        }));
+        assert_eq!(invalid_structured_uses_valid_alias["contextWindow"], 960000);
+
+        let recommendation_is_last_resort = read_upstream_fields(&json!({
+            "id":"custom-chat","top_provider":{"max_completion_tokens":32768}
+        }));
+        assert_eq!(recommendation_is_last_resort["maxOutputTokens"], 32768);
     }
 
     /// 默认能力不成为目录证据，上游声明可覆盖目录。

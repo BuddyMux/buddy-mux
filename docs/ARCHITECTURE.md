@@ -28,10 +28,16 @@ code 使用 `[A-Za-z0-9][A-Za-z0-9._-]*`，区分大小写；Provider code 创�
 ## ADR-004：协议透传
 endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）；模型发现统一追加 `/models`。下游只暴露 `/v1/chat/completions`。上游协议按 Provider.protocol 分支：
 
-- `chat`（默认）：调用地址追加 `/chat/completions`，仅改写请求 model 为 upstreamModelId，透传 tools/tool_choice、stream_options、thinking 等剩余 JSON 字段；SSE 字节透传，不缓冲完整响应。
-- `responses`：调用地址追加 `/responses`，`apps/gateway/src/protocol.ts` 把下游 Chat 请求转成 Responses（system→instructions、messages→input、tools/tool_choice 展平、max_tokens→max_output_tokens、显式 reasoning effort），再把 Responses 响应转回 Chat（output 文本/function_call 聚合、usage 改名、model 回填 alias）；流式用 TransformStream 解析 Responses SSE，把 output_text/refusal/function_call 增量转成 Chat chunk，仅在上游 `response.completed` 后补 `[DONE]`。HTTP 200 中的 `failed`、`cancelled`、`error` 与空输出会分类为 502，不会伪装成空成功；首字节后失败会中断下游连接而不混入 JSON。未覆盖的 Responses 高级字段不向下游透传。未接真实上游，仅隔离 mock 验证。
+- `chat`（默认）：调用地址追加 `/chat/completions`，只改写请求 model 为 upstreamModelId，透传 tools/tool_choice、stream_options、thinking 等剩余 JSON 字段。SSE 字节透传，不缓冲完整响应，也不伪造上游未返回的用量。CodeBuddy 自定义模型的流式请求本身会设置 `stream_options.include_usage`；网关不注入请求方未发送的选项。
+- `responses`：调用地址追加 `/responses`，`apps/desktop/src-tauri/src/core/protocol.rs` 把下游 Chat 请求转成 Responses（system→instructions、messages→input、tools/tool_choice 展平、max_tokens→max_output_tokens、显式 reasoning effort），不把 Chat 专属 `stream_options` 发送到 Responses 上游；仅读取下游 `include_usage` 选择控制转换后的 Chat 用量帧。再把 Responses 响应转回 Chat（output 文本/function_call 聚合、usage 改名、model 回填 alias）；流式解析 Responses SSE，把 output_text/refusal/function_call 增量转成 Chat chunk；仅当下游显式请求用量且上游提供可映射 usage 时，才在终止帧后、`[DONE]` 前下发独立 `choices: []` 用量 chunk。HTTP 200 中的 `failed`、`cancelled`、`error` 与空输出会分类为 502，不会伪装成空成功；首字节后失败会中断下游连接而不混入 JSON。未覆盖的 Responses 高级字段不向下游透传。
 
 两种协议都：下游断开取消上游；禁自动跳转，防带密钥跨域。错误仅返回稳定脱敏信息，不把上游正文或系统凭据异常直接回显。停止时关闭新请求入口，排空在途，截止时间到后 abort。
+
+### CodeBuddy 用量、压缩与轮次边界
+
+- CodeBuddy 的用量解析消费 `prompt_tokens` / `completion_tokens` / `total_tokens`、`prompt_tokens_details.cached_tokens`、`completion_tokens_details.reasoning_tokens`，并兼容 `prompt_cache_hit_tokens`、`prompt_cache_write_tokens`、`completion_thinking_tokens`。Responses 转换保留缓存命中、缓存写入、思考 Token 及上游提供的 `credit` / `model_calls`；非流式仅在有可映射用量时附上 `usage`，流式仅在下游显式请求且上游提供可映射用量时附用量帧。Chat 协议只做真实数据透传。
+- 自动压缩由 CodeBuddy 客户端执行，不由网关执行。客户端需要真实输入用量和模型的 `maxInputTokens`；BuddyMux 将已知 `contextWindow` 投影为单值的 `maxInputTokens`，未知时刻意省略，不按模型名猜窗口，也不宣称支持 CodeBuddy 的多上下文档位 API。上游上限按首个有效候选取值：`capabilities` 同名 > 顶层同名 > 有格式识别证据的结构化 `limit.context` / `limit.output` > 明确别名 `context_window` / `context_length` / `max_output_tokens` > `top_provider.max_completion_tokens` 推荐值。推荐值不会覆盖明确上限；无法识别格式时不把通用 `limit` 当能力证据。
+- “本轮会话已达到 N 轮”属于客户端 Agent 执行循环的上限，不是 Token 上下文上限，也不是 OpenAI Chat Completions 协议字段。本机 CodeBuddy 5.0.0 静态代码存在 `requestMaxStepLimit → CODEBUDDY_CODE_MAX_TURNS` 的产品配置链路，Harness 也支持通过环境变量覆盖主 Agent 最大轮次；两个 Harness 静态 `product.json` 写的是 `100`，Genie 打包 `product.json` 写的是 `100000`，Harness 普通 CLI 缺省值为 `500`。实际运行会合并产品配置和入口传值，因此这些静态值不能断定历史会话实际阈值；未找到字面 `105`。BuddyMux 网关不计数、不重置该上限。
 
 ### Provider 的出站 User-Agent 改写
 

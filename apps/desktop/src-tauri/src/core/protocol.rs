@@ -306,6 +306,58 @@ fn now_seconds() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_secs() as i64).unwrap_or_default()
 }
 
+/// 读取非负 Token 数（用量读取）：缺失或非法值不参与合并。
+fn usage_number(value: Option<&Value>) -> Option<i64> {
+    value.and_then(Value::as_i64).filter(|number| *number >= 0)
+}
+
+/// 读取首个有效 Token 数（用量别名读取）。
+fn first_usage_number<'a>(usage: Option<&'a Map<String, Value>>, names: &[&str]) -> Option<i64> {
+    usage.and_then(|usage| names.iter().find_map(|name| usage_number(usage.get(*name))))
+}
+
+/// Responses 用量转 Chat 用量（用量转换器）：保留缓存命中、缓存写入与思考 Token。
+fn chat_usage(value: Option<&Value>) -> Option<Value> {
+    let usage = value.and_then(Value::as_object);
+    usage?;
+    let input_details = usage.and_then(|usage| object_at(usage, "input_tokens_details"));
+    let prompt_details = usage.and_then(|usage| object_at(usage, "prompt_tokens_details"));
+    let output_details = usage.and_then(|usage| object_at(usage, "output_tokens_details"));
+    let completion_details = usage.and_then(|usage| object_at(usage, "completion_tokens_details"));
+    let input = first_usage_number(usage, &["input_tokens", "prompt_tokens", "inputTokens"]);
+    let output = first_usage_number(usage, &["output_tokens", "completion_tokens", "outputTokens"]);
+    let total = first_usage_number(usage, &["total_tokens", "totalTokens"])
+        .or_else(|| match (input, output) { (Some(input), Some(output)) => Some(input.saturating_add(output)), _ => None });
+    let cached = first_usage_number(usage, &["prompt_cache_hit_tokens", "cachedInputTokens", "cache_read_input_tokens"])
+        .or_else(|| first_usage_number(input_details, &["cached_tokens", "cache_read_input_tokens"]))
+        .or_else(|| first_usage_number(prompt_details, &["cached_tokens"]));
+    let cache_write = first_usage_number(usage, &["prompt_cache_write_tokens", "cache_creation_input_tokens", "cache_write_input_tokens"])
+        .or_else(|| first_usage_number(input_details, &["cache_creation_input_tokens", "cache_write_tokens"]))
+        .or_else(|| first_usage_number(prompt_details, &["cache_creation_input_tokens", "cache_write_tokens"]));
+    let thinking = first_usage_number(usage, &["completion_thinking_tokens", "thinking_tokens", "reasoning_tokens"])
+        .or_else(|| first_usage_number(output_details, &["reasoning_tokens", "thinking_tokens"]))
+        .or_else(|| first_usage_number(completion_details, &["reasoning_tokens"]));
+    let mut result = Map::new();
+    for (key, count) in [("prompt_tokens", input), ("completion_tokens", output), ("total_tokens", total)] {
+        if let Some(count) = count { result.insert(key.into(), json!(count)); }
+    }
+    if let Some(cached) = cached {
+        result.insert("prompt_tokens_details".into(), json!({ "cached_tokens": cached }));
+        result.insert("prompt_cache_hit_tokens".into(), json!(cached));
+    }
+    if let Some(cache_write) = cache_write { result.insert("prompt_cache_write_tokens".into(), json!(cache_write)); }
+    if let Some(thinking) = thinking {
+        result.insert("completion_tokens_details".into(), json!({ "reasoning_tokens": thinking }));
+        result.insert("completion_thinking_tokens".into(), json!(thinking));
+    }
+    if let Some(usage) = usage {
+        for key in ["credit", "model_calls"] {
+            if let Some(value) = usage.get(key).filter(|value| !value.is_null()) { result.insert(key.into(), value.clone()); }
+        }
+    }
+    (!result.is_empty()).then_some(Value::Object(result))
+}
+
 /// 上游 Responses 非流式响应转 Chat 响应（响应转换器）。
 pub fn convert_response(protocol: ProviderProtocol, payload: &Value, alias: &str) -> ProtoResult<Value> {
     if protocol == ProviderProtocol::Chat { return Ok(payload.clone()); }
@@ -318,25 +370,21 @@ pub fn convert_response(protocol: ProviderProtocol, payload: &Value, alias: &str
     if output.content.is_empty() && output.refusal.is_empty() && output.tool_calls.is_empty() && finish_reason == "stop" {
         return Err(ProtocolError::empty_output());
     }
-    let usage = object_at(payload.as_object().expect("checked"), "usage");
+    let usage = payload.get("usage");
     let mut message = Map::new();
     message.insert("role".into(), Value::String("assistant".into()));
     message.insert("content".into(), if output.content.is_empty() { Value::Null } else { Value::String(output.content) });
     if !output.refusal.is_empty() { message.insert("refusal".into(), Value::String(output.refusal)); }
     if !output.tool_calls.is_empty() { message.insert("tool_calls".into(), Value::Array(output.tool_calls)); }
-    let number = |value: Option<&Value>| value.and_then(Value::as_i64).unwrap_or(0);
-    Ok(json!({
+    let mut response = json!({
         "id": if text(payload.get("id")).is_empty() { "chatcmpl-buddymux".to_owned() } else { text(payload.get("id")) },
         "object": "chat.completion",
         "created": payload.get("created_at").and_then(Value::as_i64).unwrap_or_else(now_seconds),
         "model": alias,
         "choices": [{ "index": 0, "message": Value::Object(message), "finish_reason": finish_reason }],
-        "usage": {
-            "prompt_tokens": number(usage.and_then(|item| item.get("input_tokens"))),
-            "completion_tokens": number(usage.and_then(|item| item.get("output_tokens"))),
-            "total_tokens": number(usage.and_then(|item| item.get("total_tokens"))),
-        }
-    }))
+    });
+    if let Some(usage) = chat_usage(usage) { response["usage"] = usage; }
+    Ok(response)
 }
 
 /// 工具增量状态（工具流状态）：索引、调用 ID 与是否已发参数。
@@ -359,12 +407,14 @@ struct StreamConverter {
     response_id: String,
     created: i64,
     alias: String,
+    // 下游是否请求流式用量。
+    include_stream_usage: bool,
 }
 
 impl StreamConverter {
     /// 创建流式转换器（构造转换器）。
-    fn new(alias: &str) -> Self {
-        Self { response_id: "chatcmpl-buddymux".into(), created: now_seconds(), alias: alias.into(), ..Default::default() }
+    fn new(alias: &str, include_stream_usage: bool) -> Self {
+        Self { response_id: "chatcmpl-buddymux".into(), created: now_seconds(), alias: alias.into(), include_stream_usage, ..Default::default() }
     }
 
     /// 生成 Chat chunk 帧（流式帧构造）。
@@ -472,6 +522,19 @@ impl StreamConverter {
         self.finished = true;
         terminal(&reason);
         frames.push(self.frame(json!({}), Some(&reason)));
+        if self.include_stream_usage {
+            if let Some(usage) = chat_usage(response.get("usage")) {
+                let payload = json!({
+                    "id": self.response_id,
+                    "object": "chat.completion.chunk",
+                    "created": self.created,
+                    "model": self.alias,
+                    "choices": [],
+                    "usage": usage,
+                });
+                frames.push(format!("data: {payload}\n\n"));
+            }
+        }
         frames.push("data: [DONE]\n\n".into());
         Ok(self.with_role(frames))
     }
@@ -530,14 +593,14 @@ const MAX_EVENT_LENGTH: usize = 8 * 1024 * 1024;
 
 impl ResponsesStream {
     /// 创建 SSE 流转换器（构造流转换器）。
-    fn new(alias: &str, terminal: Box<dyn FnMut(&str) + Send>) -> Self {
+    fn new(alias: &str, include_stream_usage: bool, terminal: Box<dyn FnMut(&str) + Send>) -> Self {
         Self {
             decoder: Utf8Decoder::default(),
             buffer: String::new(),
             event_name: String::new(),
             data: Vec::new(),
             data_length: 0,
-            converter: StreamConverter::new(alias),
+            converter: StreamConverter::new(alias, include_stream_usage),
             terminal,
             pending_error: None,
         }
@@ -602,12 +665,12 @@ impl ResponsesStream {
 }
 
 /// 将上游 Responses SSE 字节流转成 Chat chunk 字节流（流式协议适配器）。
-pub fn responses_stream<S, E>(alias: &str, source: S, terminal: Box<dyn FnMut(&str) + Send>) -> impl futures::Stream<Item = ProtoResult<axum::body::Bytes>>
+pub fn responses_stream<S, E>(alias: &str, include_stream_usage: bool, source: S, terminal: Box<dyn FnMut(&str) + Send>) -> impl futures::Stream<Item = ProtoResult<axum::body::Bytes>>
 where
     S: futures::Stream<Item = Result<axum::body::Bytes, E>> + Send + Unpin + 'static,
     E: Into<ProtocolError> + Send + 'static,
 {
-    let stream = futures::stream::unfold(Some((source, ResponsesStream::new(alias, terminal))), |state| async move {
+    let stream = futures::stream::unfold(Some((source, ResponsesStream::new(alias, include_stream_usage, terminal))), |state| async move {
         let (mut source, mut converter) = state?;
         loop {
             if let Some(error) = converter.take_error() {
@@ -652,7 +715,27 @@ mod tests {
         assert_eq!(convert_response(ProviderProtocol::Chat, &body, "alias/x").unwrap(), body);
     }
 
-    /// 验证 Chat 到 Responses 的消息、工具和参数映射。
+    /// 验证 Chat 流式用量选项完全由请求方控制，不注入默认字段。
+    #[test]
+    fn chat_stream_usage_option_is_transparent() {
+        let no_options = json(r#"{"model":"alias/x","stream":true,"messages":[{"role":"user","content":"透传流式用量选项"}]}"#);
+        let converted = convert_request(ProviderProtocol::Chat, no_options.as_object().unwrap(), "real/model");
+        assert!(converted.get("stream_options").is_none());
+
+        let body = no_options;
+        for options in [
+            json!({"include_usage":true}),
+            json!({"include_usage":false,"other":1}),
+            json!({"other":1}),
+        ] {
+            let mut body = body.clone();
+            body["stream_options"] = options.clone();
+            let converted = convert_request(ProviderProtocol::Chat, body.as_object().unwrap(), "real/model");
+            assert_eq!(converted["stream_options"], options);
+        }
+    }
+
+    /// 验证 Chat 到 Responses 的协议映射并丢弃不兼容的 Chat 用量选项。
     #[test]
     fn chat_to_responses_request() {
         let body = json(r#"{
@@ -665,7 +748,7 @@ mod tests {
                 {"role":"tool","tool_call_id":"call_1","content":"晴"}
             ],
             "tools":[{"type":"function","function":{"name":"weather","description":"天气","parameters":{"type":"object"}}}],
-            "max_tokens":100,"temperature":0.3,"stream":true,"vendor_extra":"drop"
+            "max_tokens":100,"temperature":0.3,"stream":true,"stream_options":{"include_usage":false,"other":1},"vendor_extra":"drop"
         }"#);
         let converted = convert_request(ProviderProtocol::Responses, body.as_object().unwrap(), "real/model");
         assert_eq!(converted["model"], "real/model");
@@ -673,6 +756,7 @@ mod tests {
         assert_eq!(converted["tools"][0]["strict"], false);
         assert_eq!(converted["max_output_tokens"], 100);
         assert_eq!(converted["stream"], true);
+        assert!(converted.get("stream_options").is_none());
         assert!(converted.get("vendor_extra").is_none());
         let input = converted["input"].as_array().unwrap();
         assert_eq!(input.len(), 3);
@@ -737,16 +821,74 @@ mod tests {
         assert_eq!(converted["choices"][0]["finish_reason"], "tool_calls");
         assert_eq!(converted["choices"][0]["message"]["content"], "你好世界");
         assert_eq!(converted["usage"], json(r#"{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}"#));
+        let without_usage = json(r#"{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"无用量字段"}]}]}"#);
+        let without_usage = convert_response(ProviderProtocol::Responses, &without_usage, "alias/x").unwrap();
+        assert!(without_usage.get("usage").is_none());
         let failed = json(r#"{"status":"failed","output":[],"error":{"message":"private"}}"#);
         assert_eq!(convert_response(ProviderProtocol::Responses, &failed, "alias/x").unwrap_err().code, "UPSTREAM_GENERATION_FAILED");
         let empty = json(r#"{"status":"completed","output":[]}"#);
         assert_eq!(convert_response(ProviderProtocol::Responses, &empty, "alias/x").unwrap_err().code, "UPSTREAM_EMPTY_OUTPUT");
     }
 
+    /// 验证 Responses 缓存与思考用量映射到 CodeBuddy 消费的标准字段。
+    #[test]
+    fn responses_usage_preserves_codebuddy_details() {
+        let payload = json(r#"{
+            "id":"resp_usage","created_at":1700000000,"status":"completed",
+            "output":[{"type":"message","content":[{"type":"output_text","text":"应请求流式用量并保留缓存明细。"}]}],
+            "usage":{
+                "input_tokens":1200,"output_tokens":300,"total_tokens":1500,
+                "input_tokens_details":{"cached_tokens":1000,"cache_creation_input_tokens":50},
+                "output_tokens_details":{"reasoning_tokens":120}
+            }
+        }"#);
+        let converted = convert_response(ProviderProtocol::Responses, &payload, "alias/x").unwrap();
+        assert_eq!(converted["usage"], json!({
+            "prompt_tokens":1200,"completion_tokens":300,"total_tokens":1500,
+            "prompt_tokens_details":{"cached_tokens":1000},"prompt_cache_hit_tokens":1000,
+            "prompt_cache_write_tokens":50,"completion_tokens_details":{"reasoning_tokens":120},
+            "completion_thinking_tokens":120
+        }));
+    }
+
+    /// 验证 Responses 上游用量只在下游开启且可映射时转为 Chat 用量帧。
+    #[test]
+    fn responses_stream_respects_usage_opt_in_and_upstream_usage() {
+        let with_usage = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"实际用量\"}\n\n"
+            .to_owned()
+            + "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":80,\"output_tokens\":20,\"total_tokens\":100,\"input_tokens_details\":{\"cached_tokens\":60},\"output_tokens_details\":{\"reasoning_tokens\":8}}}}\n\n";
+        let mut requested = ResponsesStream::new("alias/x", true, Box::new(|_| {}));
+        let text = requested.push(with_usage.as_bytes()).unwrap().join("");
+        let usage_frame = text.split("\n\n").find(|frame| frame.contains("\"choices\":[]")).expect("usage frame");
+        let usage: Value = serde_json::from_str(usage_frame.strip_prefix("data: ").unwrap()).unwrap();
+        assert_eq!(usage["usage"]["prompt_tokens"], 80);
+        assert_eq!(usage["usage"]["prompt_tokens_details"]["cached_tokens"], 60);
+        assert_eq!(usage["usage"]["completion_tokens_details"]["reasoning_tokens"], 8);
+        assert!(text.find("\"choices\":[]").unwrap() < text.find("data: [DONE]").unwrap());
+
+        let mut disabled = ResponsesStream::new("alias/x", false, Box::new(|_| {}));
+        let disabled_text = disabled.push(with_usage.as_bytes()).unwrap().join("");
+        assert!(!disabled_text.contains("\"choices\":[]"));
+
+        let without_usage = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"没有用量\"}\n\n"
+            .to_owned()
+            + "data: {\"type\":\"response.completed\"}\n\n";
+        let mut no_upstream_usage = ResponsesStream::new("alias/x", true, Box::new(|_| {}));
+        let no_usage_text = no_upstream_usage.push(without_usage.as_bytes()).unwrap().join("");
+        assert!(!no_usage_text.contains("\"choices\":[]"));
+
+        let unrecognized_usage = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"无可映射用量\"}\n\n"
+            .to_owned()
+            + "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"vendor_metric\":7}}}\n\n";
+        let mut unmapped = ResponsesStream::new("alias/x", true, Box::new(|_| {}));
+        let unmapped_text = unmapped.push(unrecognized_usage.as_bytes()).unwrap().join("");
+        assert!(!unmapped_text.contains("\"choices\":[]"));
+    }
+
     /// 验证 SSE 跨 chunk、事件名、终止帧与未完成失败。
     #[test]
     fn responses_stream_conversion() {
-        let mut stream = ResponsesStream::new("alias/x", Box::new(|_| {}));
+        let mut stream = ResponsesStream::new("alias/x", true, Box::new(|_| {}));
         let raw_text = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_stream\",\"created_at\":1700000001}}\r\n\r\nevent: response.output_text.delta\r\ndata: {\r\ndata: \"delta\":\"文\"}\r\n\r\ndata: {\"type\":\"response.completed\"}\r\n\r\n";
         let raw = raw_text.as_bytes();
         let split = 9;
@@ -755,7 +897,7 @@ mod tests {
         assert!(text.contains("\"content\":\"文\""));
         assert!(text.ends_with("data: [DONE]\n\n"));
         assert!(text.contains("\"id\":\"resp_stream\""));
-        let incomplete = ResponsesStream::new("alias/x", Box::new(|_| {}));
+        let incomplete = ResponsesStream::new("alias/x", false, Box::new(|_| {}));
         assert_eq!(incomplete.finish().unwrap_err().code, "UPSTREAM_STREAM_INCOMPLETE");
     }
 }
