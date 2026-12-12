@@ -1,62 +1,101 @@
-# BuddyMux
+# 毛小帮 BuddyMux
 
-**面向个人开发者的本机 AI 模型路由桌面应用。** 将多个 OpenAI 兼容上游接入本机网关，并用完整 alias 区分路由；通过显式预览和确认，把选定模型配置写入 WorkBuddy 或 CodeBuddy 国内版。
+**本机模型枢纽**
 
-```text
-workbuddy/gpt-6.2-sol  ──▶  Provider A  ──▶  upstream-model-a
-backup/gpt-6.2-sol     ──▶  Provider B  ──▶  upstream-model-b
-```
+一处配置，多工具复用。同名模型，按服务商自由切换。
 
-BuddyMux 目前面向个人开发者，采用 Tauri + Rust 桌面架构。管理界面经 Tauri IPC 调用本机内核；推理网关仅监听回环地址，不提供远程团队服务。首个公开安装包计划通过 GitHub Releases 提供，发布准备与产品路线见[路线图](docs/ROADMAP.md)。
+在 WorkBuddy 里刚配好一批自定义模型，换到 CodeBuddy 国内版，还要挨个再加一遍？
 
-## 适合谁
+把服务商的地址和 API Key 填进 BuddyMux，批量导入模型，就能从同一份清单里为两个工具分别勾选。以后服务商换了密钥，也只需在 BuddyMux 里改一次，不用翻遍各个工具的设置。
 
-- 想在不同本机工具中使用多个 OpenAI 兼容 Provider 的个人开发者。
-- 需要把模型映射为不同完整 alias，并分别管理各工具接入目标及其模型分配的人。
+[工具支持](#工具支持) · [协议矩阵](#协议矩阵) · [使用流程](#使用流程) · [获取应用](#获取应用)
 
-BuddyMux 支持添加多个工具接入目标；目前内置的配置适配类型为 WorkBuddy 和 CodeBuddy 国内版。
+![BuddyMux 模型库：搜索 gpt-6.2-sol，Alpha 和 Beta 的同名模型并列显示](docs/design/readme-models.png)
 
-BuddyMux 不是通用云端 AI 网关；不提供 Anthropic Messages 入口、团队账号、远程访问、自动故障切换或模型计费服务。
+*模型库 · 同一个上游模型 ID，两条独立线路。本文截图来自 BuddyMux 实际前端，服务商、模型参数和运行状态均为模拟数据。*
 
-## 主要能力
+## 同一个模型，两家服务商，不必二选一
 
-- 管理 Provider、凭据与模型路由；模型可从上游列表导入，也可手动填写。
-- 以完整 alias 精确路由，例如 `provider-code/model-code`；不同 Provider 可映射到不同上游模型 ID。
-- 下游提供 OpenAI Chat Completions；上游可选 Chat Completions 透传或 Responses 转换。
-- 按字段查看与编辑模型能力，并区分上游声明、本地目录默认、手工设置和未知。能力信息不等同于真实推理兼容性测试。
-- 按工具分配模型，先预览变更，再由用户确认写入；保留非 BuddyMux 条目，遇到归属冲突时拒绝覆盖。
+两家服务商都提供 `gpt-6.2-sol`，在 WorkBuddy 里添加第二个时却遇到重名。用 BuddyMux，你可以把两条线路同时留在模型列表里：
 
-### 协议与兼容边界
+| 在工具里选择 | 请求发往 | 服务商收到的模型 ID |
+| --- | --- | --- |
+| `alpha/gpt-6.2-sol` | 服务商 Alpha | `gpt-6.2-sol` |
+| `beta/gpt-6.2-sol` | 服务商 Beta | `gpt-6.2-sol` |
 
-下游接口为 OpenAI Chat Completions。上游 `chat` 模式主要透传请求与响应并改写模型 ID；`responses` 模式在网关内转换 Chat 与 Responses 请求/响应。Responses 转换不支持所有高级字段；本地能力声明或模型目录也不能证明某个上游实际支持相应功能。具体范围与验证记录见[架构说明](docs/ARCHITECTURE.md)和[实施进度](docs/PROGRESS.md)。
+**想换服务商，换个选项就行。** 不用删掉第一条配置，也不用来回修改地址和密钥。BuddyMux 按完整别名（alias）精确路由，你选哪家，请求就发给哪家，不会自动切到另一家。
+
+## 一份模型清单，每个工具各用所需
+
+比如，给 WorkBuddy 分配上面两条线路，给 CodeBuddy 国内版只分配 `alpha/gpt-6.2-sol`。以后想让 CodeBuddy 也用 Beta，勾选已有条目、预览并确认写入，不必重填模型参数。
+
+![分配 Beta 的 gpt-6.2-sol：已勾选 WorkBuddy，未勾选 CodeBuddy 国内版](docs/design/readme-assignment.png)
+
+*分配模型 · 保存分配只记录选择，不会写入工具配置。*
+
+- **写入前看得见变化。** 每个工具单独预览、确认写入、查看结果。已有的非 BuddyMux 条目会保留，遇到归属冲突会停止写入。
+- **模型能力有据可查。** 上下文窗口、图像输入、工具调用等信息会标明来自上游声明、本地目录还是手工设置。没有依据就显示未知，能力声明不等于实测结果。
+- **关掉窗口，继续工作。** 关闭管理窗口只会隐藏应用，运行中的本机网关仍可接收请求。停止网关不会删除已写入工具的模型配置。
+
+## 工具支持
+
+这里的「支持」指 BuddyMux 能为该工具分配模型、预览差异并在确认后写入配置。
+
+| 工具 | 当前状态 |
+| --- | --- |
+| WorkBuddy | 已支持 |
+| CodeBuddy 国内版 | 已支持 |
+| Codex | 规划中，暂不支持 |
+
+## 协议矩阵
+
+**客户端目前使用 OpenAI Chat Completions 接入。** 如果服务商提供的是 Responses 接口，可以让 BuddyMux 在中间转换。客户端直接发送 Responses 请求则是另一条链路。
+
+| 客户端 → BuddyMux | BuddyMux → 服务商 | 当前状态 |
+| --- | --- | --- |
+| Chat Completions | Chat Completions | 已支持：改写模型 ID，其余请求与响应以透传为主 |
+| Chat Completions | Responses | 已支持：转换请求和响应，支持流式与非流式，部分高级字段未覆盖 |
+| Responses | Responses | 规划中：Responses 直连，暂未开放 `/v1/responses` |
+| Responses | Chat Completions | 暂不支持反向转换 |
+
+以上两项规划（Responses 直连、Codex 接入）分别跟踪，尚未指定发布版本。详见[产品路线图](docs/ROADMAP.md#后续协议与工具接入)。
+
+BuddyMux 面向个人本机使用，当前不提供 Anthropic Messages 入口、团队账号、远程访问或模型计费。具体兼容性取决于客户端版本、服务商和模型，详见[架构说明](docs/ARCHITECTURE.md)与[验证记录](docs/PROGRESS.md)。
 
 ## 使用流程
 
-1. 添加 Provider，填写上游 API 基础地址和凭据。地址填写基础 URL（通常以 `/v1` 结尾），不要把 `/models` 或 `/chat/completions` 拼进来。
-2. 导入模型列表，或手动填写模型 ID；检查生成的完整 alias 和能力信息。
-3. 保存配置。网关运行时会尝试自动应用；网关停止时，需由用户显式启动后加载当前保存配置。
-4. 在「工具接入」选择 WorkBuddy 或 CodeBuddy 国内版、分配模型、预览差异，再确认写入。
-5. 在对应客户端选择 BuddyMux 写入的模型 alias 发起请求。
+1. **添加服务商（Provider）。** 填写 API Key 和基础地址（通常以 `/v1` 结尾），按上游接口选择 Chat Completions 或 Responses。不要在基础地址后拼接 `/models`、`/chat/completions` 或 `/responses`。
+2. **添加模型。** 在「添加模型」中从上游列表批量导入，或手填模型 ID。检查完整别名和能力信息，启用需要的模型。
+3. **保存并查看网关状态。** 运行中的网关会自动尝试应用新配置，请查看应用结果。若网关已停止，手动启动后才会加载最新保存的配置。
+4. **分配给工具。** 在「工具接入」中为每个目标勾选模型，预览差异，确认写入并查看该目标的回执。启用模型不会自动把它分配给工具。
+5. **在客户端选择完整别名并发起请求。** 如果模型列表没有刷新，请按客户端需要重新加载或重启。
 
-**保存配置、网关应用、工具配置写入是不同状态。** 文件写入成功不代表客户端已经刷新；如客户端未显示更新，请按客户端自身行为重新加载或重启，并以真实推理结果确认可用。
+**保存成功、网关应用成功、工具配置写入成功是三个不同的结果。** 写入成功也不代表客户端已经刷新或上游推理可用。
 
-## 本机连接信息
+### 本机连接信息
 
-BuddyMux 网关默认地址为 `http://127.0.0.1:12322/v1`。客户端使用的模型名是完整 alias，例如 `provider-code/model-code`；API Key 使用 BuddyMux 本机网关 Bearer，而不是上游 Provider 的 API Key。网关 token 由本机应用管理，请勿公开或复制到日志、截图和 issue 中。端口可通过 `BUDDYMUX_GATEWAY_PORT` 配置。
+| 项目 | 填写内容 |
+| --- | --- |
+| 默认 API 基础地址 | `http://127.0.0.1:12322/v1`，可通过 `BUDDYMUX_GATEWAY_PORT`（网关监听端口）更改端口 |
+| 推理接口 | `POST /v1/chat/completions` |
+| 模型名 | 完整别名，例如 `alpha/gpt-6.2-sol` |
+| API Key | BuddyMux 本机网关令牌（Bearer），不是服务商的 API Key |
 
 ## 获取应用
 
-首个公开安装包计划通过本项目的 GitHub Releases 页面提供。发布准备与进度见[产品路线图](docs/ROADMAP.md)；下载入口将在 Release 发布后更新至此。
+**首发面向 Mac（M 系列芯片）和 Windows x64。** 目前仍在准备公开发布，安装包上线后将在这里提供 GitHub Releases 下载链接。
+
+| 你的电脑 | 首发安装包 | 当前进度 |
+| --- | --- | --- |
+| Mac（Apple Silicon，M 系列） | `.dmg` | 已实现本地打包，待完成分发和更新验收 |
+| Windows x64（Intel / AMD） | `.exe` 安装程序 | 待完成打包和验收 |
+
+**两个平台的首发版都将支持应用内更新。** 届时你可以在 BuddyMux 里检查新版本、查看更新说明，确认后下载并安装。正常升级将保留已有配置，无需重新添加模型。当前开发版尚未开放此功能。
+
+Intel Mac、Windows ARM64 原生版和 Linux 暂不列入首发。详见[首发平台与更新计划](docs/ROADMAP.md#首发平台与应用内更新)。
 
 ## 安全与数据
 
-- 管理界面通过 Tauri IPC 工作，不启动 HTTP 管理服务；推理接口只绑定本机回环地址，并要求本机 Bearer。
-- 桌面端的 `buddymux.db` 保存配置及明文上游凭据和本机网关令牌。数据库及其备份均为敏感文件，必须私下保管；不要作为诊断附件分享。
-- WorkBuddy 配置和备份含本机网关令牌，同样需要保护。上游 API Key 不写入工具配置。
-- 工具接入会先检查目标文件、生成预览并要求确认；冲突时不会自动接管或覆盖非自有条目。
-- 不要将本机网关端口暴露到局域网或公网。回环监听和本地鉴权不构成面向不可信网络的服务端安全方案。
-- 旧版本实例切换前，必须停止写入、备份完整数据目录，并先在隔离副本核验；当前版本不自动读取旧 `state.db`、独立 `credentials.db` 或旧钥匙串数据。详见[迁移验收门禁](docs/PROGRESS.md#2026-11-27--tauri-关键修复与旧兼容收口)。
-
-## 兼容性说明
-
-BuddyMux 面向本机个人场景。不同 Provider、模型和客户端组合的具体兼容表现，可能受上游实现及客户端版本影响；协议支持范围见[架构说明](docs/ARCHITECTURE.md)。
+- BuddyMux 是 Tauri + Rust 桌面应用。管理界面通过 Tauri IPC 工作，不启动 HTTP 管理服务；推理网关只监听本机回环地址并要求本机令牌。请勿向局域网或公网开放端口。
+- **本机数据库 `buddymux.db` 以明文保存上游凭据和网关令牌。** 请妥善保管数据库及其备份，不要作为诊断附件分享。
+- 写入工具配置的是本机网关令牌，不是上游 API Key。工具配置及其备份同样敏感，请勿将密钥或令牌贴进日志、截图或 issue。

@@ -34,6 +34,9 @@ code 使用 `[A-Za-z0-9][A-Za-z0-9._-]*`，区分大小写；Provider code 创�
 目录随源码维护，按完整区分大小写的 ID 查表，不用命名、前缀、截短 ID 或 alias 猜测。模型列表解析只投影允许的类型化元数据，不回显原始正文；不发送额外推理请求、不访问远程能力目录，也不把凭据交给其他端点。能力只作描述和同步投影，不改变网关透传行为；声明和目录默认都不是实测结果。
 
 ## ADR-004：协议透传（现行网关协议边界）
+
+[协议矩阵](../README.md#协议矩阵)按客户端入口与上游接口分别列出能力。当前 Responses 仅作为上游转换目标，不提供客户端 `/v1/responses` 入口。Responses 直连和 Codex 工具适配是[分别验收的规划项](ROADMAP.md#后续协议与工具接入)；下文的 Codex CLI 出站标识预设不代表已支持 Codex 接入。
+
 endpoint 为 OpenAI 兼容 API 基础地址（如 `https://example.test/v1`）；模型发现统一追加 `/models`。下游只暴露 `/v1/chat/completions`。上游协议按 Provider.protocol 分支：
 
 - `chat`（默认）：调用地址追加 `/chat/completions`，只改写请求 model 为 upstreamModelId，透传 tools/tool_choice、stream_options、thinking 等剩余 JSON 字段。SSE 字节透传，不缓冲完整响应，也不伪造上游未返回的用量。CodeBuddy 自定义模型的流式请求本身会设置 `stream_options.include_usage`；网关不注入请求方未发送的选项。
