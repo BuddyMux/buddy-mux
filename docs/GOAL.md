@@ -1,6 +1,6 @@
 # BuddyMux 首版目标与验收
 
-状态：首版已批准实施，2026-11-20；2026-11-21 增量进入 WorkBuddy + CodeBuddy CN IDE 4.12.4 多工具接入。下文保留首版目标与当时的 Node/Web 验收口径；当前桌面形态以 [ADR-013](ARCHITECTURE.md#adr-013纯-rust--tauri-全量重写取代-adr-010011012) 和 [路线图](ROADMAP.md) 为准，旧启动命令不再适用。
+状态：首版目标于 2026-11-20 批准；2026-11-21 增量纳入 WorkBuddy + CodeBuddy CN IDE 多工具接入。本文中的功能清单保留早期 Node/Web 目标及验收口径，未勾选状态不表示当前 Tauri 桌面版未实现或未验收。当前产品阶段和用户确认的实机验收以 [路线图](ROADMAP.md) 与 [实施记录](PROGRESS.md) 为准；当前架构见 [ADR-013](ARCHITECTURE.md#adr-013纯-rust--tauri-全量重写取代-adr-010011012)，旧启动命令不再适用。
 
 ## 目标
 用独立的本地 Web 工具管理任意 OpenAI Chat Completions 兼容 Provider；让 WorkBuddy 同时使用 `A/gpt-6.2-sol` 和 `B/gpt-6.2-sol`，网关按完整 alias 精确映射到各自真实上游模型。不依赖 OpenCode，不采用桌面壳。
