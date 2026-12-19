@@ -10,7 +10,11 @@
     "dev": "node apps/desktop/scripts/dev.mjs",
     "doctor": "tsx apps/cli/src/index.ts doctor",
     "build": "node scripts/build-app.mjs",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs",
+    "version:set": "node scripts/version.mjs set",
+    "version:check": "node scripts/version.mjs check",
+    "release:check": "node scripts/release-check.mjs",
+    "release:manifest": "node scripts/release-manifest.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

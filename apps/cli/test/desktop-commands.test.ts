@@ -35,6 +35,15 @@ async function createFixture(t: TestContext) {
   await mkdir(join(desktop, 'scripts'), { recursive: true });
   await mkdir(mock, { recursive: true });
   await copyFile(new URL('../../../scripts/build-app.mjs', import.meta.url), join(scripts, 'build-app.mjs'));
+  await copyFile(new URL('../../../scripts/version.mjs', import.meta.url), join(scripts, 'version.mjs'));
+  await mkdir(join(source, 'packages'), { recursive: true });
+  await mkdir(join(desktop, 'src-tauri'), { recursive: true });
+  await writeFile(join(source, 'package.json'), JSON.stringify({ version: '0.2.0' }));
+  await writeFile(join(source, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n  - 'packages/*'\n");
+  await writeFile(join(desktop, 'package.json'), JSON.stringify({ version: '0.2.0' }));
+  await writeFile(join(desktop, 'src-tauri/tauri.conf.json'), JSON.stringify({ version: '0.2.0' }));
+  await writeFile(join(desktop, 'src-tauri/Cargo.toml'), '[package]\nname = "buddymux"\nversion = "0.2.0"\n');
+  await writeFile(join(desktop, 'src-tauri/Cargo.lock'), 'version = 3\n\n[[package]]\nname = "buddymux"\nversion = "0.2.0"\n');
   await copyFile(new URL('../../desktop/scripts/dev.mjs', import.meta.url), join(desktop, 'scripts/dev.mjs'));
   await writeFile(join(mock, 'tauri.js'), `
     process.stdout.write(JSON.stringify({
@@ -58,6 +67,10 @@ test('根入口只保留隔离开发、非隔离启动与统一构建，子包�
     doctor: 'tsx apps/cli/src/index.ts doctor',
     build: 'node scripts/build-app.mjs',
     test: 'node scripts/test.mjs',
+    'version:set': 'node scripts/version.mjs set',
+    'version:check': 'node scripts/version.mjs check',
+    'release:check': 'node scripts/release-check.mjs',
+    'release:manifest': 'node scripts/release-manifest.mjs',
   });
   assert.equal(desktop.scripts.dev, 'node scripts/dev.mjs');
   assert.equal(desktop.scripts.build, 'node ../../scripts/build-app.mjs');
@@ -85,6 +98,14 @@ test('统一构建默认锁定 Cargo 依赖，保留离线参数、目录和失�
     assert.deepEqual(invocation.args, entry.expected);
   }
   assert.equal(run([], 7).status, 7);
+  const manifest = join(desktop, 'package.json'); // 版本漂移时不得进入假 CLI，更不能修复清单
+  await writeFile(manifest, '{"version":"9.0.0"}');
+  const drift = run([]); // 构建只读版本门禁回执
+  assert.equal(drift.status, 1);
+  assert.equal(drift.stdout, '');
+  assert.match(drift.stderr, /产品版本不一致/);
+  assert.equal(await readFile(manifest, 'utf8'), '{"version":"9.0.0"}');
+  await writeFile(manifest, '{"version":"0.2.0"}');
   await rm(join(mock, 'tauri.js'));
   assert.equal(run([]).status, 1);
 });

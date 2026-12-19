@@ -1,5 +1,22 @@
 # 实施记录
 
+## 2026-12-12 · 接入桌面更新与双平台候选发布准备
+
+- **实现内容：** Rust 注册 `tauri-plugin-updater` 2.14.1，应用 `rust-version` 提升为 1.90。debug 构建、非正式 identifier、无效/空公钥及非目标平台关闭更新；正式候选 Host 固定访问 public `BuddyMux/buddy-mux` HTTPS latest manifest，候选 URL 受仓库/tag 校验，版本说明按纯文本限长。检查、下载与安装分离；更新包仅在内存留存且由官方 verifier 验签。更新操作串行，安装前写队列门禁、抑制崩溃恢复、停止新请求并排空；安装失败只按安装前恢复点恢复原运行网关，不读取更新的保存配置、不改变 `gateway_desired`，用户主动停止的实例不会被擅自启动。
+- **用户入口：** 托盘增加「检查更新 / 发现新版」入口；设置新增「关于与更新」，主窗口有可见更新提醒和独立详情面板。展示说明和真实下载字节进度；检查不下载，下载不安装，下载及安装都需用户确认；失败状态保留并提供检查/下载/安装相应重试。用户选择暂不增加 `tauri-plugin-notification`，因此不发送 OS 原生通知；提醒通过托盘与 BuddyMux 窗口呈现。原生通知仍可单独评估。
+- **Windows：** 新增 Tauri Windows 专属配置：只出 NSIS、current-user 安装、中文/英语语言、联网 WebView2 引导程序，复用 updater 安装器。修复 `credentials.rs` / `targets.rs` 的 Unix 专属文件接口：新增平台路径与保护，Unix 保留 0700/0600、单硬链接约束；Windows 在写入秘密前以当前用户受保护 ACL 创建应用私有目录/文件，并检查 reparse point/hardlink。补 Windows 原生 Unicode 剪贴板接口。Linux/macOS Windows 分支仍需 Windows hosted runner/实机验证，不能把本机 Unix 测试当作 Windows 编译或 ACL 证明。
+- **发版：** 根版本是唯一人工源；新增版本只读检查和同步、稳定版/签名/资产预检、Tauri signed artifact staging、独立 minisign 验签、`latest.json`/manifest/SHA256 清单生成复核、远端 public/既有标签/重复 release/远端资产 digest 门禁。`.github/workflows/release-candidate.yml` 仅 `workflow_dispatch`、已存在 `vX.Y.Z` tag；Mac ARM64 构建 DMG + `.app.tar.gz` 更新包，Windows x64 原生 NSIS `*-setup.exe` + `.sig`；构建只 `contents: read`，最后审批环境的 job 才能创建候选 draft，action 不创建/修改 tag、不自动 publish。Actions 引用固定官方 commit；release environment required reviewers、updater secrets 与 public-key variable 必须在 GitHub 仓库手工设置。
+- **版本及本地验证：** `node scripts/version.mjs check` 通过，版本仍是 `0.2.0`、本轮未升版。`cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --offline` 通过；同路径 `cargo test --locked --offline --lib` **75/75 通过**；聚焦 Node 发布/构建/更新合同测试 **41/41 通过**；`node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit` 通过；`node apps/web/node_modules/vite/bin/vite.js build apps/web` 通过；定向 `ReadLints` 无诊断。Rust 保留既有 `icon_as_template` deprecated warning。
+- **尚未验收与必须阻止公开发布：** 未运行 GitHub Actions、未创建 Release/ tag/ commit、未生成真实更新密钥或签名资产、未完成任何候选安装。Windows NSIS 构建、Windows ACL/剪贴板/托盘/工具配置、WebView2 与通知行为尚未在 Windows 测试；用户无 Apple Developer 证书，macOS Developer ID 签名和公证尚未配置；updater 私钥/公钥 GitHub secret/variable 尚未配置；两平台安装、旧到新签名升级、失败恢复、manifest 远端资产和更新后推理均未实机验证。必须先配置 release-candidate required reviewers、`TAURI_SIGNING_PRIVATE_KEY`/`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`、`TAURI_UPDATER_PUBLIC_KEY`，之后完成系统代码签名、公证及独立新旧候选安装/升级验收；在此前不得 Publish 正式 Release。
+- **发布操作：** 先选定高于最近公开版的版本，用 `pnpm version:set X.Y.Z` 同步后复核 `pnpm version:check`；人工准备/推送对应 `vX.Y.Z` tag 后，从 GitHub Actions 手动运行「Tauri 候选草稿」并填写此 tag。该 workflow 不创建 tag；它在审批后完成两平台 artifact，并只创建已复核的 draft。审核签名、安全提示、安装/更新实机结果后仍需人工在 GitHub 发布草稿；本轮没有进行这些操作。
+
+## 2026-12-12 · README 定位为 Buddy 家族工具接入
+
+- README 采用专注定位：主要服务 WorkBuddy 与 CodeBuddy 国内版用户。明确说明 Magpie 也支持这两个工具和 `provider/model` 前缀，不把这些共有能力说成 BuddyMux 独有。
+- 核对 BuddyMux 源码：逐工具模型分配形成目标独立投影；写入前生成目标级差异预览并要求确认；非 BuddyMux 条目保留，身份冲突时阻止覆盖。对照 Magpie 官方 README、reference 与 `internal/agent/{workbuddy,codebuddy}.go`：其内置支持两类工具，使用逐 Agent 模型选择、各自的配置文件和 `provider/model` 标识；CodeBuddy 的模型列表包含可用 Magpie 模型记录，并用会话设置选择当前模型。Magpie 也有每 Agent 常用模型短名单及更多编排能力，因此不宣称它不能按 Agent 选择模型。
+- 推荐边界按工作流表达：若关注这两个工具的独立配置预览、确认与写入回执，可试 BuddyMux；若需要更多 Agent、协议、账号池或自动路由，可考虑 Magpie。未声称同一安装版或同配置完成了体验对比。
+- 使用 `python3` 检查 README 的 10 处本地链接、锚点和图片引用，均有效。未运行测试、构建、安装或界面验收。
+
 ## 2026-12-12 · 首发平台与应用内更新范围
 
 - 本轮仅更新分发计划与 README。按用户补充，Mac M 系列已实现本地打包；将 Windows x64 列为首发新增平台。首发目标为 macOS Apple Silicon 的 DMG 和 Windows x64 的 NSIS EXE，均须在正式发布前完成应用内签名更新验收。

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import productMetadata from '../../../package.json' with { type: 'json' }; // 统一产品版本元数据
 
 export const codeSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).max(128);
 const nonemptyString = z.string().trim().min(1).max(512);
@@ -88,7 +89,7 @@ export type UaTarget = z.infer<typeof uaTargetSchema>;
 const uniqueUaTargets = <T extends z.ZodType<string>>(schema: T) => z.array(schema)
   .refine(values => new Set(values).size === values.length, '客户端标识不能重复');
 const uaAllowlistSchema = uniqueUaTargets(uaTargetSchema).max(uaClientSchema.options.length);
-export const buddyMuxUserAgent = 'BuddyMux/0.2.0';
+export const buddyMuxUserAgent = `BuddyMux/${productMetadata.version}`; // 产品默认出站标识，随统一版本派生
 
 export function resolveUaTarget(target?: string): string {
   const value = target?.trim();
