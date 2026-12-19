@@ -150,12 +150,34 @@ impl GatewayController {
             if state.active_count() > 0 { state.abort_all(); }
         }
         if let Some(shutdown) = self.shutdown.write().await.take() { let _ = shutdown.send(true); }
-        if let Some(handle) = self.handle.write().await.take() { let _ = handle.await; }
+        if let Some(mut handle) = self.handle.write().await.take() {
+            // 空闲长连接可能阻塞 graceful shutdown，截止后必须回收服务任务。
+            if tokio::time::timeout(self.grace, &mut handle).await.is_err() {
+                handle.abort();
+                let _ = handle.await;
+            }
+        }
         *self.http.write().await = None;
         self.set_state(|s| {
             s.state = "stopped".into();
             s.version = None;
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 永不完成的服务句柄也必须在截止后 abort 并回收，不能阻塞更新或退出。
+    #[tokio::test]
+    async fn stop_aborts_and_reaps_stalled_server_task() {
+        let gateway = GatewayController::new_with_grace(0, Duration::from_millis(15));
+        gateway.set_state(|status| status.state = "running".into());
+        *gateway.handle.write().await = Some(tokio::spawn(std::future::pending()));
+        tokio::time::timeout(Duration::from_secs(1), gateway.stop()).await.unwrap().unwrap();
+        assert!(gateway.handle.read().await.is_none());
+        assert_eq!(gateway.status().state, "stopped");
     }
 }

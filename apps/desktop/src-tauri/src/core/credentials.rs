@@ -5,8 +5,10 @@ use super::repository::Repository;
 use parking_lot::Mutex;
 use rusqlite::{params, OptionalExtension};
 use std::collections::BTreeSet;
-use std::fs::{self, OpenOptions};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::fs;
+use crate::platform_fs;
+#[cfg(all(test, unix))]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -37,29 +39,16 @@ impl CredentialStore {
 
     /// 保护数据目录（仅当前用户可访问）。
     fn protect_directory(path: &Path) -> AppResult<()> {
-        fs::create_dir_all(path).map_err(|_| AppError::CredentialStoreUnavailable)?;
-        let metadata = fs::symlink_metadata(path).map_err(|_| AppError::CredentialStoreUnavailable)?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err(AppError::CredentialStoreUnavailable);
-        }
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|_| AppError::CredentialStoreUnavailable)
+        platform_fs::private_directory(path).map_err(|_| AppError::CredentialStoreUnavailable)
     }
 
     /// 保护凭据文件（创建时即为私有权限，已有链接或非普通文件拒绝打开）。
     fn protect_file(path: &Path, create: bool) -> AppResult<()> {
         match fs::symlink_metadata(path) {
-            Ok(metadata) => {
-                if !metadata.is_file() || metadata.file_type().is_symlink() {
-                    return Err(AppError::CredentialStoreUnavailable);
-                }
-                fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-                    .map_err(|_| AppError::CredentialStoreUnavailable)
-            }
+            Ok(_) => platform_fs::private_file(path).map_err(|_| AppError::CredentialStoreUnavailable),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 if create {
-                    OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)
-                        .map_err(|_| AppError::CredentialStoreUnavailable)?;
+                    platform_fs::create_private_file(path).map_err(|_| AppError::CredentialStoreUnavailable)?;
                 }
                 Ok(())
             }
@@ -165,8 +154,11 @@ mod tests {
     fn local_store_persists_updates_and_deletes_with_private_permissions() {
         let dir = fixture_dir();
         let store = open_fixture(&dir);
-        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(fs::metadata(dir.join("buddymux.db")).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(fs::metadata(dir.join("buddymux.db")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         assert!(store.get("missing").unwrap().is_none());
         store.set("provider:fixture", &bundle("fixture-old")).unwrap();
         store.set("provider:fixture", &bundle("fixture-new")).unwrap();
@@ -268,6 +260,33 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// 多硬链接凭据和 SQLite 伴生文件不能被重新授权或读取。
+    #[test]
+    fn rejects_hardlinked_database_and_companions() {
+        for name in ["buddymux.db", "buddymux.db-journal", "credentials.db"] {
+            let dir = fixture_dir(); // 隔离凭据目录
+            fs::create_dir_all(&dir).unwrap();
+            let original = dir.join("fixture-original"); // 不应被修改的原始文件
+            fs::write(&original, "fixture").unwrap();
+            fs::hard_link(&original, dir.join(name)).unwrap();
+            assert!(CredentialStore::prepare(&dir).is_err());
+            assert_eq!(fs::read_to_string(&original).unwrap(), "fixture");
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    /// 损坏凭据在所有平台明确失败，不回退或重新生成。
+    #[test]
+    fn rejects_corrupt_bundles_without_fallback() {
+        let dir = fixture_dir(); // 隔离凭据目录
+        let store = open_fixture(&dir);
+        store.repo.lock().connection().execute("INSERT INTO credentials VALUES ('broken', 'not-json')", []).unwrap();
+        assert!(matches!(store.get("broken"), Err(AppError::CredentialStoreUnavailable)));
+        drop(store);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
     #[test]
     fn rejects_symlinks_and_corrupt_bundles_without_fallback() {
         let dir = fixture_dir();

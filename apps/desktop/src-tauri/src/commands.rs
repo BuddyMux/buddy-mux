@@ -13,7 +13,17 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
+/// 导出经过二次校验的本机诊断记录；不接收路径或过滤参数。
+#[tauri::command]
+pub async fn export_diagnostics() -> CmdResult<String> {
+    match tauri::async_runtime::spawn_blocking(crate::diagnostics::export).await {
+        Ok(Ok(text)) => Ok(text),
+        _ => Err("本机诊断日志不可用".into()),
+    }
+}
+
 fn to_command_error(error: AppError) -> String {
+    crate::diagnostics::record(crate::diagnostics::Event::CommandFailed, Some(&error));
     serde_json::to_string(&error.public()).unwrap_or_else(|_| r#"{"code":"OPERATION_FAILED","message":"操作失败"}"#.into())
 }
 
@@ -34,6 +44,34 @@ fn extract_control(state: &State<'_, AppRuntime>) -> GatewayControl {
 #[tauri::command]
 pub fn get_state(runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     runtime.service.state().map_err(to_command_error)
+}
+
+/// 读取独立更新会话，不向前端下发更新 URL、公钥或签名。
+#[tauri::command]
+pub fn get_update_state(runtime: State<'_, AppRuntime>) -> CmdResult<crate::updater::UpdateState> {
+    Ok(runtime.updater.state())
+}
+
+/// 用户主动检查仅使用 Rust 固定的受信端点。
+#[tauri::command]
+pub async fn check_update(app: AppHandle, runtime: State<'_, AppRuntime>) -> CmdResult<crate::updater::UpdateState> {
+    let updater = runtime.updater.clone();
+    updater.check(&app).await
+}
+
+/// 版本确认防止用户操作陈旧候选。
+#[tauri::command]
+pub async fn download_update(app: AppHandle, version: String, runtime: State<'_, AppRuntime>) -> CmdResult<crate::updater::UpdateState> {
+    let updater = runtime.updater.clone();
+    updater.download(&app, &version).await
+}
+
+/// 安装由协调器独占生命周期，失败保留已验签包供重试。
+#[tauri::command]
+pub async fn install_update(app: AppHandle, version: String, runtime: State<'_, AppRuntime>) -> CmdResult<crate::updater::UpdateState> {
+    let updater = runtime.updater.clone();
+    let control = extract_control(&runtime);
+    updater.install(&app, &version, &control.service, &control.gateway).await
 }
 
 /// 读取本机网关 Bearer（令牌查看命令）
@@ -70,7 +108,9 @@ pub async fn start_gateway(app: AppHandle, runtime: State<'_, AppRuntime>) -> Cm
 }
 
 pub(crate) async fn start_gateway_inner(app: &AppHandle, control: &GatewayControl) -> AppResult<AppState> {
+    control.service.ensure_not_maintenance()?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance()?;
     control.service.reset_recovery();
     control.service.repository().lock().set_gateway_desired(Some("running"))?;
     let version = control.service.versions()?.saved;
@@ -89,7 +129,9 @@ pub async fn stop_gateway(app: AppHandle, runtime: State<'_, AppRuntime>) -> Cmd
 }
 
 pub(crate) async fn stop_gateway_inner(app: &AppHandle, control: &GatewayControl) -> AppResult<AppState> {
+    control.service.ensure_not_maintenance()?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance()?;
     control.service.repository().lock().set_gateway_desired(Some("stopped"))?;
     control.service.suppress_recovery();
     control.gateway.stop().await?;
@@ -103,7 +145,9 @@ pub(crate) async fn stop_gateway_inner(app: &AppHandle, control: &GatewayControl
 #[tauri::command]
 pub async fn apply_gateway(app: AppHandle, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let applied = async {
         let version = control.service.versions()?.saved;
         let definitions = control.service.definitions()?;
@@ -122,7 +166,7 @@ pub fn quit_all(app: AppHandle) {
         let runtime = app.state::<AppRuntime>();
         {
             let mut quitting = runtime.quitting.lock();
-            if *quitting {
+            if *quitting || runtime.service.begin_quit().is_err() {
                 return;
             }
             *quitting = true;
@@ -131,6 +175,7 @@ pub fn quit_all(app: AppHandle) {
     };
     tauri::async_runtime::spawn(async move {
         let _guard = control.service.write_guard().await;
+        control.service.suppress_recovery();
         // 退出停网关但不写 gateway_desired：干净退出不改期望状态。
         let _ = control.gateway.stop().await;
         app.exit(0);
@@ -227,7 +272,9 @@ async fn finish_definition_write(app: &AppHandle, control: &GatewayControl, vers
 #[tauri::command]
 pub async fn create_provider(app: AppHandle, input: ProviderInput, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async {
         validate_provider(&input)?;
@@ -246,7 +293,9 @@ pub async fn create_provider(app: AppHandle, input: ProviderInput, runtime: Stat
 #[tauri::command]
 pub async fn update_provider(app: AppHandle, id: String, input: ProviderUpdate, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async {
         let mut definitions = control.service.definitions()?;
@@ -268,7 +317,9 @@ pub async fn update_provider(app: AppHandle, id: String, input: ProviderUpdate, 
 #[tauri::command]
 pub async fn delete_provider(app: AppHandle, id: String, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async {
         let mut definitions = control.service.definitions()?;
@@ -385,7 +436,9 @@ fn upsert_route(definitions: &mut Definitions, id: Option<&str>, mut input: Rout
 #[tauri::command]
 pub async fn create_route(app: AppHandle, input: RouteInput, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async { let mut definitions = control.service.definitions()?; upsert_route(&mut definitions, None, input)?; let version = persist_mutation(&control, &definitions)?; finish_definition_write(&app, &control, version, &definitions).await }.await;
     result.map_err(to_command_error)
@@ -395,7 +448,9 @@ pub async fn create_route(app: AppHandle, input: RouteInput, runtime: State<'_, 
 #[tauri::command]
 pub async fn update_route(app: AppHandle, id: String, input: RoutePatch, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async {
         let mut definitions = control.service.definitions()?;
@@ -421,7 +476,9 @@ pub async fn update_route(app: AppHandle, id: String, input: RoutePatch, runtime
 #[tauri::command]
 pub async fn delete_route(app: AppHandle, id: String, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async { let mut definitions = control.service.definitions()?; let before = definitions.routes.len(); definitions.routes.retain(|route| route.id != id); if before == definitions.routes.len() { return Err(AppError::NotFound); } let version = persist_mutation(&control, &definitions)?; finish_definition_write(&app, &control, version, &definitions).await }.await;
     result.map_err(to_command_error)
@@ -453,7 +510,9 @@ async fn mutate_target(
     service: &ManagementService,
     mutation: impl FnOnce(&crate::core::targets::TargetManager) -> AppResult<()> + Send,
 ) -> AppResult<AppState> {
+    service.ensure_not_maintenance()?;
     let _write = service.write_guard().await;
+    service.ensure_not_maintenance()?;
     {
         let targets = service.targets().lock();
         mutation(&targets)?;
@@ -493,7 +552,9 @@ pub fn preview_target(id: String, input: Value, runtime: State<'_, AppRuntime>) 
 #[tauri::command]
 pub async fn commit_target(id: String, input: Value, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let result = async {
         ensure_gateway_current(&control).await?;
         control.service.targets().lock().commit(&id, &input)?;
@@ -605,7 +666,9 @@ fn build_import_definitions(existing: &Definitions, input: &Value) -> AppResult<
 #[tauri::command]
 pub async fn import_definitions(app: AppHandle, input: Value, runtime: State<'_, AppRuntime>) -> CmdResult<AppState> {
     let control = extract_control(&runtime);
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     let _guard = control.service.write_guard().await;
+    control.service.ensure_not_maintenance().map_err(to_command_error)?;
     control.service.clear_warning();
     let result = async {
         let definitions = build_import_definitions(&control.service.definitions()?, &input)?;

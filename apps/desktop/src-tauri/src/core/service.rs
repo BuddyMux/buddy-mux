@@ -44,6 +44,36 @@ pub struct ManagementService {
     recovery_suppressed: AtomicBool,
     /// 崩溃恢复基础退避（恢复退避间隔）
     recovery_delay: Duration,
+    /// 安装或退出期间拒绝业务写入。
+    maintenance: AtomicBool,
+}
+
+/// 更新维护会话：持有写队列，离开作用域恢复原恢复策略并释放门禁。
+pub struct UpdatePreparation<'a> {
+    service: &'a ManagementService,
+    _write: Option<tokio::sync::MutexGuard<'a, ()>>,
+    recovery_suppressed: bool,
+    snapshot: Option<super::models::RuntimeSnapshot>,
+}
+
+impl UpdatePreparation<'_> {
+    /// 安装失败仅恢复安装前正在运行的快照，不读取较新的保存配置。
+    pub async fn rollback(&self, gateway: &super::gateway::GatewayController) -> AppResult<()> {
+        let result = match &self.snapshot {
+            Some(snapshot) => gateway.start(snapshot.clone()).await,
+            None => Ok(()),
+        };
+        self.service.publish_gateway_configuration(gateway.status(), result.as_ref().err().map(|_| "更新安装失败，原网关恢复失败，请手动重试".into()));
+        if result.is_err() { self.service.record_error("更新安装失败，原网关未能恢复，请检查网关状态"); }
+        result
+    }
+}
+
+impl Drop for UpdatePreparation<'_> {
+    fn drop(&mut self) {
+        self.service.recovery_suppressed.store(self.recovery_suppressed, Ordering::Release);
+        self.service.maintenance.store(false, Ordering::Release);
+    }
 }
 
 impl ManagementService {
@@ -82,6 +112,7 @@ impl ManagementService {
             recovery_attempts: Mutex::new(0),
             recovery_suppressed: AtomicBool::new(false),
             recovery_delay: Duration::from_secs(1),
+            maintenance: AtomicBool::new(false),
         }
     }
 
@@ -240,6 +271,7 @@ impl ManagementService {
     /// 应用启动时恢复网关（启动恢复）：期望停止则保持停止。
     pub async fn restore_gateway(&self, gateway: &super::gateway::GatewayController) -> AppResult<AppState> {
         let _guard = self.write_guard().await;
+        self.ensure_not_maintenance()?;
         let desired = self.repo.lock().gateway_desired()?;
         if desired.as_deref() == Some("stopped") {
             self.suppress_recovery();
@@ -270,7 +302,7 @@ impl ManagementService {
 
     /// 处理一次意外退出信号（崩溃恢复处理）。
     async fn handle_gateway_crash(self: &Arc<Self>, gateway: &Arc<super::gateway::GatewayController>) {
-        if self.recovery_suppressed.load(Ordering::Acquire) { return; }
+        if self.is_maintenance() || self.recovery_suppressed.load(Ordering::Acquire) { return; }
         if self.repo.lock().gateway_desired().ok().flatten().as_deref() == Some("stopped") { return; }
         let state = gateway.status().state;
         if state == "running" || state == "starting" { return; }
@@ -285,7 +317,7 @@ impl ManagementService {
         tokio::spawn(async move {
             tokio::time::sleep(service.recovery_delay * 2u32.pow(attempt as u32 - 1)).await;
             let _guard = service.write_guard().await;
-            if service.recovery_suppressed.load(Ordering::Acquire) { return; }
+            if service.is_maintenance() || service.recovery_suppressed.load(Ordering::Acquire) { return; }
             let state = gateway.status().state;
             if state == "running" || state == "starting" { return; }
             let Some((version, definitions)) = service.repo.lock().restore_point().ok().flatten() else { return; };
@@ -334,6 +366,46 @@ impl ManagementService {
     /// 读取版本三态
     pub fn versions(&self) -> AppResult<Versions> {
         self.repo.lock().versions()
+    }
+
+    /// 门禁须在取得写队列后再次检查，避免排队中的写入越过安装。
+    pub fn ensure_not_maintenance(&self) -> AppResult<()> {
+        if self.is_maintenance() { Err(AppError::OperationFailed) } else { Ok(()) }
+    }
+
+    /// 只读维护状态供托盘展示。
+    pub fn is_maintenance(&self) -> bool {
+        self.maintenance.load(Ordering::Acquire)
+    }
+
+    /// 普通退出复用维护门禁，但不修改持久化的网关期望状态。
+    pub fn begin_quit(&self) -> AppResult<()> {
+        self.maintenance.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).map_err(|_| AppError::OperationFailed)?;
+        self.suppress_recovery();
+        Ok(())
+    }
+
+    /// 安装准备集中持有队列与恢复快照；门禁先置位，排队写入取得队列后会拒绝。
+    pub async fn prepare_update(&self, gateway: &super::gateway::GatewayController) -> AppResult<UpdatePreparation<'_>> {
+        self.maintenance.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).map_err(|_| AppError::OperationFailed)?;
+        let mut preparation = UpdatePreparation {
+            service: self,
+            _write: None,
+            recovery_suppressed: self.recovery_suppressed.load(Ordering::Acquire),
+            snapshot: None,
+        };
+        preparation._write = Some(self.write_guard().await);
+        preparation.recovery_suppressed = self.recovery_suppressed.swap(true, Ordering::AcqRel);
+        if gateway.status().state == "running" {
+            let (version, definitions) = self.repo.lock().restore_point()?.ok_or(AppError::OperationFailed)?;
+            preparation.snapshot = Some(self.snapshot(version, &definitions)?);
+        }
+        if let Err(error) = gateway.stop().await {
+            let _ = preparation.rollback(gateway).await;
+            return Err(error);
+        }
+        self.publish_gateway_configuration(gateway.status(), None);
+        Ok(preparation)
     }
 
     /// 写串行队列守卫（命令层持有它包裹写事务）
@@ -487,6 +559,99 @@ mod tests {
         assert_eq!(service.gateway_status().state, "running");
         assert_eq!(repo.lock().restore_point().unwrap().unwrap().0, version);
         gateway.stop().await.unwrap();
+    }
+
+    /// 安装回滚只使用原运行恢复点，不把较新保存配置当成恢复配置。
+    #[tokio::test]
+    async fn update_rollback_restores_running_point_and_releases_gate() {
+        let (service, repo, gateway) = recovery_fixture();
+        let first = fixture_definitions("first");
+        let version = repo.lock().replace_definitions(&first).unwrap();
+        service.apply_definitions(&gateway, version, &first, true).await.unwrap();
+        let desired = repo.lock().gateway_desired().unwrap();
+        repo.lock().replace_definitions(&fixture_definitions("newer")).unwrap();
+        let preparation = service.prepare_update(&gateway).await.unwrap();
+        assert_eq!(gateway.status().state, "stopped");
+        assert!(service.ensure_not_maintenance().is_err());
+        assert!(service.begin_quit().is_err());
+        assert!(service.recovery_suppressed.load(Ordering::Acquire));
+        assert_eq!(repo.lock().gateway_desired().unwrap(), desired);
+        preparation.rollback(&gateway).await.unwrap();
+        assert_eq!(gateway.status().version, Some(version));
+        assert_eq!(service.state().unwrap().versions.saved, version + 1);
+        drop(preparation);
+        assert!(service.ensure_not_maintenance().is_ok());
+        assert!(!service.recovery_suppressed.load(Ordering::Acquire));
+        gateway.stop().await.unwrap();
+    }
+
+    /// 主动停止的网关安装失败不自启动，且保留原抑制标志。
+    #[tokio::test]
+    async fn update_rollback_preserves_stopped_gateway_and_recovery_policy() {
+        let (service, repo, gateway) = recovery_fixture();
+        repo.lock().set_gateway_desired(Some("stopped")).unwrap();
+        service.suppress_recovery();
+        let preparation = service.prepare_update(&gateway).await.unwrap();
+        preparation.rollback(&gateway).await.unwrap();
+        drop(preparation);
+        assert_eq!(gateway.status().state, "stopped");
+        assert_eq!(repo.lock().gateway_desired().unwrap().as_deref(), Some("stopped"));
+        assert!(service.recovery_suppressed.load(Ordering::Acquire));
+        assert!(service.ensure_not_maintenance().is_ok());
+    }
+
+    /// 回滚恢复失败必须发布真实停止态与警告，并释放维护门禁供手动恢复。
+    #[tokio::test]
+    async fn failed_update_rollback_reports_reality_and_releases_gate() {
+        let (service, repo, _) = recovery_fixture();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let gateway = GatewayController::new_with_grace(port, Duration::from_millis(15));
+        let definitions = fixture_definitions("first");
+        let version = repo.lock().replace_definitions(&definitions).unwrap();
+        service.apply_definitions(&gateway, version, &definitions, true).await.unwrap();
+        let preparation = service.prepare_update(&gateway).await.unwrap();
+        let occupied = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        assert!(preparation.rollback(&gateway).await.is_err());
+        drop(preparation);
+        assert!(service.ensure_not_maintenance().is_ok());
+        let state = service.state().unwrap();
+        assert_eq!(state.gateway.state, "stopped");
+        assert!(state.gateway.configuration_error.is_some());
+        assert!(state.last_error.is_some());
+        assert!(!service.recovery_suppressed.load(Ordering::Acquire));
+        drop(occupied);
+    }
+
+    /// 已排队的业务写入必须在取得队列后再次检查维护门禁。
+    #[tokio::test]
+    async fn queued_write_rechecks_gate_and_quit_excludes_install() {
+        let (service, _, gateway) = recovery_fixture();
+        let initial = service.write_guard().await;
+        let other = service.clone();
+        let (ready, wait_ready) = tokio::sync::oneshot::channel();
+        let queued = tokio::spawn(async move {
+            other.ensure_not_maintenance().unwrap();
+            let _ = ready.send(());
+            let _write = other.write_guard().await;
+            other.ensure_not_maintenance()
+        });
+        wait_ready.await.unwrap();
+        // 手动轮询准备 future 一次，让它置门禁并阻塞在已有写队列上。
+        let prepare = service.prepare_update(&gateway);
+        tokio::pin!(prepare);
+        assert!(futures::poll!(&mut prepare).is_pending());
+        assert!(service.ensure_not_maintenance().is_err());
+        drop(initial);
+        assert!(queued.await.unwrap().is_err());
+        let preparation = prepare.await.unwrap();
+        assert!(service.tail.try_lock().is_err());
+        drop(preparation);
+        assert!(service.ensure_not_maintenance().is_ok());
+        service.begin_quit().unwrap();
+        assert!(service.prepare_update(&gateway).await.is_err());
+        assert!(service.ensure_not_maintenance().is_err());
     }
 
     /// 用户停止后启动服务不自动拉起网关。

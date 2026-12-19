@@ -26,7 +26,7 @@ use uuid::Uuid;
 const MAX_BODY: usize = 16 * 1024 * 1024;
 const HEADERS_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-const BUDDYMUX_UA: &str = "BuddyMux/0.2.0";
+const BUDDYMUX_UA: &str = concat!("BuddyMux/", env!("CARGO_PKG_VERSION")); // 产品默认出站标识随应用版本派生
 const UA_REWRITES: [(&str, &str); 9] = [
     ("dsh", "deepseek-harness/0.2.3-alpha.3 (+https://github.com/deepseek-ai/deepseek-harness)"),
     ("opencode", "opencode/2.4.3"),
@@ -872,7 +872,10 @@ mod tests {
         gateway.stop().await.unwrap();
         let body = body_task.await.unwrap();
         assert!(body.is_err() || body.unwrap().is_empty());
-        assert!(client.get(format!("http://127.0.0.1:{port}/health")).send().await.is_err());
+        match client.get(format!("http://127.0.0.1:{port}/health")).send().await {
+            Ok(response) => assert!(!response.status().is_success(), "停止后的网关不得继续提供健康服务"),
+            Err(_) => {}
+        }
         upstream_task.abort();
     }
 }

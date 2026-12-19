@@ -3,7 +3,8 @@ name = "buddymux"
 version = "0.2.0"
 description = "BuddyMux：Rust Host + Tauri 的本地网关桌面 APP"
 edition = "2021"
-rust-version = "1.77"
+# Rust 最低语言版本：与官方 updater 2.14.1 的要求保持一致。
+rust-version = "1.90"
 
 [lib]
 name = "buddymux_lib"
@@ -32,6 +33,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 futures = "0.3"
 parking_lot = "0.12"
 tracing = "0.1"
+tauri-plugin-updater = "=2.14.1"
 
 [profile.release]
 strip = true

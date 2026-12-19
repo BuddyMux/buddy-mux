@@ -1,9 +1,12 @@
 //! BuddyMux Rust Host：Tauri 应用装配（可靠性锚点）。
 mod clipboard;
+mod diagnostics; // 本机诊断日志
 pub mod commands;
 pub mod core;
 pub mod state;
 pub mod tray;
+pub mod updater;
+mod platform_fs;
 
 use core::credentials::CredentialStore;
 use core::gateway::GatewayController;
@@ -17,24 +20,29 @@ use std::sync::Arc;
 use tauri::Manager;
 
 /// 路径约定（与旧 resolveRealPaths 一致，可由环境变量覆盖到隔离夹具）
-fn resolve_paths() -> (PathBuf, PathBuf, u16) {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let data_dir = std::env::var("BUDDYMUX_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(&home).join("Library/Application Support/BuddyMux"));
-    let workbuddy = std::env::var("WORKBUDDY_CONFIG_DIR")
-        .map(|dir| PathBuf::from(dir).join("models.json"))
-        .unwrap_or_else(|_| PathBuf::from(&home).join(".workbuddy/models.json"));
+fn resolve_paths() -> Result<(PathBuf, PathBuf, u16), String> {
+    let data_dir = match std::env::var("BUDDYMUX_DATA_DIR") {
+        Ok(path) => absolute_override(&path)?,
+        Err(_) => platform_fs::data_dir().map_err(|_| "无法定位当前用户的数据目录".to_string())?,
+    };
+    let workbuddy = platform_fs::workbuddy_config_path() // 用户级模型配置文件
+        .map_err(|_| "无法定位当前用户的 WorkBuddy 配置文件".to_string())?;
     let gateway_port = std::env::var("BUDDYMUX_GATEWAY_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(12322u16);
-    (data_dir, workbuddy, gateway_port)
+    Ok((data_dir, workbuddy, gateway_port))
+}
+
+/// 显式覆盖仍须绝对路径，不能落入未知工作目录。
+fn absolute_override(path: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(path);
+    if path.is_absolute() { Ok(path) } else { Err("数据目录覆盖必须为绝对路径".into()) }
 }
 
 /// 初始化内核（创建仓储、凭据、网关与管理服务）
 fn build_runtime(app: &tauri::AppHandle) -> Result<AppRuntime, String> {
-    let (data_dir, workbuddy_path, gateway_port) = resolve_paths();
+    let (data_dir, workbuddy_path, gateway_port) = resolve_paths()?;
     CredentialStore::prepare(&data_dir).map_err(|e| format!("数据库权限设置失败：{}", e.code()))?;
     let repo = Arc::new(Mutex::new(
         Repository::open(&data_dir.join("buddymux.db")).map_err(|e| format!("数据库初始化失败：{}", e.code()))?,
@@ -66,12 +74,14 @@ fn build_runtime(app: &tauri::AppHandle) -> Result<AppRuntime, String> {
         gateway_port,
     ));
     let gateway = Arc::new(GatewayController::new(gateway_port));
-    Ok(AppRuntime::new(service, gateway))
+    let updater = Arc::new(updater::UpdateCoordinator::new(app));
+    Ok(AppRuntime::new(service, gateway, updater))
 }
 
 /// 运行应用（应用启动入口）
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::open_management(app);
         }))
@@ -82,7 +92,9 @@ pub fn run() {
             })?;
             let service = runtime.service.clone();
             let gateway = runtime.gateway.clone();
+            let updater = runtime.updater.clone();
             app.manage(runtime);
+            updater.spawn_automatic(handle.clone());
             tauri::async_runtime::spawn(async move {
                 // 监听器内部依赖 Tokio context；Tauri setup 同步段没有该 context，必须先进入 async runtime。
                 service.clone().spawn_recovery_listener(gateway.clone());
@@ -103,6 +115,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            commands::get_update_state,
+            commands::check_update,
+            commands::download_update,
+            commands::install_update,
             commands::gateway_token,
             commands::write_clipboard_text,
             commands::provider_api_key,
@@ -125,7 +141,21 @@ pub fn run() {
             commands::commit_target,
             commands::export_definitions,
             commands::import_definitions,
+            commands::export_diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("BuddyMux 启动失败");
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_data_paths_cannot_fall_back_to_working_directory() {
+        assert!(absolute_override("").is_err());
+        assert!(absolute_override("relative/fixture").is_err());
+        let fixture = std::env::temp_dir().join("buddymux-path-fixture");
+        assert_eq!(absolute_override(fixture.to_str().unwrap()).unwrap(), fixture);
+    }
 }

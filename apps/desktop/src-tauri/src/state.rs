@@ -26,6 +26,9 @@ impl TauriPublisher {
 
 impl StatePublisher for TauriPublisher {
     fn gateway_changed(&self, status: &GatewayStatus) {
+        if status.state == "error" || status.configuration_error.is_some() {
+            crate::diagnostics::record(crate::diagnostics::Event::GatewayFailed, None);
+        }
         let _ = self.app.emit(event_names::GATEWAY_STATE, status);
     }
 
@@ -38,15 +41,18 @@ impl StatePublisher for TauriPublisher {
 pub struct AppRuntime {
     pub service: Arc<ManagementService>,
     pub gateway: Arc<GatewayController>,
+    /// 更新协调器仅由 Rust 持有安装与验签会话。
+    pub updater: Arc<crate::updater::UpdateCoordinator>,
     /// 退出中标志（幂等退出）
     pub quitting: Mutex<bool>,
 }
 
 impl AppRuntime {
-    pub fn new(service: Arc<ManagementService>, gateway: Arc<GatewayController>) -> Self {
+    pub fn new(service: Arc<ManagementService>, gateway: Arc<GatewayController>, updater: Arc<crate::updater::UpdateCoordinator>) -> Self {
         Self {
             service,
             gateway,
+            updater,
             quitting: Mutex::new(false),
         }
     }

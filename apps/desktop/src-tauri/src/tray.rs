@@ -12,6 +12,7 @@ mod ids {
     pub const START: &str = "start_gateway";
     pub const STOP: &str = "stop_gateway";
     pub const QUIT: &str = "quit";
+    pub const UPDATE: &str = "check_update";
 }
 
 /// 托盘句柄（托盘控件引用集合，状态刷新直接更新菜单项，无需重建菜单）
@@ -20,6 +21,7 @@ pub struct TrayHandle {
     status_item: MenuItem<tauri::Wry>,
     start_item: MenuItem<tauri::Wry>,
     stop_item: MenuItem<tauri::Wry>,
+    update_item: MenuItem<tauri::Wry>,
 }
 
 /// 构建托盘（创建托盘图标与菜单，并绑定事件处理）
@@ -28,9 +30,10 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, ids::OPEN, "打开管理台", true, None::<&str>)?;
     let start_item = MenuItem::with_id(app, ids::START, "启动网关", true, None::<&str>)?;
     let stop_item = MenuItem::with_id(app, ids::STOP, "停止网关", true, None::<&str>)?;
+    let update_item = MenuItem::with_id(app, ids::UPDATE, "检查更新…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, ids::QUIT, "退出 BuddyMux", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&status_item, &separator, &show, &start_item, &stop_item, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&status_item, &separator, &show, &start_item, &stop_item, &update_item, &separator, &quit])?;
 
     // 中文名：托盘模板图 —— 直接 include_bytes 跟踪 PNG，避免 include_image 的缓存不随源文件变化重编。
     let icon_bytes = include_bytes!("../../assets/trayTemplate@2x.png");
@@ -38,8 +41,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let tray_image = tauri::image::Image::from_bytes(icon_bytes)?;
     let icon = TrayIconBuilder::with_id("main-tray")
         // 32px 模板图按菜单栏 18pt 显示，并以模板模式呈现：菜单栏随深浅色自动反色。
-        .icon(tray_image)
-        .icon_as_template(true)
+        .icon_templated(tray_image)
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -59,6 +61,19 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     }
                 });
             }
+            ids::UPDATE => {
+                open_management(app);
+                let _ = app.emit(crate::updater::OPEN_EVENT, ());
+                let updater = app.state::<AppRuntime>().updater.clone();
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(message) = updater.check(&app).await {
+                        if let Ok(error) = serde_json::from_str::<serde_json::Value>(&message) {
+                            let _ = app.emit(event_names::APP_ERROR, error);
+                        }
+                    }
+                });
+            }
             ids::QUIT => crate::commands::quit_all(app.clone()),
             _ => {}
         })
@@ -70,7 +85,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
 
-    app.manage(TrayHandle { icon, status_item, start_item, stop_item });
+    app.manage(TrayHandle { icon, status_item, start_item, stop_item, update_item });
     refresh_tray(app);
     Ok(())
 }
@@ -104,8 +119,16 @@ pub fn refresh_tray(app: &AppHandle) {
         _ => "网关：未知",
     };
     let _ = handle.status_item.set_text(label);
-    let _ = handle.start_item.set_enabled(gateway.state == "stopped" || gateway.state == "error");
-    let _ = handle.stop_item.set_enabled(gateway.state == "running");
+    let maintenance = runtime.service.is_maintenance();
+    let _ = handle.start_item.set_enabled(!maintenance && (gateway.state == "stopped" || gateway.state == "error"));
+    let _ = handle.stop_item.set_enabled(!maintenance && gateway.state == "running");
+    let update = runtime.updater.state();
+    let update_label = match update.version {
+        Some(version) => format!("发现新版 v{version}"),
+        None => "检查更新…".into(),
+    };
+    let _ = handle.update_item.set_text(update_label);
+    let _ = handle.update_item.set_enabled(!maintenance);
 
     let reason = gateway.configuration_error.clone().or_else(|| gateway.error.clone());
     let tooltip = match reason.as_deref() {

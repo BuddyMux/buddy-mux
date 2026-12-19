@@ -9,8 +9,8 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::fs;
+use crate::platform_fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -98,23 +98,20 @@ impl TargetManager {
 
     /// 工具预设（可用客户端预设）。
     pub fn presets(&self) -> Vec<Value> {
-        let root = if self.mode == "demo" {
-            Path::new(&self.legacy_path).parent().map(Path::to_path_buf).unwrap_or_default()
+        let workbuddy = Path::new(&self.legacy_path); // 启动时已经解析的配置文件
+        if !workbuddy.is_absolute() { return Vec::new(); }
+        let codebuddy = if self.mode == "demo" { // 演示预设不得引用真实用户目录
+            workbuddy.parent().map(|dir| dir.join("codebuddy-models.json"))
         } else {
-            std::env::var("HOME").map(PathBuf::from).unwrap_or_default()
+            platform_fs::codebuddy_config_dir().ok().map(|dir| dir.join("models.json"))
         };
-        let workbuddy = if self.mode == "demo" {
-            PathBuf::from(&self.legacy_path)
-        } else {
-            let dir = std::env::var("WORKBUDDY_CONFIG_DIR").map(PathBuf::from)
-                .unwrap_or_else(|_| root.join(".workbuddy"));
-            dir.join("models.json")
-        };
-        let codebuddy = if self.mode == "demo" { root.join("codebuddy-models.json") } else { root.join(".codebuddy/models.json") };
-        vec![
-            json!({ "tool": "workbuddy", "name": "WorkBuddy", "path": workbuddy.to_string_lossy(), "compatibility": "既有字段映射；客户端刷新未验证" }),
-            json!({ "tool": "codebuddy-cn", "name": "CodeBuddy 国内版", "path": codebuddy.to_string_lossy(), "compatibility": "本机 CodeBuddy 国内版已验证；不代表仅支持此版本" }),
-        ]
+        let mut presets = vec![ // 可用的工具预设
+            json!({ "tool": "workbuddy", "name": "WorkBuddy", "path": self.legacy_path, "compatibility": "若客户端设置页显示其他路径，请按显示路径修改" }),
+        ];
+        if let Some(path) = codebuddy {
+            presets.push(json!({ "tool": "codebuddy-cn", "name": "CodeBuddy 国内版", "path": path.to_string_lossy(), "compatibility": "本机 CodeBuddy 国内版已验证；不代表仅支持此版本" }));
+        }
+        presets
     }
 
     /// 公开目标状态（目标状态集合）。
@@ -546,7 +543,7 @@ fn inspect_target_config(path: &str, entries: &[Value], owner: &str, history: Op
 fn commit_target_config(path: &str, entries: &[Value], owner: &str, baseline: Option<&str>, history: Option<&OwnershipHistory<'_>>) -> AppResult<Written> {
     let target = Path::new(path);
     let lock_path = format!("{path}.lock");
-    let lock = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&lock_path)
+    let lock = platform_fs::create_private_file(Path::new(&lock_path))
         .map_err(|error| match error.kind() {
             std::io::ErrorKind::AlreadyExists => AppError::ConfigLocked,
             std::io::ErrorKind::NotFound => AppError::ConfigDirectoryMissing,
@@ -589,15 +586,16 @@ struct Written { backup_path: Option<String> }
 
 fn write_exclusive(path: &Path, bytes: &[u8]) -> AppResult<()> {
     use std::io::Write;
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).map_err(|_| AppError::ConfigIo)?;
+    let mut file = platform_fs::create_private_file(path).map_err(|_| AppError::ConfigIo)?;
     file.write_all(bytes).and_then(|_| file.sync_all()).map_err(|_| AppError::ConfigIo)
 }
 
 fn assert_safe_target(path: &Path) -> AppResult<()> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() && metadata.permissions().mode() & 0o170000 == 0o100000 && metadata.nlink() <= 1 => Ok(()),
-        Ok(_) => Err(AppError::ConfigPathUnsafe),
+    match platform_fs::assert_regular_file(path) {
+        Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => Err(AppError::ConfigPathUnsafe),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => Err(AppError::ConfigPermissionDenied),
         Err(_) => Err(AppError::ConfigIo),
     }
 }
@@ -621,9 +619,11 @@ fn parse_config(original: Option<&[u8]>) -> AppResult<Value> {
 fn canonical_path(input: &str) -> AppResult<String> {
     if !Path::new(input).is_absolute() || input.chars().any(|c| c.is_control()) || !input.ends_with(".json") { return Err(AppError::ConfigPathUnsafe); }
     let path = PathBuf::from(input);
-    if let Ok(metadata) = fs::symlink_metadata(&path) {
-        if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.nlink() > 1 { return Err(AppError::ConfigPathUnsafe); }
-        return fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).map_err(|_| AppError::ConfigPathUnsafe);
+    assert_safe_target(&path)?;
+    match fs::symlink_metadata(&path) {
+        Ok(_) => return fs::canonicalize(&path).map(|p| p.to_string_lossy().into_owned()).map_err(|_| AppError::ConfigPathUnsafe),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+        Err(_) => return Err(AppError::ConfigIo),
     }
     let mut ancestor = path.parent().ok_or(AppError::ConfigPathUnsafe)?;
     let mut suffix = vec![path.file_name().ok_or(AppError::ConfigPathUnsafe)?.to_os_string()];
@@ -701,6 +701,24 @@ fn duration() -> Duration { Duration::from_secs(1) }
 mod tests {
     use super::*;
     use crate::core::models::{Capabilities, ModelRoute, Provider, ProviderProtocol};
+
+    /// 硬链接原配置不能预览或提交，也不能被覆盖、授权或生成备份。
+    #[test]
+    fn rejects_hardlinked_target_without_changes() {
+        let dir = std::env::temp_dir().join(format!("buddymux-target-links-{}", Uuid::new_v4())); // 隔离工具目录
+        fs::create_dir(&dir).unwrap();
+        let original = dir.join("original.json"); // 不应被修改的原始文件
+        let linked = dir.join("models.json"); // 隔离硬链接目标
+        fs::write(&original, b"{\"models\":[]}").unwrap();
+        fs::hard_link(&original, &linked).unwrap();
+        let path = linked.to_string_lossy(); // 目标路径文本
+        assert_eq!(canonical_path(&path).unwrap_err().code(), "CONFIG_PATH_UNSAFE");
+        assert_eq!(commit_target_config(&path, &[], "fixture", None, None).err().unwrap().code(), "CONFIG_PATH_UNSAFE");
+        assert_eq!(fs::read(&original).unwrap(), b"{\"models\":[]}");
+        assert!(!PathBuf::from(format!("{path}.lock")).exists());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn formats_receipt_time_as_iso8601_utc() {
