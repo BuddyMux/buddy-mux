@@ -19,7 +19,7 @@ function snapshot(): RuntimeSnapshot {
   return {
     version: 1,
     token,
-    providers: [{ id: 'provider', code: 'A', name: 'Upstream', endpoint: 'https://upstream.test/v1', protocol: 'chat', enabled: true, credentialRef: 'ref', headerNames: [], hasCredentials: false }],
+    providers: [{ id: 'provider', code: 'A', name: 'Upstream', endpoint: 'https://upstream.test/v1', protocol: 'chat', enabled: true, credentialRef: 'ref', headerNames: [], hasCredentials: false, credentials: { apiKey: 'fixture-api-key', headers: {} } }],
     routes: [{ id: 'route', providerId: 'provider', modelCode: 'model', upstreamModelId: 'org/model', alias: 'A/model', name: 'Model', enabled: true, capabilities, capabilitySources }],
   };
 }

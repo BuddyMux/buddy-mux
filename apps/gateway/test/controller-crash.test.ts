@@ -20,7 +20,7 @@ function fakeChild(): FakeChild {
   child.connected = true;
   child.pid = 4242;
   child.kill = () => true;
-  child.send = (message: unknown, callback?: (error: Error | null) => void) => {
+  Object.defineProperty(child, 'send', { value: (message: unknown, callback?: (error: Error | null) => void) => {
     queueMicrotask(() => {
       const request = message as { type: string; requestId: string; snapshot?: RuntimeSnapshot };
       if (request.type === 'start') child.emit('message', { type: 'ready', requestId: request.requestId, version: request.snapshot?.version ?? 0, port: 12322 });
@@ -29,7 +29,7 @@ function fakeChild(): FakeChild {
       callback?.(null);
     });
     return true;
-  };
+  } });
   return child;
 }
 

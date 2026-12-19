@@ -118,11 +118,11 @@ test('局部编辑不覆盖已有值或把未修改的自动来源写成手工',
   const unchanged = (await service.updateRoute(created.id, { capabilities: edited.capabilities })).routes[0];
   assert.deepEqual(unchanged.capabilitySources, edited.capabilitySources);
   const explicit = (await service.updateRoute(created.id, { capabilities: { tools: false }, capabilitySources: { tools: 'manual' } })).routes[0];
-  assert.equal(explicit.capabilitySources.tools, 'manual');
+  assert.equal(explicit.capabilitySources?.tools, 'manual');
   const unknown = (await service.updateRoute(created.id, { capabilitySources: { tools: 'unknown' } })).routes[0];
   assert.equal(unknown.capabilities.tools, false);
-  assert.equal(unknown.capabilitySources.tools, 'unknown');
-  assert.equal(unknown.capabilitySources.reasoning, undefined);
+  assert.equal(unknown.capabilitySources?.tools, 'unknown');
+  assert.equal(unknown.capabilitySources?.reasoning, undefined);
   const toggled = (await service.updateRoute(created.id, { enabled: false })).routes[0];
   assert.deepEqual(toggled, { ...unknown, enabled: false });
 });
@@ -159,10 +159,10 @@ test('未知占位不会覆盖视觉目录，同时保留上游明确声明的�
   const input = { ...route(providerId), upstreamModelId: 'gpt-4o', capabilities: { inputModalities: [], tools: false } };
   const created = (await service.createRoute({ ...input, capabilitySources: { inputModalities: 'unknown', tools: 'upstream' } })).routes[0];
   assert.deepEqual(created.capabilities.inputModalities, ['text', 'image']);
-  assert.equal(created.capabilitySources.inputModalities, 'catalog');
+  assert.equal(created.capabilitySources?.inputModalities, 'catalog');
   const empty = (await service.createRoute({ ...input, modelCode: 'explicit-empty', capabilitySources: { inputModalities: 'upstream' } })).routes[1];
   assert.deepEqual(empty.capabilities.inputModalities, []);
-  assert.equal(empty.capabilitySources.inputModalities, 'upstream');
+  assert.equal(empty.capabilitySources?.inputModalities, 'upstream');
 });
 
 test('发现所得能力只能提交给实际查询的端点，端点变更后不推进保存版本', async t => {
@@ -179,7 +179,7 @@ test('发现所得能力只能提交给实际查询的端点，端点变更后�
   assert.equal(service.state().routes.length, 0);
   const saved = await service.createRoute({ ...input, discoveryEndpoint: nextEndpoint });
   assert.equal(saved.routes[0].capabilities.tools, false);
-  assert.equal(saved.routes[0].capabilitySources.tools, 'upstream');
+  assert.equal(saved.routes[0].capabilitySources?.tools, 'upstream');
   assert.equal(Object.hasOwn(saved.routes[0], 'discoveryEndpoint'), false);
 });
 
