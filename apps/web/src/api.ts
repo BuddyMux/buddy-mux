@@ -63,6 +63,7 @@ const COMMAND_MAP: Record<string, string> = {
   '/api/targets/presets': 'target_presets',
   '/api/targets/detect': 'detect_targets',
   '/api/targets': 'create_target',
+  '/api/diagnostics': 'export_diagnostics', // 只读导出本机诊断日志
   '/api/export': 'export_definitions',
   '/api/import': 'import_definitions',
 };
@@ -79,6 +80,7 @@ const COMMAND_METHODS: Record<string, Array<'GET' | 'POST'>> = {
   '/api/targets/presets': ['GET'],
   '/api/targets/detect': ['POST'],
   '/api/targets': ['POST'],
+  '/api/diagnostics': ['GET'],
   '/api/export': ['GET'],
   '/api/import': ['POST'],
 };

@@ -9,10 +9,11 @@ test('HTTP 路径映射到 Tauri 命令，写操作携带 body 作为 input', as
     return { ok: true };
   });
   await api.request('/api/state');
+  await api.request('/api/diagnostics');
   await api.post('/api/gateway/start');
   await api.post('/api/providers', { code: 'A', name: '上游 A' });
-  assert.deepEqual(calls.map(call => call.command), ['get_state', 'start_gateway', 'create_provider']);
-  assert.deepEqual(calls[2]!.args, { input: { code: 'A', name: '上游 A' } });
+  assert.deepEqual(calls.map(call => call.command), ['get_state', 'export_diagnostics', 'start_gateway', 'create_provider']);
+  assert.deepEqual(calls[3]!.args, { input: { code: 'A', name: '上游 A' } });
 });
 
 test('带 id 的命令把路径参数解成 id，PUT 与 DELETE 映射到不同命令', async () => {

@@ -72,6 +72,28 @@ async function close() {
   visible.value = false;
   emit('close');
 }
+const diagnosticText = ref(''); // 供用户核对的本次脱敏诊断内容
+/** 导出本机诊断日志，保留预览以兼容不支持下载的 WebView。 */
+async function exportDiagnostics() {
+  if (busy.value) return;
+  busy.value = 'diagnostics';
+  error.value = '';
+  diagnosticText.value = '';
+  try {
+    const text = await api.request<string>('/api/diagnostics'); // 桌面端重新校验的记录
+    if (typeof text !== 'string' || !text.trim()) { notify('暂无可导出的诊断记录。', 'info'); return; }
+    diagnosticText.value = text;
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' })); // 本机临时下载地址
+    try {
+      const link = document.createElement('a'); // 用户触发的日志下载入口
+      link.href = url;
+      link.download = `buddymux-diagnostics-${new Date().toISOString().slice(0, 10)}.txt`;
+      link.click();
+      notify('已生成诊断日志。如未下载，可展开预览并复制。');
+    } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  } catch { notify('诊断日志导出失败，请检查本机数据目录权限。', 'error'); }
+  finally { busy.value = ''; }
+}
 async function exportConfig() {
   if (busy.value) return;
   error.value = '';
