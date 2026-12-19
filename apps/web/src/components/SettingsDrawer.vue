@@ -8,6 +8,7 @@ import UiButton from './UiButton.vue';
 import UiSegmented from './UiSegmented.vue';
 import UiSheet from './UiSheet.vue';
 import UiIcon from './UiIcon.vue';
+import UpdatePanel from './UpdatePanel.vue';
 
 const appearanceOptions = [
   { value: 'light', label: '浅色' },
@@ -153,6 +154,21 @@ async function importConfig() {
           </dd>
         </dl>
         <p class="bm-field-help">本机网关 Bearer 会作为模型条目的 apiKey 写入所选工具配置，仅用于本机推理鉴权；它与上游 API Key 不同。请勿分享数据库或工具配置文件。关闭窗口只隐藏，退出 APP 才停止网关。</p>
+      </section>
+
+      <section class="bm-form-section" aria-label="关于与更新">
+        <h3 class="mb-4">关于与更新</h3>
+        <UpdatePanel :blocked-reason="dirty ? '请先处理尚未导入的配置草稿，再安装更新。' : busy ? '请等待当前配置操作完成。' : ''" />
+      </section>
+
+      <section class="bm-form-section" aria-label="诊断与反馈">
+        <h3>诊断与反馈</h3>
+        <p class="bm-field-help">日志只包含时间、版本、系统平台、固定事件和错误码，不包含密钥、请求内容、原始错误或用户配置路径；导出前可查看并自行检查。</p>
+        <UiButton class="mt-3" :loading="busy === 'diagnostics'" :disabled="!!busy" @click="exportDiagnostics">导出诊断日志</UiButton>
+        <details v-if="diagnosticText" class="mt-4 border-t border-bm-line pt-4">
+          <summary class="cursor-pointer text-caption font-semibold text-bm-accent">查看本次脱敏诊断日志</summary>
+          <pre class="bm-readonly mt-2 max-h-[300px] overflow-auto font-mono text-caption">{{ diagnosticText }}</pre>
+        </details>
       </section>
 
       <section class="bm-form-section">

@@ -11,6 +11,8 @@ import ProviderDialog from './components/ProviderDialog.vue';
 import DiscoverDialog from './components/DiscoverDialog.vue';
 import RouteDrawer from './components/RouteDrawer.vue';
 import SettingsDrawer from './components/SettingsDrawer.vue';
+import UpdatePanel from './components/UpdatePanel.vue';
+import { acceptUpdateState, updateClient, updateState } from './updates';
 import ToolWorkspace from './components/ToolWorkspace.vue';
 import { assignmentChanges, removalImpacts, type AssignmentBaseline } from './tool-model';
 import StatusStrip from './components/StatusStrip.vue';
@@ -40,6 +42,7 @@ const editingProvider = ref<PublicProvider | null>(null);
 const discovering = ref<PublicProvider | null>(null); // 正在添加模型的目标上游
 const editingRoute = ref<ModelRoute | null>(null);
 const settingsOpen = ref(false);
+const updateOpen = ref(false); // 独立更新窗口，托盘与全局提示共用
 const mobileNav = ref(false);
 const providerPicker = ref(false);
 const pickerId = ref('');
@@ -68,7 +71,12 @@ const providerRoutes = computed(() => state.value?.routes.filter(route => !selec
 const visibleRoutes = computed(() => filterRoutes(state.value?.routes ?? [], { providerId: selected.value, query: query.value, status: status.value }));
 const enabledCount = computed(() => state.value?.routes.filter(route => route.enabled && state.value?.providers.some(provider => provider.id === route.providerId && provider.enabled)).length ?? 0);
 const connection = computed(() => state.value ? configurationStatus(state.value) : null);
-const modalOpen = computed(() => toolModalBusy.value || providerOpen.value || !!discovering.value || !!editingRoute.value || !!assignmentRoute.value || settingsOpen.value || providerPicker.value || mobileNav.value);
+const modalOpen = computed(() => toolModalBusy.value || providerOpen.value || !!discovering.value || !!editingRoute.value || !!assignmentRoute.value || settingsOpen.value || updateOpen.value || providerPicker.value || mobileNav.value);
+const updateInstallBlock = computed(() => { // 安装更新前保留未完成的配置编辑与写入
+  if (toolModalBusy.value || providerOpen.value || discovering.value || editingRoute.value || assignmentRoute.value || settingsOpen.value || providerPicker.value || mobileNav.value) return '请先完成并关闭配置编辑窗口，再安装更新。';
+  if (mutations.value > 0 || Object.values(actionBusy).some(Boolean) || Object.values(rowBusy).some(Boolean)) return '请等待当前配置操作完成，再安装更新。';
+  return '';
+});
 const gatewayLabels = { stopped: '已停止', starting: '启动中…', running: '运行中', stopping: '停止中…', error: '启动失败 / 状态待确认' };
 const gatewayBusy = computed(() => !!actionBusy.start || !!actionBusy.stop || !!actionBusy.apply || state.value?.gateway.state === 'starting' || state.value?.gateway.state === 'stopping');
 const defaultEndpoint = computed(() => state.value?.mode === 'demo' ? state.value.providers[0]?.endpoint ?? knownDemoEndpoint.value : '');
@@ -139,7 +147,15 @@ async function subscribeEvents() {
   const offError = await listen<{ code: string; message: string }>('app://error', event => {
     if (!disposed) operationError.value = event.payload.message;
   });
-  unlistenEvents = () => { offGateway(); offConfig(); offError(); };
+  const offUpdate = await listen('update://state', event => { // 更新状态推送，独立于业务配置回执
+    if (disposed) return;
+    try { acceptUpdateState(event.payload); } catch { /* 无效回执不覆盖最后确认状态 */ }
+  });
+  const offUpdateOpen = await listen('update://open', () => { // 托盘主动打开更新详情，不关闭正在编辑的配置
+    if (!disposed) updateOpen.value = true;
+  });
+  unlistenEvents = () => { offGateway(); offConfig(); offError(); offUpdate(); offUpdateOpen(); };
+  try { acceptUpdateState(await updateClient.getState()); } catch { /* 不因更新状态读取失败阻断管理台 */ }
 }
 function createProvider() { mobileNav.value = false; editingProvider.value = null; providerOpen.value = true; }
 function editProvider() { if (!selectedProvider.value) return; editingProvider.value = JSON.parse(JSON.stringify(selectedProvider.value)) as PublicProvider; providerOpen.value = true; }
@@ -332,6 +348,10 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); unlistenEve
       </div>
     </header>
 
+    <div v-if="updateState?.version && ['available', 'downloading', 'ready'].includes(updateState.phase)" class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-bm-line bg-bm-subtle px-6 py-2" role="status">
+      <span class="text-caption">{{ updateState.phase === 'ready' ? '更新已通过签名验证，可在合适时机安装。' : updateState.phase === 'downloading' ? '正在下载新版，网关继续运行。' : `BuddyMux ${updateState.version} 已发布。` }}</span>
+      <UiButton size="xs" :disabled="updateOpen" @click="updateOpen = true">{{ updateState.phase === 'ready' ? '查看并安装' : '查看更新' }}</UiButton>
+    </div>
     <div v-if="state?.mode === 'demo'" class="flex shrink-0 items-center gap-2 border-b border-bm-line bg-bm-demo-soft px-6 py-2 text-caption text-bm-demo"><span class="font-medium">演示</span><span>临时数据、mock 上游与内存凭据；不会操作真实 WorkBuddy。</span></div>
 
     <div v-if="state" v-show="workspace === 'tools'" class="min-h-0 flex-1 overflow-y-auto"><ToolWorkspace ref="toolsRef" :state="state" @changed="refresh" @busy-change="toolModalBusy = $event" /></div>
@@ -430,6 +450,10 @@ onBeforeUnmount(() => { disposed = true; stopObservingMutations?.(); unlistenEve
   <DiscoverDialog v-if="discovering && state" :provider="state.providers.find(provider => provider.id === discovering?.id) ?? discovering" :routes="state.routes" :mode="state.mode" @changed="refresh" @close="discovering = null" />
   <RouteDrawer v-if="editingRoute" :route="editingRoute" :latest="state?.routes.find(route => route.id === editingRoute?.id) ?? null" @saved="routeSaved" @close="editingRoute = null" />
   <SettingsDrawer v-if="settingsOpen && state" :state="state" @close="settingsOpen = false" />
+  <UiSheet :open="updateOpen" title="应用更新" width="600px" :show-close="updateState?.phase !== 'installing'" :close-on-backdrop="false" @close="updateState?.phase !== 'installing' && (updateOpen = false)">
+    <UpdatePanel v-if="updateOpen" :blocked-reason="updateInstallBlock" />
+    <template #footer><UiButton :disabled="updateState?.phase === 'installing'" @click="updateOpen = false">{{ updateState?.phase === 'downloading' ? '后台继续下载' : '关闭' }}</UiButton></template>
+  </UiSheet>
 
   <UiSheet :open="mobileNav" title="上游服务" placement="right" width="320px" @close="mobileNav = false"><ProviderNav v-if="state" :providers="state.providers" :routes="state.routes" :selected="selected" @select="chooseProvider" @create="createProvider" /></UiSheet>
 
