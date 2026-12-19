@@ -4,6 +4,24 @@ import { spawnSync } from 'node:child_process';
 import { access, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { developmentEnvironment } from '../../desktop/scripts/dev.mjs'; // 生成隔离开发环境
+
+test('三平台按正式用户目录拒绝开发覆盖，路径规则独立于运行测试的系统', () => {
+  for (const platform of ['darwin', 'linux']) { // 模拟的 Unix 平台
+    const options = { platform, workspaceRoot: '/repo', environment: { HOME: '/users/test', USERPROFILE: '/wrong', XDG_DATA_HOME: '/other' } }; // 虚构用户环境
+    const dataDir = platform === 'darwin' ? '/users/test/Library/Application Support/BuddyMux' : '/users/test/.local/share/BuddyMux'; // 正式数据位置
+    assert.throws(() => developmentEnvironment({ ...options, fileEnvironment: { BUDDYMUX_DATA_DIR: dataDir } }), /拒绝使用正式版数据目录/);
+    assert.throws(() => developmentEnvironment({ ...options, fileEnvironment: { WORKBUDDY_CONFIG_DIR: '/users/test/.workbuddy' } }), /拒绝使用正式版 WorkBuddy/);
+    assert.equal(developmentEnvironment(options).workbuddyModelsPath, '/repo/.data/tauri-dev/workbuddy/models.json');
+  }
+  const windows = { platform: 'win32', workspaceRoot: 'D:/repo', environment: { USERPROFILE: 'C:/Users/Test', LOCALAPPDATA: 'E:/Local', HOME: 'D:/wrong' } }; // Windows 分盘夹具
+  assert.equal(developmentEnvironment(windows).workbuddyModelsPath, String.raw`D:\repo\.data\tauri-dev\workbuddy\models.json`);
+  assert.throws(() => developmentEnvironment({ ...windows, fileEnvironment: { BUDDYMUX_DATA_DIR: 'e:/LOCAL/other/../buddymux/' } }), /拒绝使用正式版数据目录/);
+  assert.throws(() => developmentEnvironment({ ...windows, fileEnvironment: { WORKBUDDY_CONFIG_DIR: 'c:/USERS/test/.WORKBUDDY/' } }), /拒绝使用正式版 WorkBuddy/);
+  assert.throws(() => developmentEnvironment({ ...windows, environment: { HOMEDRIVE: 'C:', HOMEPATH: '/Users/Test', LOCALAPPDATA: 'E:/Local' }, fileEnvironment: { WORKBUDDY_CONFIG_DIR: 'C:/Users/Test/.workbuddy' } }), /拒绝使用正式版 WorkBuddy/);
+  assert.throws(() => developmentEnvironment({ ...windows, fileEnvironment: { BUDDYMUX_GATEWAY_PORT: '012322' } }), /拒绝使用正式版网关端口/);
+  assert.throws(() => developmentEnvironment({ ...windows, fileEnvironment: { BUDDYMUX_GATEWAY_PORT: 'invalid' } }), /端口无效/);
+});
 
 // createFixture（创建桌面命令夹具）只使用假 CLI，不运行编译器、不复制或链接真实依赖。
 async function createFixture(t: TestContext) {
@@ -117,15 +135,16 @@ test('根 dev 委托隔离脚本，不继承正式数据定位，保留开发参
 test('隔离开发拒绝环境文件中的正式数据、正式工具目录与正式端口', async t => {
   const { fixture, source, desktop } = await createFixture(t); // 隔离拒绝验收目录
   const home = join(fixture, 'home'); // 假用户目录
+  const production = process.platform === 'win32' ? 'AppData/Local/BuddyMux' : process.platform === 'darwin' ? 'Library/Application Support/BuddyMux' : '.local/share/BuddyMux'; // 本机正式目录夹具
   const cases = [ // 受保护定位与预期错误
-    { setting: `BUDDYMUX_DATA_DIR="${join(home, 'Library/Application Support/BuddyMux')}"`, message: /拒绝使用正式版数据目录/ },
+    { setting: `BUDDYMUX_DATA_DIR="${join(home, production)}"`, message: /拒绝使用正式版数据目录/ },
     { setting: `WORKBUDDY_CONFIG_DIR=${join(home, '.workbuddy')}`, message: /拒绝使用正式版 WorkBuddy 目录/ },
     { setting: 'BUDDYMUX_GATEWAY_PORT=12322', message: /拒绝使用正式版网关端口/ },
   ];
   for (const entry of cases) { // 当前拒绝用例
     await writeFile(join(desktop, '.env.local'), entry.setting);
     const result = spawnSync(process.execPath, [join(desktop, 'scripts/dev.mjs')], { // 隔离拒绝回执
-      cwd: fixture, encoding: 'utf8', env: { ...process.env, HOME: home },
+      cwd: fixture, encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData/Local') },
     });
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
