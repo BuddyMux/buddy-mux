@@ -243,6 +243,8 @@ test('workflow 仅手动 stable 标签候选，平台 action 不写 release，�
   assert.match(workflow, /cancel-in-progress: false/);
   assert.match(workflow, /build:[\s\S]*permissions:\n      contents: read/);
   assert.match(workflow, /publish-draft:[\s\S]*permissions:\n      contents: write/);
+  assert.match(workflow, /runner: macos-15/);
+  assert.doesNotMatch(workflow, /runner: macos-14/); // macOS 14 runner 已于 2026-11-02 退役
   assert.match(workflow, /target: aarch64-apple-darwin/);
   assert.match(workflow, /target: x86_64-pc-windows-msvc/);
   assert.match(workflow, /bundles: app,dmg/);
