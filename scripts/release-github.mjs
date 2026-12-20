@@ -10,7 +10,7 @@ import { verifyManifest } from './release-manifest.mjs';
 export function githubClient(token, fetcher = fetch) {
   if (!token) throw new Error('缺少 GitHub 候选发布凭据');
   return async (path, { method = 'GET', body, raw, allowMissing = false } = {}) => {
-    const url = path.startsWith('https://uploads.github.com/') ? path : `https://api.github.com/repos/${releaseRepository}/${path}`; // 上传端点限定 GitHub
+    const url = path.startsWith('https://uploads.github.com/') ? path : `https://api.github.com/repos/${releaseRepository}${path ? `/${path}` : ''}`; // 上传端点限定 GitHub；根路径不带尾斜杠，避免仓库 API 404
     const response = await fetcher(url, { method, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' } : {}) }, ...(body ? { body: raw ? body : JSON.stringify(body) } : {}) });
     if (allowMissing && response.status === 404) return null;
     if (!response.ok) throw new Error(`GitHub 候选发布 API 失败（${response.status}）`);

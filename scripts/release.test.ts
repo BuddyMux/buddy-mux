@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkVersions, setVersion, versionPlan } from './version.mjs';
-import { checkTag, decodeBase64, parsePublicKey, releaseCheck, updaterEndpoint } from './release-check.mjs';
+import { checkTag, decodeBase64, parsePublicKey, releaseCheck, releaseRepository, updaterEndpoint } from './release-check.mjs';
 import { worktreeOverlayPath } from './release-check.mjs';
 import { artifactNames, generateManifest, prepareArtifacts, verifyManifest, verifyUpdaterSignature } from './release-manifest.mjs';
 import { githubClient, publishDraft, releaseGate, resolveTag } from './release-github.mjs';
@@ -267,4 +267,20 @@ test('GitHub 客户端不泄露错误正文或凭据，404 缺失只在显式允
   const missing = githubClient('test-only-in-memory-token', async () => new Response('', { status: 404 }));
   assert.equal(await missing('releases/tags/v0.2.0', { allowMissing: true }), null);
   await assert.rejects(missing('git/ref/tags/v0.2.0'), /404/);
+});
+
+test('GitHub 客户端根路径请求不带尾斜杠，子路径保留单斜杠', async () => {
+  const urls: string[] = [];
+  const api = githubClient('test-only-in-memory-token', async url => {
+    urls.push(url); // 只记录 URL，不发真实请求
+    return new Response('{}', { status: 200 });
+  });
+  await api(''); // 仓库根路径用于 public 仓库门禁
+  await api('releases'); // 普通子路径
+  await api('https://uploads.github.com/repos/BuddyMux/buddy-mux/releases/1/assets?name=x'); // 上传端点
+  assert.deepEqual(urls, [
+    `https://api.github.com/repos/${releaseRepository}`,
+    `https://api.github.com/repos/${releaseRepository}/releases`,
+    'https://uploads.github.com/repos/BuddyMux/buddy-mux/releases/1/assets?name=x',
+  ]);
 });
