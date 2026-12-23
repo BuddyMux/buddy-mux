@@ -628,6 +628,45 @@ mod tests {
         upstream_task.abort();
     }
 
+    /// 验证 Chat 工具定义、选择与工具调用 SSE 均透传。
+    #[tokio::test]
+    async fn chat_tool_call_request_and_response_passthrough() {
+        let capture = Capture::default();
+        let tool_response = "data: {\"id\":\"chatcmpl-tool\",\"object\":\"chat.completion.chunk\",\"model\":\"family/shared\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_write\",\"type\":\"function\",\"function\":{\"name\":\"Write\",\"arguments\":\"{\\\"file_path\\\":\\\"hello.txt\\\",\\\"content\\\":\\\"hello\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-tool\",\"object\":\"chat.completion.chunk\",\"model\":\"family/shared\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+        let app = Router::new().route("/one/v1/chat/completions", post({
+            let capture = capture.clone();
+            move |AxumJson(body): AxumJson<Value>| {
+                let capture = capture.clone();
+                async move {
+                    *capture.body.lock() = body;
+                    ([(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"))], tool_response)
+                }
+            }
+        }));
+        let (upstream_port, upstream_task) = spawn_upstream(app).await;
+        let (gateway, port) = spawn_gateway(fixture_snapshot(upstream_port, ProviderProtocol::Chat)).await;
+        let request = json!({
+            "model":"one/chat","stream":true,
+            "messages":[{"role":"user","content":"Create hello.txt"}],
+            "tools":[{"type":"function","function":{"name":"Write","description":"Write a file","parameters":{"type":"object","properties":{"file_path":{"type":"string"},"content":{"type":"string"}},"required":["file_path","content"]}}}],
+            "tool_choice":"auto","parallel_tool_calls":true
+        });
+        let response = client().post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
+            .header("authorization", "Bearer gateway-secret")
+            .json(&request)
+            .send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), tool_response);
+        let upstream = capture.body.lock().clone();
+        assert_eq!(upstream["model"], "family/shared");
+        assert_eq!(upstream["tools"], request["tools"]);
+        assert_eq!(upstream["tool_choice"], request["tool_choice"]);
+        assert_eq!(upstream["parallel_tool_calls"], true);
+        assert_eq!(upstream["messages"], request["messages"]);
+        gateway.stop().await.unwrap();
+        upstream_task.abort();
+    }
+
     /// 验证 Chat SSE 字节透传、凭据注入与秘密头隔离。
     #[tokio::test]
     async fn chat_sse_passthrough_and_secret_headers() {

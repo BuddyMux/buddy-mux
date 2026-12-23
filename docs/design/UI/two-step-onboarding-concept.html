@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>BuddyMux · 两步接入体验概念稿</title>
+<style>
+:root{
+  color-scheme:light;
+  --canvas:#eceff4;
+  --surface:#f6f8fb;
+  --paper:#fff;
+  --soft:#f1f4f8;
+  --ink:#182236;
+  --ink-2:#405069;
+  --muted:#77859a;
+  --line:#dce3ee;
+  --line-soft:#e9edf4;
+  --accent:#294a83;
+  --accent-2:#476da7;
+  --accent-soft:#edf3fd;
+  --teal:#2d817a;
+  --teal-soft:#e9f6f3;
+  --amber:#8b642c;
+  --amber-soft:#fbf3e7;
+  --danger:#9b493e;
+  --danger-soft:#f9efed;
+  --rail:#121a2a;
+  --rail-2:#1b2942;
+  --rail-muted:#91a3c2;
+  --mono:"SFMono-Regular","Cascadia Code",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --serif:"Songti SC","STSong","Noto Serif SC",Georgia,serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background:
+  radial-gradient(ellipse at 87% 7%,#c3d6f74d,transparent 38%),
+  radial-gradient(ellipse at 54% 2%,#d6e9e83b,transparent 30%);
+}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.48}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #718fbd;outline-offset:2px}
+code{font:11px/1.5 var(--mono);overflow-wrap:anywhere}
+.icon{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+.app{position:relative;z-index:1;min-height:100vh;display:grid;grid-template-columns:232px minmax(0,1fr)}
+/* Rail */
+.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:24px 14px 18px;background:
+  radial-gradient(circle at 15% 0%,#2c477366,transparent 28%),
+  linear-gradient(180deg,#121b2c 0%,#111927 66%,#101725 100%);
+  color:#f3f6ff;border-right:1px solid #0d1420;overflow:hidden}
+.sidebar::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.12;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:28px 28px;mask-image:linear-gradient(#000,transparent 62%)}
+.brand{position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:0 9px 26px;text-decoration:none;color:inherit}
+.brand-mark{position:relative;width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#5b78a9,#273d68);box-shadow:inset 0 1px 0 #ffffff42,0 10px 20px #08101f70}
+.brand-mark::before,.brand-mark::after{content:"";position:absolute;border-radius:50%;background:#f7fbff}
+.brand-mark::before{width:8px;height:8px;top:8px;left:8px;box-shadow:11px 5px 0 -1px #87d9ca}
+.brand-mark::after{width:11px;height:11px;right:8px;bottom:7px;opacity:.9}
+.brand strong{display:block;font-size:16px;letter-spacing:-.03em;font-weight:750}
+.brand small{display:block;margin-top:1px;color:#8194b5;font:700 9px var(--mono);letter-spacing:.13em;text-transform:uppercase}
+.rail-title{position:relative;z-index:1;margin:17px 10px 8px;color:#7488aa;font:750 9px var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.side-nav{position:relative;z-index:1;display:grid;gap:4px}
+.side-nav button{width:100%;display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid transparent;border-radius:11px;background:transparent;color:#9fb0cd;text-align:left;font-size:12px;font-weight:650;transition:background .18s,border-color .18s,color .18s,transform .18s}
+.side-nav button:hover{background:#ffffff0a;color:#edf4ff}
+.side-nav button.is-active{background:linear-gradient(100deg,#253b61,#1a2a45);border-color:#ffffff1a;color:#fff;box-shadow:inset 0 1px 0 #ffffff14,0 8px 20px #07112044}
+.side-nav button .icon{width:16px;height:16px}
+.nav-badge{margin-left:auto;display:inline-grid;place-items:center;min-width:20px;height:19px;padding:0 6px;border:1px solid #ffffff13;border-radius:99px;background:#ffffff0e;color:#aebfe0;font:10px var(--mono)}
+.nav-badge.is-accent{color:#b8ece0;background:#6acaba19;border-color:#7ed5c528}
+.rail-spacer{flex:1;min-height:20px}
+.rail-card{position:relative;z-index:1;margin-top:10px;padding:14px;border:1px solid #ffffff12;border-radius:15px;background:linear-gradient(150deg,#ffffff0b,#ffffff04);box-shadow:inset 0 1px 0 #ffffff09}
+.rail-label{display:flex;align-items:center;gap:7px;color:#8fa6c9;font:700 9px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.rail-label i{width:6px;height:6px;border-radius:50%;background:#76d5bd;box-shadow:0 0 0 3px #76d5bd22}
+.rail-card strong{display:block;margin-top:10px;color:#f5f9ff;font-size:12px}
+.rail-card p{margin:5px 0 0;color:#93a4c0;font-size:11px;line-height:1.65}
+.rail-card code{display:block;margin-top:10px;padding-top:9px;border-top:1px solid #ffffff10;color:#afc0dd;font-size:10px}
+
+/* Main */
+.main{min-width:0;position:relative}
+.topbar{position:sticky;top:0;z-index:20;height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 40px;background:#f4f6fae8;border-bottom:1px solid #d7dfea;backdrop-filter:blur(14px)}
+.crumb{display:flex;align-items:center;gap:9px;min-width:0;color:#6d7b91;font-size:11px}
+.crumb strong{color:#2b3b56;font-size:12px;font-weight:700}
+.crumb .slash{color:#a5b0c0}
+.top-meta{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.live-pill,.mode-pill{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:4px 10px;border:1px solid #d7e3ed;border-radius:99px;background:#ffffff9c;color:#51627b;font-size:10px;font-weight:650;white-space:nowrap}
+.live-pill i{width:6px;height:6px;border-radius:50%;background:#47a68e;box-shadow:0 0 0 3px #47a68e1a}
+.live-pill code{font-size:10px;color:#3f608d}
+.mode-pill{border-color:#dbe2ee;color:#738198}
+.canvas{max-width:1440px;margin:0 auto;padding:34px 40px 52px}
+/* Hero */
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:28px;flex-wrap:wrap;margin-bottom:26px}
+.hero-copy{min-width:min(100%,460px);flex:1}
+.eyebrow{display:flex;align-items:center;gap:8px;margin:0 0 12px;color:#6b7e9d;font:750 10px var(--mono);letter-spacing:.16em;text-transform:uppercase}
+.eyebrow::before{content:"";width:22px;height:1px;background:#8ca1c4}
+.hero h1{margin:0;color:#172337;font-size:clamp(30px,3.35vw,46px);line-height:1.11;letter-spacing:-.055em;font-weight:760}
+.hero h1 .serif{font-family:var(--serif);font-weight:600;letter-spacing:-.04em;background:linear-gradient(108deg,#234475,#5479b5 49%,#2c8884);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{max-width:640px;margin:14px 0 0;color:#64738a;font-size:13px;line-height:1.75}
+.stepper{display:flex;align-items:center;gap:6px;padding:5px;border:1px solid #d9e1ec;border-radius:16px;background:#ffffffb5;box-shadow:0 12px 32px #2e45640e}
+.step-btn{display:flex;align-items:center;gap:9px;min-width:142px;padding:8px 11px 8px 8px;border:1px solid transparent;border-radius:11px;background:transparent;text-align:left;transition:background .2s,color .2s,box-shadow .2s}
+.step-btn:hover{background:#f0f4fa}
+.step-btn .num{width:28px;height:28px;display:grid;place-items:center;flex:none;border-radius:9px;background:#e8eef7;color:#6f82a0;font:700 10px var(--mono)}
+.step-btn strong{display:block;color:#566982;font-size:11px;line-height:1.2}
+.step-btn small{display:block;margin-top:3px;color:#93a0b3;font-size:9px;line-height:1.2}
+.step-btn.is-active{background:linear-gradient(135deg,#1e355a,#172944);color:#fff;box-shadow:0 7px 18px #1a2e4e3d}
+.step-btn.is-active strong{color:#fff}
+.step-btn.is-active small{color:#aebfdd}
+.step-btn.is-active .num{background:#ffffff18;color:#fff}
+.step-btn.is-done .num{background:#dff1ed;color:#27776f}
+.hero-note{display:flex;align-items:center;gap:9px;margin-top:18px;color:#738198;font-size:11px}
+.hero-note .dot{width:6px;height:6px;border-radius:50%;background:#6e8cb8}
+.hero-note strong{color:#445a7b;font-weight:700}
+
+/* Shared panels */
+.setup-grid{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(340px,.82fr);gap:20px;align-items:stretch}
+.panel{border:1px solid var(--line);border-radius:22px;background:var(--paper);box-shadow:0 18px 50px #263a5710}
+.panel-form{padding:26px 28px 22px}
+.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:19px}
+.kicker{margin:0;color:#7a8dab;font:750 10px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.panel-head h2{margin:8px 0 5px;color:#19263b;font-size:23px;line-height:1.25;letter-spacing:-.04em;font-weight:740}
+.panel-head p{max-width:560px;margin:0;color:#748196;font-size:12px;line-height:1.7}
+.status-chip{display:inline-flex;align-items:center;gap:6px;flex:none;padding:5px 9px;border:1px solid #d5e9e2;border-radius:99px;background:#eff8f4;color:#3e7868;font-size:10px;font-weight:700;white-space:nowrap}
+.status-chip i{width:5px;height:5px;border-radius:50%;background:#51a38d}
+.provider-presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.preset{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 10px 6px 7px;border:1px solid #dce4ef;border-radius:10px;background:#f9fafc;color:#60718a;font-size:11px;font-weight:650;transition:all .16s}
+.preset:hover{border-color:#bccbe2;background:#f5f8fd}
+.preset.is-active{border-color:#9eb4d9;background:#eef4fd;color:#284873;box-shadow:inset 0 0 0 1px #9eb4d9}
+.preset-icon{width:22px;height:22px;display:grid;place-items:center;border:1px solid #dbe4f0;border-radius:6px;background:#fff;color:#476893;font:800 10px var(--mono)}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.span-2{grid-column:1/-1}
+.field{display:flex;flex-direction:column;gap:7px;min-width:0;color:#40516b;font-size:11px;font-weight:700}
+.field-label{display:flex;align-items:center;gap:6px}
+.field-label small{margin-left:auto;color:#8d9bae;font-size:10px;font-weight:400}
+.input-wrap{display:flex;align-items:center;min-height:40px;border:1px solid #d9e2ed;border-radius:11px;background:#f8fafc;transition:border-color .16s,box-shadow .16s,background .16s}
+.input-wrap:focus-within{border-color:#7e97c1;background:#fff;box-shadow:0 0 0 3px #6484bd1c}
+.input-wrap input,.input-wrap select{width:100%;min-width:0;padding:10px 12px;border:0;outline:0;background:transparent;color:#1d2a3e;font-size:12px;font-weight:500}
+.input-wrap input::placeholder{color:#a0adbf}
+.input-wrap select{padding-right:28px;cursor:pointer}
+.input-prefix{padding-left:12px;color:#8292a9;font:11px var(--mono);white-space:nowrap}
+.input-wrap input.has-prefix{padding-left:4px}
+.input-action{padding:0 10px;border:0;background:transparent;color:#6b7d98;font-size:10px;font-weight:750}
+.input-action:hover{color:#2b4e81}
+.field-help{margin:0;color:#8b98aa;font-size:10px;line-height:1.6;font-weight:400}
+.form-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-top:21px;padding-top:17px;border-top:1px solid var(--line-soft)}
+.privacy-note{display:flex;align-items:center;gap:7px;margin:0;color:#8794a7;font-size:10px;line-height:1.5}
+.privacy-note .icon{width:14px;height:14px;color:#6d86a9}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:9px 13px;border:1px solid #d7e1ed;border-radius:10px;background:#fff;color:#354963;font-size:11px;font-weight:750;white-space:nowrap;box-shadow:0 1px 2px #263c5912;transition:background .16s,border-color .16s,transform .16s,box-shadow .16s}
+.btn:hover{border-color:#b9c9df;background:#f8faff}
+.btn:active{transform:translateY(1px)}
+.btn.primary{border-color:#274470;background:linear-gradient(135deg,#2b4a7e,#203a63);color:#fff;box-shadow:0 8px 18px #1d355b35}
+.btn.primary:hover{border-color:#1b345b;background:#1d365e}
+.btn.ghost{border-color:transparent;background:transparent;color:#5f7594;box-shadow:none}
+.btn.ghost:hover{background:#f0f4f9;color:#28466f}
+.btn.small{min-height:32px;padding:6px 9px;border-radius:8px;font-size:10px}
+.btn.wide{width:100%;min-height:44px;font-size:12px}
+.btn .icon{width:15px;height:15px}
+/* Dark sync preview */
+.panel-sync{position:relative;overflow:hidden;padding:24px;border-color:#243651;background:
+  radial-gradient(circle at 90% -4%,#5677bf6b,transparent 40%),
+  radial-gradient(circle at 10% 106%,#3f8d8a42,transparent 39%),
+  linear-gradient(152deg,#17243e 0%,#1a2c4b 53%,#15243a 100%);color:#eef5ff;box-shadow:0 26px 60px #17294430}
+.panel-sync::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.12;background-image:linear-gradient(#fff 1px,transparent 1px),linear-gradient(90deg,#fff 1px,transparent 1px);background-size:30px 30px;mask-image:linear-gradient(#000,transparent 75%)}
+.panel-sync > *{position:relative;z-index:1}
+.sync-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.panel-sync .kicker{color:#99b0d5}
+.auto-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #b7dfd33b;border-radius:99px;background:#ffffff0c;color:#bce9de;font-size:10px;font-weight:700;white-space:nowrap}
+.auto-pill i{width:5px;height:5px;border-radius:50%;background:#7bd8bd;box-shadow:0 0 0 3px #7bd8bd20}
+.panel-sync h3{margin:16px 0 9px;color:#fbfdff;font-size:25px;line-height:1.23;letter-spacing:-.045em;font-weight:730}
+.panel-sync .lede-dark{margin:0;color:#b8c8e2;font-size:12px;line-height:1.72}
+.sync-targets{display:grid;gap:8px;margin-top:18px}
+.preview-target{display:flex;align-items:center;gap:9px;padding:10px 11px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff09}
+.target-mark{width:31px;height:31px;display:grid;place-items:center;flex:none;border:1px solid #ffffff1f;border-radius:9px;background:linear-gradient(145deg,#35507f,#243a60);color:#eef6ff;font:800 9px var(--mono);letter-spacing:-.03em}
+.target-mark.wb{background:linear-gradient(145deg,#43658e,#2a4469)}
+.target-mark.wai{background:linear-gradient(145deg,#2c6c7e,#204a65)}
+.target-mark.cb{background:linear-gradient(145deg,#4b579a,#303a72)}
+.target-meta{min-width:0;flex:1}
+.target-meta strong{display:block;color:#f4f8ff;font-size:11px}
+.target-meta small{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#93a9cb;font:10px var(--mono)}
+.target-tag{flex:none;padding:3px 6px;border:1px solid #ffffff14;border-radius:99px;background:#ffffff0a;color:#c4d6f0;font-size:9px;white-space:nowrap}
+.target-tag.planned{border-color:#f0bd6e2e;background:#f0bd6e12;color:#f0d2a3}
+.policy-box{margin-top:17px;padding:12px;border:1px solid #91c8e02d;border-radius:13px;background:linear-gradient(135deg,#7ad6c013,#7c9ef512)}
+.policy-box strong{display:block;color:#effcff;font-size:11px}
+.policy-box p{margin:3px 0 9px;color:#a9bedd;font-size:10px;line-height:1.55}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{padding:4px 7px;border:1px solid #ffffff17;border-radius:99px;background:#ffffff09;color:#c3d2eb;font-size:9px;white-space:nowrap}
+.chip.good{border-color:#79d5c331;background:#76d6be0f;color:#bfeade}
+.mini-stats{display:flex;flex-wrap:wrap;gap:12px;margin-top:15px;padding-top:13px;border-top:1px solid #ffffff13;color:#9bb0d1;font-size:10px}
+.mini-stats strong{color:#fff;font-weight:700}
+/* Step 2 */
+.setup-grid.step-two{grid-template-columns:minmax(0,1.28fr) minmax(340px,.72fr)}
+.model-panel{padding:24px 25px 18px}
+.model-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:15px 0 11px}
+.search{position:relative;flex:1;min-width:180px}
+.search .icon{position:absolute;top:50%;left:11px;width:15px;height:15px;transform:translateY(-50%);color:#8a9ab0}
+.search input{width:100%;height:38px;padding:0 11px 0 33px;border:1px solid #dce4ef;border-radius:10px;background:#f8fafc;outline:none;font-size:11px}
+.search input:focus{border-color:#7f97c1;background:#fff;box-shadow:0 0 0 3px #6383bc1b}
+.filters{display:flex;gap:3px;padding:3px;border-radius:10px;background:#f0f3f8}
+.filter-btn{padding:6px 9px;border:0;border-radius:7px;background:transparent;color:#75849b;font-size:10px;font-weight:700}
+.filter-btn:hover{color:#3c5374}
+.filter-btn.is-active{background:#fff;color:#29476f;box-shadow:0 1px 5px #273c5a16}
+.model-list{display:grid;gap:7px;margin-top:7px}
+.model-row{display:flex;align-items:center;gap:11px;padding:11px 11px;border:1px solid #e1e8f1;border-radius:12px;background:#fff;transition:border-color .16s,background .16s,box-shadow .16s}
+.model-row:hover{border-color:#bccbe2;background:#fcfdff}
+.model-row.is-selected{border-color:#a8bee2;background:linear-gradient(90deg,#f5f8ff,#fff 58%);box-shadow:0 5px 16px #3654800b}
+.model-check{position:relative;display:grid;place-items:center;flex:none;cursor:pointer}
+.model-check input{position:absolute;width:18px;height:18px;opacity:0;cursor:pointer}
+.check-box{width:18px;height:18px;display:grid;place-items:center;border:1.5px solid #b7c5d9;border-radius:6px;background:#fff;color:#fff;transition:all .15s}
+.check-box .icon{width:12px;height:12px;opacity:0;stroke-width:2.5}
+.model-check input:checked+.check-box{border-color:#2e4e82;background:#2e4e82}
+.model-check input:checked+.check-box .icon{opacity:1}
+.model-check input:focus-visible+.check-box{outline:3px solid #718fbd;outline-offset:2px}
+.model-main{min-width:0;flex:1}
+.model-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px}
+.model-title strong{color:#22324a;font-size:12px}
+.alias{color:#8090a8;font:10px var(--mono)}
+.model-sub{margin-top:2px;color:#93a0b1;font:10px var(--mono)}
+.model-tags{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:180px}
+.model-tag{padding:3px 6px;border:1px solid #e2e9f2;border-radius:6px;background:#f2f6fb;color:#536e94;font-size:9px;white-space:nowrap}
+.model-tag.vision{border-color:#d5ebe5;background:#eef8f5;color:#3e7d74}
+.model-tag.reasoning{border-color:#e7dcf5;background:#f7f2fc;color:#725d92}
+.model-tag.off{border-color:#e6dfe2;background:#f7f4f5;color:#8b7e86}
+.model-tag.unknown{border-color:#e5e9ef;background:#f4f6f9;color:#8290a4}
+.edit-cap{flex:none;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:#6680aa;font-size:10px;font-weight:700;white-space:nowrap}
+.edit-cap:hover{background:#edf3fb;color:#2e4f81}
+.empty-state{padding:30px 18px;border:1px dashed #d6e0ed;border-radius:12px;background:#fafbfd;color:#8190a4;text-align:center;font-size:11px;line-height:1.8}
+.skeleton{display:grid;gap:7px}
+.skeleton-row{height:62px;border-radius:12px;background:linear-gradient(100deg,#eef2f7 20%,#f8fafc 44%,#eef2f7 68%);background-size:220% 100%;animation:shimmer 1.2s linear infinite}
+.panel-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:9px;padding-top:14px;border-top:1px solid var(--line-soft);color:#7e8ca0;font-size:10px}
+.text-btn{padding:0;border:0;background:none;color:#3e5f91;font-size:10px;font-weight:750;text-decoration:underline;text-underline-offset:3px}
+.text-btn:hover{color:#1d3d6d}
+/* Step 2 right */
+.sync-counts{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.sync-target-list{display:grid;gap:7px;margin-top:15px}
+.sync-target{padding:11px 12px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff08}
+.sync-target-top{display:flex;align-items:center;gap:8px}
+.sync-target-top .target-meta strong{font-size:11px}
+.sync-count{display:inline-flex;align-items:baseline;gap:4px;flex:none;color:#fff;font-weight:700}
+.sync-count strong{font-size:17px;line-height:1}
+.sync-count small{color:#a3b7d6;font-size:9px;font-weight:500}
+.sync-target-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:7px;border-top:1px solid #ffffff0f;color:#9fb4d4;font-size:9px}
+.sync-target-foot button{padding:0;border:0;background:none;color:#c4d9ff;font-size:9px;font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.sync-target-foot button:hover{color:#fff}
+.cta-stack{display:grid;gap:7px;margin-top:16px}
+.btn.dark-ghost{border-color:#ffffff26;background:#ffffff0a;color:#c9d9f2;box-shadow:none}
+.btn.dark-ghost:hover{border-color:#ffffff3d;background:#ffffff17}
+.sync-hint{margin:9px 0 0;color:#91a7c8;font-size:9px;line-height:1.65}
+/* Tools view */
+.tools-hero{max-width:780px;margin:4px 0 22px}
+.tools-hero h1{margin:0;color:#172337;font-size:clamp(28px,3vw,40px);line-height:1.16;letter-spacing:-.05em}
+.tools-hero h1 em{font-family:var(--serif);font-weight:600;font-style:normal;color:#3f689d}
+.tools-hero p:last-child{max-width:640px;margin:12px 0 0;color:#6a7990;font-size:12px;line-height:1.75}
+.tools-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:15px;padding:11px 14px;border:1px solid #d9e4ef;border-radius:13px;background:#ffffffa6;color:#6c7e95;font-size:11px}
+.tools-bar strong{color:#334b6d}
+.tools-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.tool-card{padding:18px;border:1px solid var(--line);border-radius:20px;background:#fff;box-shadow:0 15px 42px #263a5710}
+.tool-head{display:flex;align-items:flex-start;gap:10px}
+.tool-head .target-mark{width:34px;height:34px;border-color:transparent}
+.tool-head .target-mark.wb{background:linear-gradient(145deg,#446c9f,#284773);color:#fff}
+.tool-head .target-mark.wai{background:linear-gradient(145deg,#2b7e8e,#22556f);color:#fff}
+.tool-head .target-mark.cb{background:linear-gradient(145deg,#595ba8,#383c80);color:#fff}
+.tool-meta{min-width:0;flex:1}
+.tool-meta h2{margin:2px 0 2px;font-size:14px;color:#21324b;letter-spacing:-.02em}
+.tool-meta p{margin:0;color:#8a98aa;font:10px var(--mono);overflow-wrap:anywhere}
+.tool-badge{display:inline-flex;align-items:center;padding:3px 6px;border:1px solid #d7e6e2;border-radius:99px;background:#eef8f5;color:#397a70;font-size:9px;font-weight:700;white-space:nowrap}
+.tool-badge.planned{border-color:#efdfc9;background:#fbf3e7;color:#8b642c}
+.shared-note{margin:12px 0 0;padding:8px 10px;border:1px solid #dae7f7;border-radius:9px;background:#f1f6fd;color:#55749e;font-size:10px;line-height:1.55}
+.tool-rule{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:13px;padding-top:12px;border-top:1px solid var(--line-soft);color:#6e7e94;font-size:10px}
+.mode-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid #dae5f3;border-radius:99px;background:#f3f7fc;color:#4c6d9b;font-size:9px;font-weight:700}
+.tool-rows{display:grid;gap:5px;margin-top:10px}
+.tool-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 9px;border:1px solid #e8edf4;border-radius:9px;background:#fafbfd;transition:all .16s}
+.tool-row:hover{border-color:#d3deec;background:#f7f9fc}
+.tool-row.is-excluded{border-style:dashed;background:#fafafa;opacity:.72}
+.row-name{min-width:0}
+.row-name strong{display:block;color:#3c506d;font-size:10px}
+.row-name code{display:block;color:#8c9bb0;font-size:9px;margin-top:2px}
+.tool-row.is-excluded .row-name strong{text-decoration:line-through;text-decoration-color:#a5afbc}
+.mini-toggle{flex:none;padding:5px 7px;border:1px solid #d9e4f0;border-radius:7px;background:#fff;color:#536f97;font-size:9px;font-weight:700}
+.mini-toggle:hover{border-color:#b5c9e2;color:#284b7d}
+.tool-row.is-excluded .mini-toggle{border-color:#c7e3db;background:#f0faf7;color:#387f74}
+.tool-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:11px;border-top:1px solid var(--line-soft);color:#8b98aa;font-size:9px}
+.tool-foot button{padding:0;border:0;background:none;color:#526f99;font-size:9px;font-weight:700;text-decoration:underline;text-underline-offset:2px}
+/* Layers */
+.layer-backdrop{position:fixed;inset:0;z-index:100;background:#111c2eb8;backdrop-filter:blur(8px);animation:fadeIn .18s ease}
+.modal-layer{display:grid;place-items:center;padding:24px}
+.modal-card{width:min(540px,100%);max-height:calc(100vh - 40px);overflow:auto;padding:29px;border:1px solid #ffffff70;border-radius:25px;background:#fbfcfe;box-shadow:0 30px 100px #0007;animation:popIn .32s cubic-bezier(.2,.85,.25,1)}
+.success-mark{width:52px;height:52px;display:grid;place-items:center;margin-bottom:17px;border:1px solid #b7ded3;border-radius:17px;background:linear-gradient(145deg,#e9f8f3,#d7f0e9);color:#27776f;box-shadow:0 9px 22px #4ea89524}
+.success-mark .icon{width:25px;height:25px;stroke-width:2.4}
+.modal-card h2{margin:7px 0 8px;color:#172337;font-size:31px;line-height:1.18;letter-spacing:-.055em}
+.modal-card .modal-copy{margin:0;color:#6c7b90;font-size:12px;line-height:1.75}
+.receipt-list{display:grid;gap:7px;margin-top:18px}
+.receipt{display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid #e0e8f1;border-radius:11px;background:#fff}
+.receipt .target-mark{width:29px;height:29px;border-color:transparent}
+.receipt-meta{min-width:0;flex:1}
+.receipt-meta strong{display:block;color:#334a69;font-size:11px}
+.receipt-meta small{display:block;margin-top:2px;color:#8b99ab;font:9px var(--mono)}
+.receipt-state{padding:3px 7px;border:1px solid #d4e9e2;border-radius:99px;background:#eef8f4;color:#397a6b;font-size:9px;font-weight:700;white-space:nowrap}
+.receipt-state.off{border-color:#e8dfe4;background:#f7f4f6;color:#8a7c87}
+.modal-note{margin:14px 0 0;padding:10px 11px;border:1px solid #e5eaf2;border-radius:10px;background:#f5f7fa;color:#76859a;font-size:10px;line-height:1.65}
+.modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:19px}
+/* Drawer */
+.drawer-layer{display:flex;justify-content:flex-end}
+.drawer{width:min(450px,100%);height:100%;overflow:auto;padding:26px 25px 24px;border-left:1px solid #ffffff70;background:#fbfcfe;box-shadow:-25px 0 70px #111c2e3b;animation:slideIn .25s cubic-bezier(.2,.8,.2,1)}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.drawer-head h2{margin:7px 0 5px;color:#172337;font-size:26px;line-height:1.12;letter-spacing:-.045em}
+.drawer-head p:last-child{margin:0;color:#8190a4;font-size:10px}
+.drawer-head code{color:#637b9c}
+.close-btn{width:32px;height:32px;display:grid;place-items:center;flex:none;border:1px solid #dce4ee;border-radius:9px;background:#fff;color:#687b96}
+.close-btn:hover{background:#f0f4f9;color:#273f63}
+.close-btn .icon{width:15px;height:15px}
+.drawer-alert{display:flex;align-items:flex-start;gap:8px;margin-top:17px;padding:10px 11px;border:1px solid #d7e3ef;border-radius:11px;background:#f0f6fd;color:#587496;font-size:10px;line-height:1.65}
+.drawer-alert .icon{width:14px;height:14px;margin-top:1px;color:#6487b3}
+.drawer-section{margin-top:19px;padding-top:17px;border-top:1px solid var(--line-soft)}
+.drawer-section h3{margin:0 0 4px;color:#2b405f;font-size:12px;letter-spacing:-.01em}
+.drawer-section .field-help{margin:0 0 10px}
+.segmented{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border-radius:10px;background:#eff3f8}
+.segmented button{flex:1 1 auto;min-height:30px;padding:6px 8px;border:1px solid transparent;border-radius:7px;background:transparent;color:#7a899e;font-size:10px;font-weight:700;white-space:nowrap}
+.segmented button:hover{color:#3d577c}
+.segmented button.is-active{border-color:#d7e3f2;background:#fff;color:#294a78;box-shadow:0 1px 4px #243a5814}
+.cap-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cap-field{display:grid;gap:6px;color:#4e607a;font-size:10px;font-weight:700}
+.cap-field input{width:100%;height:35px;padding:0 9px;border:1px solid #dce4ef;border-radius:9px;background:#fff;outline:none;font-size:11px}
+.cap-field input:focus{border-color:#7c97c2;box-shadow:0 0 0 3px #6484bd18}
+.drawer-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:23px;padding-top:17px;border-top:1px solid var(--line-soft)}
+/* Toast */
+.toast{position:fixed;right:24px;bottom:22px;z-index:160;max-width:min(390px,calc(100vw - 32px));padding:11px 14px;border:1px solid #ffffff22;border-radius:11px;background:#1b2d49;color:#eef6ff;box-shadow:0 16px 40px #10203a47;font-size:11px;line-height:1.55;opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .2s,transform .2s}
+.toast.is-visible{opacity:1;transform:translateY(0)}
+.footnote{margin:20px 2px 0;color:#8b98a9;font-size:10px;line-height:1.75}
+.footnote strong{color:#61728a;font-weight:700}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:translateY(12px) scale(.975)}to{opacity:1;transform:none}}
+@keyframes slideIn{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes shimmer{to{background-position:-220% 0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+@media(max-width:1160px){
+  .canvas{padding:28px 28px 44px}
+  .topbar{padding:0 28px}
+  .setup-grid,.setup-grid.step-two{grid-template-columns:1fr}
+  .panel-sync{min-height:0}
+  .tools-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:860px){
+  .app{grid-template-columns:1fr}
+  .sidebar{position:static;height:auto;display:block;padding:13px 14px 12px;border-right:0;border-bottom:1px solid #0d1420}
+  .sidebar::after{display:none}
+  .brand{padding:0 2px 11px}
+  .rail-title,.rail-spacer,.rail-card{display:none}
+  .side-nav{display:flex;gap:5px;overflow:auto;padding-bottom:1px}
+  .side-nav button{width:auto;flex:none;padding:8px 10px}
+  .nav-badge{display:none}
+  .topbar{position:static;min-height:54px;height:auto;padding:10px 18px;gap:10px;flex-wrap:wrap}
+  .canvas{padding:22px 18px 38px}
+  .tools-grid{grid-template-columns:1fr}
+  .hero{align-items:flex-start;margin-bottom:20px}
+  .hero h1{font-size:33px}
+  .stepper{width:100%;justify-content:stretch}
+  .step-btn{flex:1;min-width:0}
+  .panel-form,.model-panel,.panel-sync{padding:20px}
+  .form-grid{grid-template-columns:1fr}
+  .span-2{grid-column:auto}
+  .model-tags{max-width:120px}
+}
+@media(max-width:560px){
+  .canvas{padding:18px 12px 34px}
+  .topbar{padding:10px 12px}
+  .mode-pill{display:none}
+  .hero h1{font-size:29px}
+  .lede{font-size:12px}
+  .panel-form,.model-panel,.panel-sync{padding:17px}
+  .model-row{flex-wrap:wrap}
+  .model-main{flex:1 1 calc(100% - 40px)}
+  .model-tags{max-width:none;justify-content:flex-start;flex-basis:100%;padding-left:29px}
+  .edit-cap{margin-left:auto}
+  .form-foot{display:grid}
+  .form-foot .actions{display:grid;grid-template-columns:1fr}
+  .form-foot .actions .btn{width:100%}
+  .drawer{padding:21px 17px}
+  .cap-grid{grid-template-columns:1fr}
+  .modal-card{padding:23px 19px}
+  .modal-actions{display:grid;grid-template-columns:1fr}
+  .modal-actions .btn{width:100%}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="主导航">
+    <a class="brand" href="#" aria-label="BuddyMux 首页">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span><strong>BuddyMux</strong><small>Model router atelier</small></span>
+    </a>
+    <p class="rail-title">Workspace</p>
+    <nav class="side-nav" id="sideNav" aria-label="工作区"></nav>
+    <div class="rail-spacer"></div>
+    <div class="rail-card">
+      <div class="rail-label"><i></i>默认策略</div>
+      <strong>全部开启，宽松接入</strong>
+      <p>能力、工具和模型范围先跟随默认。需要收窄时，再单独调整。</p>
+      <code>~/ .workbuddy/models.json</code>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb"><span>BuddyMux</span><span class="slash">/</span><strong id="whereText">接入台</strong><span class="slash">/</span><span>概念体验稿</span></div>
+      <div class="top-meta">
+        <span class="live-pill"><i></i>本机网关在线 <code>127.0.0.1:17321</code></span>
+        <span class="mode-pill">原型模拟 · 不写真实配置</span>
+      </div>
+    </header>
+    <div class="canvas">
+      <div id="viewRoot"></div>
+      <p class="footnote"><strong>设计说明</strong> · 这是可交互概念稿，点击只会改变本地演示状态。WorkBuddy、CodeBuddy 为当前接入方向；WorkBuddy AI 与共享配置规则是提案中的未来形态。模型与能力标签均为示例。</p>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+</div>
+<div id="layerRoot"></div>
+
+<script>
+(() => {
+  'use strict';
+  const ICONS = {
+    spark:'<path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/>',
+    layers:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
+    sliders:'<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h2"/><path d="M10 12h10"/><circle cx="8" cy="12" r="2"/><path d="M4 18h10"/><path d="M18 18h2"/><circle cx="16" cy="18" r="2"/>',
+    arrow:'<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+    check:'<path d="m5 12 4.5 4.5L19 7"/>',
+    search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/>',
+    lock:'<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    plug:'<path d="M9 3v5"/><path d="M15 3v5"/><path d="M7 8h10v2a5 5 0 0 1-5 5 5 5 0 0 1-5-5V8Z"/><path d="M12 15v6"/>',
+    x:'<path d="m6 6 12 12"/><path d="M18 6 6 18"/>',
+    plus:'<path d="M12 5v14"/><path d="M5 12h14"/>',
+    bolt:'<path d="m13 2-8 12h6l-1 8 8-12h-6l1-8Z"/>',
+    eye:'<path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+    undo:'<path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6v1"/>',
+    shield:'<path d="M12 3 5 6v5c0 4.2 2.7 7.7 7 10 4.3-2.3 7-5.8 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>'
+  };
+  const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
+  const clone = value => JSON.parse(JSON.stringify(value));
+
+  const presets = {
+    nova: { label:'Nova Gateway', mark:'N', name:'Nova Gateway', code:'nova', baseUrl:'https://api.novagateway.example/v1', protocol:'chat', key:'sk-nova-demo-key' },
+    local: { label:'本机 Ollama', mark:'O', name:'本机 Ollama', code:'local', baseUrl:'http://127.0.0.1:11434/v1', protocol:'chat', key:'ollama' },
+    custom: { label:'自定义网关', mark:'+', name:'我的网关', code:'gateway', baseUrl:'https://api.example.com/v1', protocol:'chat', key:'sk-demo-key' }
+  };
+  const presetList = Object.entries(presets).map(([id, item]) => ({ id, ...item }));
+  const filterList = [
+    { id:'all', label:'全部' },
+    { id:'tools', label:'工具' },
+    { id:'vision', label:'图片' },
+    { id:'reasoning', label:'思考' }
+  ];
+  const tagLabels = { general:'通用', tools:'工具', vision:'视觉', reasoning:'思考' };
+  const capOptions = {
+    tools: [['allow','允许尝试'],['support','明确支持'],['off','明确关闭'],['unknown','保持未知']],
+    input: [['allow','允许尝试'],['support','明确支持'],['off','明确关闭'],['unknown','保持未知']],
+    reasoning: [['client','跟随客户端'],['all','全选五档'],['off','不声明']]
+  };
+  const capLabels = { tools:'工具调用', input:'图片输入', reasoning:'思考强度' };
+
+  const initialModels = [
+    { id:'aurora-pro', name:'Aurora Pro', upstream:'aurora-pro-2026', tags:['general','tools','vision'], selected:true, caps:{ tools:'allow', input:'allow', reasoning:'client' }, contextWindow:'', maxOutputTokens:'' },
+    { id:'aurora-fast', name:'Aurora Flash', upstream:'aurora-fast', tags:['general','tools'], selected:true, caps:{ tools:'allow', input:'allow', reasoning:'client' }, contextWindow:'', maxOutputTokens:'' },
+    { id:'prism-vision', name:'Prism Vision', upstream:'Prism-Vision', tags:['vision'], selected:true, caps:{ tools:'allow', input:'allow', reasoning:'client' }, contextWindow:'', maxOutputTokens:'' },
+    { id:'echo-reasoner', name:'Echo Reasoner', upstream:'echo-reasoner', tags:['tools','reasoning'], selected:true, caps:{ tools:'allow', input:'allow', reasoning:'client' }, contextWindow:'', maxOutputTokens:'' }
+  ];
+  const initialTargets = [
+    { id:'workbuddy', name:'WorkBuddy', short:'WB', file:'~/.workbuddy/models.json', state:'current', excluded:[] },
+    { id:'workbuddy-ai', name:'WorkBuddy AI', short:'WAI', file:'~/.workbuddy-ai/models.json', state:'planned', excluded:[] },
+    { id:'codebuddy', name:'CodeBuddy 国内版', short:'CB', file:'~/.codebuddy/models.json', state:'current', shared:true, excluded:[] }
+  ];
+
+  const state = {
+    view:'setup',
+    step:1,
+    preset:'nova',
+    provider: (() => { const p = clone(presets.nova); delete p.label; delete p.mark; return p; })(),
+    revealKey:false,
+    models: clone(initialModels),
+    targets: clone(initialTargets),
+    query:'',
+    filter:'all',
+    fetching:false,
+    drawerModel:null,
+    drawerDraft:null,
+    modal:null
+  };
+
+  const $ = selector => document.querySelector(selector);
+  const aliasOf = model => `${state.provider.code}/${model.id}`;
+  const selectedModels = () => state.models.filter(model => model.selected);
+  const selectedCount = () => selectedModels().length;
+  const targetModels = target => selectedModels().filter(model => !target.excluded.includes(model.id));
+  const targetCount = target => targetModels(target).length;
+  const targetBadge = target => target.state === 'planned'
+    ? '<span class="target-tag planned">规划中</span>'
+    : (target.shared ? '<span class="target-tag">两版共用</span>' : '<span class="target-tag">已接入</span>');
+  const targetStateLabel = target => target.state === 'planned' ? '规划中' : '已接入';
+
+  function renderNav() {
+    const items = [
+      { nav:'setup', step:1, label:'接入台', icon:'spark', badge:'' },
+      { nav:'setup', step:2, label:'模型库', icon:'layers', badge: selectedCount() ? String(selectedCount()) : '' },
+      { nav:'tools', step:'', label:'工具与例外', icon:'sliders', badge:'3' }
+    ];
+    $('#sideNav').innerHTML = items.map(item => {
+      const active = state.view === 'tools' ? item.nav === 'tools' : state.view === 'setup' && item.nav === 'setup' && Number(item.step) === state.step;
+      return `<button type="button" data-nav="${item.nav}" ${item.step !== '' ? `data-step="${item.step}"` : ''} class="${active ? 'is-active' : ''}" ${active ? 'aria-current="page"' : ''}>${icon(item.icon)}<span>${item.label}</span>${item.badge ? `<span class="nav-badge ${item.nav === 'tools' ? '' : 'is-accent'}">${item.badge}</span>` : ''}</button>`;
+    }).join('');
+    $('#whereText').textContent = state.view === 'tools' ? '工具与例外' : (state.step === 1 ? '接入台' : '模型库');
+  }
+
+  function hero() {
+    const stepOne = state.step === 1;
+    return `<section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">SETUP ATELIER · 只需两步</p>
+        <h1 id="hero-title">把模型，接进你的<br><span class="serif">每一个 AI 工作台。</span></h1>
+        <p class="lede">不用先填一堆能力，也不用逐个工具确认。先让模型跑起来，例外以后再说。</p>
+        <div class="hero-note"><span class="dot"></span><span><strong>默认全放开</strong> · 工具、视觉、思考都先走默认</span><span>·</span><span>工具默认跟随全部已启用模型</span></div>
+      </div>
+      <div class="stepper" role="tablist" aria-label="接入步骤">
+        <button type="button" class="step-btn ${stepOne ? 'is-active' : 'is-done'}" role="tab" aria-selected="${stepOne}" data-action="goto-step" data-step="1">
+          <span class="num">${stepOne ? '01' : '✓'}</span><span><strong>添加 Provider</strong><small>连接你的上游</small></span>
+        </button>
+        <button type="button" class="step-btn ${!stepOne ? 'is-active' : ''}" role="tab" aria-selected="${!stepOne}" data-action="goto-step" data-step="2">
+          <span class="num">02</span><span><strong>添加模型</strong><small>勾选后自动同步</small></span>
+        </button>
+      </div>
+    </section>`;
+  }
+
+  function previewTargets(markup = 'compact') {
+    if (markup === 'sync') {
+      return state.targets.map(target => {
+        const count = targetCount(target);
+        return `<div class="sync-target">
+          <div class="sync-target-top">
+            <span class="target-mark ${target.short.toLowerCase()}">${target.short}</span>
+            <div class="target-meta"><strong>${esc(target.name)}</strong><small>${esc(target.file)}</small></div>
+            <span class="sync-count"><strong>${count}</strong><small>模型</small></span>
+          </div>
+          <div class="sync-target-foot">
+            <span>${target.shared ? '两版共用一份配置' : (target.state === 'planned' ? '规划中 · 原型预览' : '跟随全部已启用模型')}</span>
+            <button type="button" data-action="open-tools" data-target="${target.id}">管理例外</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    return state.targets.map(target => `
+      <div class="preview-target">
+        <span class="target-mark ${target.short.toLowerCase()}">${target.short}</span>
+        <div class="target-meta"><strong>${esc(target.name)}</strong><small>${esc(target.file)}</small></div>
+        ${targetBadge(target)}
+      </div>`).join('');
+  }
+
+  function renderStepOne() {
+    const p = state.provider;
+    const presetButtons = presetList.map(item => `<button type="button" class="preset ${state.preset === item.id ? 'is-active' : ''}" data-action="preset" data-preset="${item.id}"><span class="preset-icon">${item.mark}</span>${esc(item.label)}</button>`).join('');
+    return `${hero()}
+    <div class="setup-grid">
+      <section class="panel panel-form" aria-labelledby="provider-title">
+        <div class="panel-head">
+          <div><p class="kicker">01 / PROVIDER</p><h2 id="provider-title">先接入你的上游</h2><p>端点进来，模型才有地方可去。这里只保存连接信息，不急着填能力。</p></div>
+          <span class="status-chip"><i></i>只在本机保存</span>
+        </div>
+        <div class="provider-presets" aria-label="快速填充示例">${presetButtons}</div>
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Provider 名称 <small>显示在模型库里的名字</small></span><span class="input-wrap"><input id="providerName" value="${esc(p.name)}" autocomplete="off" spellcheck="false" placeholder="例如：Nova Gateway"></span></label>
+          <label class="field span-2"><span class="field-label">API 基础地址 <small>OpenAI 兼容端点</small></span><span class="input-wrap"><span class="input-prefix">URL</span><input id="baseUrl" class="has-prefix" value="${esc(p.baseUrl)}" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1"></span></label>
+          <label class="field"><span class="field-label">Provider code <small>用于完整 alias</small></span><span class="input-wrap"><span class="input-prefix">${esc(p.code)}/</span><input id="providerCode" class="has-prefix" value="${esc(p.code)}" autocomplete="off" spellcheck="false" maxlength="24" placeholder="nova"></span></label>
+          <label class="field"><span class="field-label">上游协议 <small>默认 Chat Completions</small></span><span class="input-wrap"><select id="protocol"><option value="chat" ${p.protocol === 'chat' ? 'selected' : ''}>Chat Completions</option><option value="responses" ${p.protocol === 'responses' ? 'selected' : ''}>Responses</option></select></span></label>
+          <label class="field span-2"><span class="field-label">API Key <small>仅留在本机 BuddyMux</small></span><span class="input-wrap"><span class="input-prefix">${icon('lock')}</span><input id="apiKey" type="${state.revealKey ? 'text' : 'password'}" value="${esc(p.key)}" autocomplete="off" spellcheck="false" placeholder="粘贴你的上游 Key" style="padding-left:7px"><button type="button" class="input-action" data-action="toggle-key" aria-label="${state.revealKey ? '隐藏 API Key' : '显示 API Key'}">${state.revealKey ? '隐藏' : '显示'}</button></span></label>
+        </div>
+        <div class="form-foot">
+          <p class="privacy-note">${icon('shield')}凭据只写进 BuddyMux 本机；不会进入工具配置。</p>
+          <div class="actions">
+            <button type="button" class="btn ghost" data-action="test-provider">${icon('plug')}测试连接</button>
+            <button type="button" class="btn primary" data-action="save-provider">保存，去获取模型 ${icon('arrow')}</button>
+          </div>
+        </div>
+      </section>
+      <aside class="panel panel-sync" aria-labelledby="sync-preview-title">
+        <div class="sync-head"><p class="kicker">SYNC PREVIEW</p><span class="auto-pill"><i></i>默认开启</span></div>
+        <h3 id="sync-preview-title">添加之后，<br>自动出现在这些工具里。</h3>
+        <p class="lede-dark">不用先选工具，也不用二次确认。先让模型可用，之后再按工具收窄范围。</p>
+        <div class="sync-targets">${previewTargets()}</div>
+        <div class="policy-box">
+          <strong>能力默认放开，不让空表单拦住你</strong>
+          <p>未知能力先允许尝试；思考强度跟随客户端；上下文不填就不写死上限。</p>
+          <div class="chips"><span class="chip good">工具调用 · 允许尝试</span><span class="chip good">图片输入 · 允许尝试</span><span class="chip">思考 · 跟随默认</span><span class="chip">上限 · 留空</span></div>
+        </div>
+        <div class="mini-stats"><span><strong>0</strong> 步手动同步</span><span><strong>3</strong> 个写入目标</span><span><strong>1</strong> 个共享文件</span></div>
+      </aside>
+    </div>`;
+  }
+
+  function modelTags(model) {
+    const tags = [];
+    if (model.caps.tools === 'off') tags.push({ text:'工具关闭', tone:'off' });
+    else if (model.caps.tools === 'unknown') tags.push({ text:'工具未知', tone:'unknown' });
+    else tags.push({ text:'工具调用', tone:'tools' });
+    if (model.caps.input === 'off') tags.push({ text:'图片关闭', tone:'off' });
+    else if (model.caps.input === 'allow' || model.caps.input === 'support') tags.push({ text:'图片', tone:'vision' });
+    if (model.caps.reasoning !== 'off') tags.push({ text:'思考', tone:'reasoning' });
+    return tags.map(tag => `<span class="model-tag ${tag.tone}">${tag.text}</span>`).join('');
+  }
+
+  function filteredModels() {
+    const query = state.query.trim().toLowerCase();
+    return state.models.filter(model => {
+      const matchesQuery = !query || `${model.name} ${model.id} ${model.upstream} ${aliasOf(model)}`.toLowerCase().includes(query);
+      const matchesFilter = state.filter === 'all' || model.tags.includes(state.filter);
+      return matchesQuery && matchesFilter;
+    });
+  }
+
+  function renderModelRows() {
+    if (state.fetching) return `<div class="skeleton" aria-label="正在获取模型"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>`;
+    const rows = filteredModels();
+    if (!rows.length) return `<div class="empty-state">没有找到匹配的模型。<br>试试别的关键词，或切回「全部」。</div>`;
+    return rows.map(model => `<div class="model-row ${model.selected ? 'is-selected' : ''}">
+      <label class="model-check"><input type="checkbox" data-model-select="${esc(model.id)}" ${model.selected ? 'checked' : ''} aria-label="选择 ${esc(model.name)}"><span class="check-box">${icon('check')}</span></label>
+      <div class="model-main">
+        <div class="model-title"><strong>${esc(model.name)}</strong><span class="alias">${esc(aliasOf(model))}</span></div>
+        <div class="model-sub">上游 ID · ${esc(model.upstream)}</div>
+      </div>
+      <div class="model-tags">${modelTags(model)}</div>
+      <button type="button" class="edit-cap" data-action="open-cap" data-model="${esc(model.id)}">编辑能力</button>
+    </div>`).join('');
+  }
+
+  function renderStepTwo() {
+    const count = selectedCount();
+    const fetching = state.fetching;
+    return `${hero()}
+    <div class="setup-grid step-two">
+      <section class="panel model-panel" aria-labelledby="models-title">
+        <div class="panel-head">
+          <div><p class="kicker">02 / MODELS</p><h2 id="models-title">${fetching ? '正在从上游拿模型…' : '挑几个要用的模型'}</h2><p>选中的模型会自动进入全部内置工具的默认范围。能力先按默认放开，不拦住首次使用。</p></div>
+          <button type="button" class="btn ghost small" data-action="fetch-models">${icon('undo')}${fetching ? '获取中…' : '重新获取'}</button>
+        </div>
+        <div class="model-toolbar">
+          <label class="search"><span class="sr-only">搜索模型</span>${icon('search')}<input id="modelSearch" type="search" value="${esc(state.query)}" placeholder="搜索模型名称 / 上游 ID / alias" autocomplete="off"></label>
+          <div class="filters" role="group" aria-label="按示例标签筛选">${filterList.map(filter => `<button type="button" class="filter-btn ${state.filter === filter.id ? 'is-active' : ''}" data-action="filter" data-filter="${filter.id}" aria-pressed="${state.filter === filter.id}">${filter.label}</button>`).join('')}</div>
+        </div>
+        <div class="model-list" id="modelList">${renderModelRows()}</div>
+        <div class="panel-foot"><span>已选 <strong id="selectedCount" style="color:#334c72">${count}</strong> 个模型 · 未选中的不会进入同步</span><button type="button" class="text-btn" data-action="select-all">全选</button></div>
+      </section>
+      <aside class="panel panel-sync" aria-labelledby="sync-title">
+        <div class="sync-head"><p class="kicker">READY TO SYNC</p><span class="auto-pill"><i></i>默认全选</span></div>
+        <h3 id="sync-title">写进去，<br>然后直接用。</h3>
+        <p class="lede-dark">添加即同步。模型默认出现在所有工具里；不想出现在某个工具，再去例外里去掉。</p>
+        <div class="sync-target-list">${previewTargets('sync')}</div>
+        <div class="mini-stats"><span><strong>${state.targets.length}</strong> 个目标</span><span><strong>1</strong> 个共享文件</span><span><strong>${count}</strong> 个模型待同步</span></div>
+        <div class="cta-stack">
+          <button type="button" class="btn primary wide" data-action="sync" ${count === 0 || fetching ? 'disabled' : ''}>${icon('bolt')}${count === 0 ? '至少选择一个模型' : `添加并同步 ${count} 个模型`} ${count > 0 ? icon('arrow') : ''}</button>
+          <button type="button" class="btn dark-ghost wide" data-action="save-only" ${count === 0 || fetching ? 'disabled' : ''}>仅保存模型，稍后同步</button>
+        </div>
+        <p class="sync-hint">写入后会给出每个目标的结果。CodeBuddy 两版共用一份配置，只写一次；客户端刷新和真实调用仍需在客户端确认。</p>
+      </aside>
+    </div>`;
+  }
+
+  function renderTools() {
+    const toolCards = state.targets.map(target => {
+      const models = selectedModels();
+      const rows = models.length ? models.map(model => {
+        const excluded = target.excluded.includes(model.id);
+        return `<div class="tool-row ${excluded ? 'is-excluded' : ''}">
+          <div class="row-name"><strong>${esc(model.name)}</strong><code>${esc(aliasOf(model))}</code></div>
+          <button type="button" class="mini-toggle" data-action="toggle-exclude" data-target="${target.id}" data-model="${model.id}" aria-pressed="${excluded}" aria-label="${excluded ? '把' : '从'} ${esc(target.name)} ${excluded ? '加回' : '去掉'} ${esc(model.name)}">${excluded ? '加回' : '去掉'}</button>
+        </div>`;
+      }).join('') : `<div class="empty-state">还没有选中的模型。<br>先回上一步选几个。</div>`;
+      const kept = targetCount(target);
+      return `<article class="tool-card">
+        <div class="tool-head">
+          <span class="target-mark ${target.short.toLowerCase()}">${target.short}</span>
+          <div class="tool-meta"><h2>${esc(target.name)}</h2><p>${esc(target.file)}</p></div>
+          ${target.state === 'planned' ? '<span class="tool-badge planned">规划中</span>' : '<span class="tool-badge">已接入</span>'}
+        </div>
+        ${target.shared ? '<p class="shared-note">两版 CodeBuddy 共用这份配置。这里去掉一个模型，两个应用一起生效。</p>' : ''}
+        <div class="tool-rule"><span>默认显示全部已选模型</span><span class="mode-chip">跟随全部 · ${kept}</span></div>
+        <div class="tool-rows">${rows}</div>
+        <div class="tool-foot"><span>${target.excluded.length ? `已从该工具去掉 ${target.excluded.length} 个` : '没有例外，全部保留'}</span><button type="button" data-action="reset-target" data-target="${target.id}" ${target.excluded.length ? '' : 'disabled'}>全部恢复</button></div>
+      </article>`;
+    }).join('');
+    return `<section class="tools-hero">
+      <p class="eyebrow">EXCEPTIONS, WHEN YOU NEED THEM</p>
+      <h1>默认都在。<em>只去掉你不想看到的。</em></h1>
+      <p>首次接入不打断。想给某个工具收窄范围时，再来这里；模型库和其他工具不受影响，去掉的也能随时加回来。</p>
+    </section>
+    <div class="tools-bar"><span><strong>${selectedCount()}</strong> 个已选模型 · <strong>${state.targets.length}</strong> 个工具目标 · 全部默认跟随</span><button type="button" class="btn small ghost" data-action="open-setup">${icon('plus')}回模型库添加更多</button></div>
+    <div class="tools-grid">${toolCards}</div>`;
+  }
+
+  function renderLayer() {
+    const root = $('#layerRoot');
+    if (state.modal === 'success') {
+      const receipts = state.targets.map(target => {
+        const count = targetCount(target);
+        return `<div class="receipt">
+          <span class="target-mark ${target.short.toLowerCase()}">${target.short}</span>
+          <div class="receipt-meta"><strong>${esc(target.name)}</strong><small>${esc(target.file)}${target.shared ? ' · 两版共用' : ''}</small></div>
+          <span class="receipt-state ${count ? '' : 'off'}">${count ? `${count} 个模型已写入` : '无需写入'}</span>
+        </div>`;
+      }).join('');
+      root.innerHTML = `<div class="layer-backdrop modal-layer" data-dismiss="modal">
+        <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="success-title">
+          <div class="success-mark">${icon('check')}</div>
+          <p class="kicker">SIMULATED RECEIPT · 原型回执</p>
+          <h2 id="success-title">已就位。</h2>
+          <p class="modal-copy">${selectedCount()} 个模型已经进入模型库，并按默认规则同步到工具配置。没有让你先填能力，也没有让你逐个工具确认。</p>
+          <div class="receipt-list">${receipts}</div>
+          <p class="modal-note">这是交互概念，不会真的写文件。真实流程中，客户端是否刷新、上游是否支持工具或图片，仍要在工具内实际试一次；不合适的部分可以随时去「工具与例外」收窄。</p>
+          <div class="modal-actions"><button type="button" class="btn primary" data-action="go-tools">看看工具与例外 ${icon('arrow')}</button><button type="button" class="btn ghost" data-action="close-modal">再看一眼</button></div>
+        </section>
+      </div>`;
+      return;
+    }
+    if (state.drawerModel && state.drawerDraft) {
+      const model = state.models.find(item => item.id === state.drawerModel);
+      if (!model) { state.drawerModel = null; state.drawerDraft = null; root.innerHTML = ''; return; }
+      const segmented = (key, options) => `<div class="segmented" role="group" aria-label="${capLabels[key]}">${options.map(([value, label]) => `<button type="button" class="${state.drawerDraft[key] === value ? 'is-active' : ''}" aria-pressed="${state.drawerDraft[key] === value}" data-action="cap-pick" data-key="${key}" data-value="${value}">${label}</button>`).join('')}</div>`;
+      root.innerHTML = `<div class="layer-backdrop drawer-layer" data-dismiss="drawer">
+        <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+          <div class="drawer-head">
+            <div><p class="kicker">CAPABILITY PROFILE</p><h2 id="drawer-title">${esc(model.name)}</h2><p><code>${esc(aliasOf(model))}</code> · 上游 <code>${esc(model.upstream)}</code></p></div>
+            <button type="button" class="close-btn" data-action="close-drawer" aria-label="关闭能力面板">${icon('x')}</button>
+          </div>
+          <div class="drawer-alert">${icon('spark')}<span>默认不是承诺。未知字段先允许尝试，客户端先跑起来；只有明确不支持的字段才写入关闭声明。</span></div>
+          <section class="drawer-section">
+            <h3>上下文与输出</h3>
+            <p class="field-help">留空不会写死上限；有确切值时再填，让客户端按已知预算工作。</p>
+            <div class="cap-grid">
+              <label class="cap-field">上下文上限（token）<input data-cap-input="contextWindow" value="${esc(state.drawerDraft.contextWindow)}" inputmode="numeric" placeholder="留空 · 不设上限"></label>
+              <label class="cap-field">最大输出（token）<input data-cap-input="maxOutputTokens" value="${esc(state.drawerDraft.maxOutputTokens)}" inputmode="numeric" placeholder="留空 · 不设上限"></label>
+            </div>
+          </section>
+          <section class="drawer-section">
+            <h3>工具调用</h3>
+            <p class="field-help">默认允许尝试。上游不接收时会报错；知道了再明确关闭。</p>
+            ${segmented('tools', capOptions.tools)}
+          </section>
+          <section class="drawer-section">
+            <h3>图片输入</h3>
+            <p class="field-help">粘贴图片、发出图片请求、上游识图是三个环节，先让客户端尝试。</p>
+            ${segmented('input', capOptions.input)}
+          </section>
+          <section class="drawer-section">
+            <h3>思考强度</h3>
+            <p class="field-help">不手动指定档位，普通请求就不必额外带参数；需要时再选全选五档。</p>
+            ${segmented('reasoning', capOptions.reasoning)}
+          </section>
+          <div class="drawer-foot">
+            <button type="button" class="btn ghost small" data-action="reset-cap">${icon('undo')}恢复默认</button>
+            <div class="actions"><button type="button" class="btn small" data-action="close-drawer">取消</button><button type="button" class="btn primary small" data-action="save-cap">保存能力</button></div>
+          </div>
+        </aside>
+      </div>`;
+      return;
+    }
+    root.innerHTML = '';
+  }
+
+  function render() {
+    renderNav();
+    if (state.view === 'tools') $('#viewRoot').innerHTML = renderTools();
+    else if (state.step === 1) $('#viewRoot').innerHTML = renderStepOne();
+    else $('#viewRoot').innerHTML = renderStepTwo();
+    renderLayer();
+  }
+
+  function refreshModelList() {
+    const host = $('#modelList');
+    if (!host) return;
+    host.innerHTML = renderModelRows();
+    const count = $('#selectedCount');
+    if (count) count.textContent = String(selectedCount());
+  }
+
+  let toastTimer = 0;
+  function showToast(message) {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-visible'), 2900);
+  }
+
+  function syncProviderFields() {
+    const p = state.provider;
+    p.name = ($('#providerName')?.value || '').trim();
+    p.baseUrl = ($('#baseUrl')?.value || '').trim();
+    p.code = ($('#providerCode')?.value || '').trim().slice(0, 24);
+    p.protocol = $('#protocol')?.value || 'chat';
+    p.key = $('#apiKey')?.value || '';
+  }
+
+  function openDrawer(modelId) {
+    const model = state.models.find(item => item.id === modelId);
+    if (!model) return;
+    state.drawerModel = modelId;
+    state.drawerDraft = clone(model.caps);
+    state.drawerDraft.contextWindow = model.contextWindow;
+    state.drawerDraft.maxOutputTokens = model.maxOutputTokens;
+    renderLayer();
+  }
+
+  function saveCapability() {
+    const model = state.models.find(item => item.id === state.drawerModel);
+    if (!model || !state.drawerDraft) return;
+    model.caps = { tools: state.drawerDraft.tools, input: state.drawerDraft.input, reasoning: state.drawerDraft.reasoning };
+    model.contextWindow = String(state.drawerDraft.contextWindow || '').trim();
+    model.maxOutputTokens = String(state.drawerDraft.maxOutputTokens || '').trim();
+    state.drawerModel = null;
+    state.drawerDraft = null;
+    render();
+    showToast(`${model.name} 的能力声明已更新`);
+  }
+
+  function openTools(targetId) {
+    state.modal = null;
+    state.view = 'tools';
+    render();
+    if (targetId) {
+      const target = state.targets.find(item => item.id === targetId);
+      if (target) showToast(`${target.name}：默认跟随全部；只在这里去掉不想显示的模型`);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target.matches('[data-dismiss="drawer"]')) {
+      state.drawerModel = null;
+      state.drawerDraft = null;
+      renderLayer();
+      return;
+    }
+    if (event.target.matches('[data-dismiss="modal"]')) {
+      state.modal = null;
+      renderLayer();
+      return;
+    }
+    const nav = event.target.closest('[data-nav]');
+    if (nav) {
+      state.view = nav.dataset.nav;
+      if (nav.dataset.step) state.step = Number(nav.dataset.step);
+      state.modal = null;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const button = event.target.closest('[data-action]');
+    if (!button || button.disabled) return;
+    const action = button.dataset.action;
+
+    if (action === 'goto-step') {
+      state.view = 'setup';
+      state.step = Number(button.dataset.step);
+      state.modal = null;
+      render();
+      return;
+    }
+    if (action === 'preset') {
+      const preset = presets[button.dataset.preset];
+      if (!preset) return;
+      state.preset = button.dataset.preset;
+      const next = clone(preset);
+      delete next.label;
+      delete next.mark;
+      state.provider = next;
+      render();
+      showToast(`已填入 ${preset.label} 的示例连接`);
+      return;
+    }
+    if (action === 'toggle-key') {
+      state.revealKey = !state.revealKey;
+      render();
+      return;
+    }
+    if (action === 'test-provider') {
+      syncProviderFields();
+      if (!state.provider.baseUrl) { showToast('先填一下 API 基础地址'); return; }
+      showToast('连接正常，可见 4 个模型（原型模拟）');
+      return;
+    }
+    if (action === 'save-provider') {
+      syncProviderFields();
+      if (!state.provider.name || !state.provider.baseUrl || !state.provider.code) {
+        showToast('先把 Provider 名称、code 和基础地址填完整');
+        return;
+      }
+      state.step = 2;
+      state.fetching = true;
+      render();
+      setTimeout(() => {
+        state.fetching = false;
+        if (state.view === 'setup' && state.step === 2) render();
+        showToast('已连接上游，找到 4 个可选模型');
+      }, 700);
+      return;
+    }
+    if (action === 'fetch-models') {
+      if (state.fetching) return;
+      state.fetching = true;
+      render();
+      setTimeout(() => { state.fetching = false; if (state.view === 'setup' && state.step === 2) render(); showToast('列表已刷新（原型模拟）'); }, 750);
+      return;
+    }
+    if (action === 'filter') {
+      state.filter = button.dataset.filter;
+      render();
+      return;
+    }
+    if (action === 'select-all') {
+      state.models.forEach(model => { model.selected = true; });
+      render();
+      return;
+    }
+    if (action === 'open-cap') {
+      openDrawer(button.dataset.model);
+      return;
+    }
+    if (action === 'close-drawer') {
+      state.drawerModel = null;
+      state.drawerDraft = null;
+      renderLayer();
+      return;
+    }
+    if (action === 'cap-pick') {
+      if (state.drawerDraft) {
+        const scroll = $('.drawer')?.scrollTop || 0;
+        state.drawerDraft[button.dataset.key] = button.dataset.value;
+        renderLayer();
+        const drawer = $('.drawer');
+        if (drawer) drawer.scrollTop = scroll;
+      }
+      return;
+    }
+    if (action === 'reset-cap') {
+      if (state.drawerDraft) {
+        state.drawerDraft = { tools:'allow', input:'allow', reasoning:'client', contextWindow:'', maxOutputTokens:'' };
+        renderLayer();
+        showToast('已恢复默认策略');
+      }
+      return;
+    }
+    if (action === 'save-cap') { saveCapability(); return; }
+    if (action === 'open-tools') {
+      openTools(button.dataset.target);
+      return;
+    }
+    if (action === 'go-tools') {
+      openTools('');
+      return;
+    }
+    if (action === 'sync') {
+      if (!selectedCount()) return;
+      state.modal = 'success';
+      renderLayer();
+      return;
+    }
+    if (action === 'save-only') {
+      showToast(`已保存 ${selectedCount()} 个模型；工具配置留待你稍后同步（原型模拟）`);
+      return;
+    }
+    if (action === 'close-modal') {
+      state.modal = null;
+      renderLayer();
+      return;
+    }
+    if (action === 'open-setup') {
+      state.view = 'setup';
+      state.step = 2;
+      render();
+      return;
+    }
+    if (action === 'toggle-exclude') {
+      const target = state.targets.find(item => item.id === button.dataset.target);
+      const model = state.models.find(item => item.id === button.dataset.model);
+      if (!target || !model) return;
+      const index = target.excluded.indexOf(model.id);
+      if (index === -1) {
+        target.excluded.push(model.id);
+        showToast(`${target.name}：已去掉 ${model.name}${target.shared ? '；两版 CodeBuddy 同时生效' : ''}`);
+      } else {
+        target.excluded.splice(index, 1);
+        showToast(`${target.name}：已加回 ${model.name}`);
+      }
+      render();
+      return;
+    }
+    if (action === 'reset-target') {
+      const target = state.targets.find(item => item.id === button.dataset.target);
+      if (!target) return;
+      target.excluded = [];
+      render();
+      showToast(`${target.name}：已恢复显示全部已选模型`);
+    }
+  });
+
+  document.addEventListener('change', event => {
+    if (event.target.matches('[data-model-select]')) {
+      const model = state.models.find(item => item.id === event.target.dataset.modelSelect);
+      if (!model) return;
+      model.selected = event.target.checked;
+      render();
+      return;
+    }
+    if (event.target.id === 'protocol') {
+      syncProviderFields();
+    }
+  });
+
+  document.addEventListener('input', event => {
+    const target = event.target;
+    if (target.id === 'modelSearch') {
+      state.query = target.value;
+      refreshModelList();
+      return;
+    }
+    if (['providerName','baseUrl','providerCode','apiKey'].includes(target.id)) {
+      state.preset = 'custom';
+      syncProviderFields();
+      return;
+    }
+    if (target.matches('[data-cap-input]') && state.drawerDraft) {
+      state.drawerDraft[target.dataset.capInput] = target.value;
+    }
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      if (state.modal) { state.modal = null; renderLayer(); }
+      else if (state.drawerModel) { state.drawerModel = null; state.drawerDraft = null; renderLayer(); }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

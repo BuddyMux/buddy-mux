@@ -760,6 +760,28 @@ mod tests {
         assert!(entries[0].get("maxInputTokens").is_none());
     }
 
+    /// CodeBuddy 工具调用能力保留已知布尔值，未知来源则省略字段。
+    #[test]
+    fn codebuddy_tool_capability_projects_known_values_only() {
+        let mut definitions = fixture_definitions();
+        definitions.routes[0].capabilities.tools = true;
+        let entries = create_entries(&definitions, "gateway-token", "owner", "http://127.0.0.1:12322", "codebuddy-cn");
+        assert!(entries[0].get("supportsToolCall").is_none());
+
+        definitions.routes[0].capability_sources = Some(std::collections::BTreeMap::from([
+            ("tools".into(), crate::core::models::CapabilitySource::Manual),
+        ]));
+        let entries = create_entries(&definitions, "gateway-token", "owner", "http://127.0.0.1:12322", "codebuddy-cn");
+        assert_eq!(entries[0]["supportsToolCall"], true);
+
+        definitions.routes[0].capabilities.tools = false;
+        definitions.routes[0].capability_sources = Some(std::collections::BTreeMap::from([
+            ("tools".into(), crate::core::models::CapabilitySource::Upstream),
+        ]));
+        let entries = create_entries(&definitions, "gateway-token", "owner", "http://127.0.0.1:12322", "codebuddy-cn");
+        assert_eq!(entries[0]["supportsToolCall"], false);
+    }
+
     /// 预览令牌绑定、owner 投影、原文备份与源码外部变更拒绝。
     #[test]
     fn target_preview_and_commit_are_bound_and_isolated() {
