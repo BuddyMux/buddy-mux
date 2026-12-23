@@ -1,0 +1,87 @@
+# BuddyMux V3 — Architecture & Product Blueprint
+
+本目录是一套**独立的全新目标设计基线**。当前版本：**Review Revision 1.2（ADR 已完成初稿，待产品确认后冻结）**。它描述 BuddyMux V3 要成为怎样的产品、系统和工程项目，不以任何现有代码、旧数据库、旧模块划分或旧文档作为设计依据。
+
+## 设计原则
+
+- 先定义目标系统，再评估旧代码资产。
+- 技术栈作为实现载体，不代表继承旧业务架构。
+- 采用本地优先的模块化单体，逻辑分离 Control Plane 与 Data Plane。
+- 领域核心为 Source、Credential、Provider Model、Unified Model、Credential Access、Route Policy、Client Adapter、Config Target、Sync Receipt。
+- 所有客户端配置写入都必须可预览、可备份、可恢复。
+- 发现模型不等于验证模型可调用；写入配置不等于客户端运行验证。
+
+## 文档目录
+
+| 编号 | 文件 | 负责回答的问题 |
+|---|---|---|
+| 01 | `01-product-vision-prd.md` | 为什么做、给谁用、先做什么、成功标准是什么？ |
+| 02 | `02-information-architecture-ux.md` | 用户如何理解系统、页面如何组织、如何交互？ |
+| 03 | `03-system-architecture.md` | 系统由什么组成、模块职责是什么、依赖如何流动？ |
+| 04 | `04-domain-data-model.md` | 核心实体是什么、如何关联、有哪些不变量？ |
+| 05 | `05-api-ipc-contracts.md` | 前后端通过什么契约协作？ |
+| 06 | `06-sequences-state-machines.md` | 关键操作按什么顺序执行、状态如何变化？ |
+| 07 | `07-security-reliability.md` | Secret、Gateway、配置写入和故障如何保护？ |
+| 08 | `08-implementation-roadmap.md` | 如何分阶段实现、测试和验收？ |
+
+
+## 架构决策记录（ADR）
+
+`ADR-INDEX.md` 是 V3 架构决策总表，`ADR-DECISION-LOG.md` 记录推荐取舍和需要产品负责人知情确认的假设。具体 ADR 位于 `adr/`：
+
+- 001 模块化单体与运行边界
+- 002 模型身份、显式归一化与访问证据
+- 003 未验证模型首次调用与明确授权
+- 004 Gateway 运行版本与凭证撤销闸门
+- 005 操作系统安全凭据存储
+- 006 首发 Chat Completions 协议与流式语义
+- 007 客户端分配与配置归属
+- 008 配置文件事务与恢复
+- 009 IPC、长任务与事件一致性
+- 010 活动诊断、隐私与保留策略
+- 011 技术预览范围与正式替代门槛
+
+ADR 先定义目标系统的约束，不引用旧代码作为设计依据。旧代码资产审计仍然是后续独立工作。
+
+## 建议阅读顺序
+
+1. 01 产品定义
+2. 02 信息架构与 UX
+3. 03 系统架构
+4. 04 领域模型与数据库
+5. 05 API / IPC 契约
+6. 06 时序图与状态机
+7. 07 安全与可靠性
+8. 08 实施路线图
+
+## 评审修订说明
+
+`REVIEW-RESOLUTION.md` 记录外部评审建议的采纳、调整与保留意见。修订版已把 P0-01 至 P0-08 写入 01–08 对应文档，并补充 P1 接口、能力证据、异步事件和活动归因规则。
+
+## 如何使用
+
+先对八份文档进行产品评审，标记 Accepted / Changed / Deferred，冻结目标蓝图。之后再对现有仓库开展独立的资产评估，按 Adopt / Wrap / Rewrite / Drop 分类。
+
+**资产评估报告可以说明现有实现与目标架构的差距，但不能自动修改本蓝图的目标领域模型。** 若评估发现必须调整目标设计，应提交 ADR 或设计变更提案，由产品/架构评审后更新文档。
+
+## 技术栈假设
+
+蓝图按用户认可的技术方向设计：Vue + TypeScript 桌面 UI、Tauri 桌面宿主、Rust 应用核心与 Gateway、SQLite 本地持久化、操作系统安全凭据存储。具体 crate、框架版本、ORM、HTTP 库和前端状态库不在此处锁定，需在实施前通过 ADR 确认。
+
+## 术语速查
+
+- Source：一条上游接入配置。
+- Credential：一份独立访问身份 / API Key。
+- Provider Model：某个 Source 暴露的原始上游模型实例。
+- Unified Model：BuddyMux 的逻辑模型目录项。
+- Credential Access：某 Credential 对某 Provider Model 的发现/验证关系。
+- Route Policy：下游模型 ID 到上游模型与凭证候选的决策规则。
+- Client Adapter：客户端配置格式及字段行为适配器。
+- Config Target：某个具体配置文件或配置位置。
+- Sync Receipt：一次配置写入/恢复操作的结果凭证。
+
+
+
+## 当前冻结状态
+
+此版本是评审修订稿，不应直接作为“设计已冻结”的信号。ADR 初稿已完成；冻结前需确认 `ADR-INDEX.md` 列出的五项产品假设，并完成文档一致性复审。具体 WorkBuddy 构建号在真实客户端测试当天记录。
