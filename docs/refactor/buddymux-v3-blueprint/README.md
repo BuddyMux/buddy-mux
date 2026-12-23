@@ -1,0 +1,59 @@
+# BuddyMux V3 — Architecture & Product Blueprint
+
+本目录是一套**独立的全新目标设计基线**。它描述 BuddyMux V3 要成为怎样的产品、系统和工程项目，不以任何现有代码、旧数据库、旧模块划分或旧文档作为设计依据。
+
+## 设计原则
+
+- 先定义目标系统，再评估旧代码资产。
+- 技术栈作为实现载体，不代表继承旧业务架构。
+- 采用本地优先的模块化单体，逻辑分离 Control Plane 与 Data Plane。
+- 领域核心为 Source、Credential、Provider Model、Unified Model、Credential Access、Route Policy、Client Adapter、Config Target、Sync Receipt。
+- 所有客户端配置写入都必须可预览、可备份、可恢复。
+- 发现模型不等于验证模型可调用；写入配置不等于客户端运行验证。
+
+## 文档目录
+
+| 编号 | 文件 | 负责回答的问题 |
+|---|---|---|
+| 01 | `01-product-vision-prd.md` | 为什么做、给谁用、先做什么、成功标准是什么？ |
+| 02 | `02-information-architecture-ux.md` | 用户如何理解系统、页面如何组织、如何交互？ |
+| 03 | `03-system-architecture.md` | 系统由什么组成、模块职责是什么、依赖如何流动？ |
+| 04 | `04-domain-data-model.md` | 核心实体是什么、如何关联、有哪些不变量？ |
+| 05 | `05-api-ipc-contracts.md` | 前后端通过什么契约协作？ |
+| 06 | `06-sequences-state-machines.md` | 关键操作按什么顺序执行、状态如何变化？ |
+| 07 | `07-security-reliability.md` | Secret、Gateway、配置写入和故障如何保护？ |
+| 08 | `08-implementation-roadmap.md` | 如何分阶段实现、测试和验收？ |
+
+## 建议阅读顺序
+
+1. 01 产品定义
+2. 02 信息架构与 UX
+3. 03 系统架构
+4. 04 领域模型与数据库
+5. 05 API / IPC 契约
+6. 06 时序图与状态机
+7. 07 安全与可靠性
+8. 08 实施路线图
+
+## 如何使用
+
+先对八份文档进行产品评审，标记 Accepted / Changed / Deferred，冻结目标蓝图。之后再对现有仓库开展独立的资产评估，按 Adopt / Wrap / Rewrite / Drop 分类。
+
+**资产评估报告可以说明现有实现与目标架构的差距，但不能自动修改本蓝图的目标领域模型。** 若评估发现必须调整目标设计，应提交 ADR 或设计变更提案，由产品/架构评审后更新文档。
+
+## 技术栈假设
+
+蓝图按用户认可的技术方向设计：Vue + TypeScript 桌面 UI、Tauri 桌面宿主、Rust 应用核心与 Gateway、SQLite 本地持久化、操作系统安全凭据存储。具体 crate、框架版本、ORM、HTTP 库和前端状态库不在此处锁定，需在实施前通过 ADR 确认。
+
+## 术语速查
+
+- Source：一条上游接入配置。
+- Credential：一份独立访问身份 / API Key。
+- Provider Model：某个 Source 暴露的原始上游模型实例。
+- Unified Model：BuddyMux 的逻辑模型目录项。
+- Credential Access：某 Credential 对某 Provider Model 的发现/验证关系。
+- Route Policy：下游模型 ID 到上游模型与凭证候选的决策规则。
+- Client Adapter：客户端配置格式及字段行为适配器。
+- Config Target：某个具体配置文件或配置位置。
+- Sync Receipt：一次配置写入/恢复操作的结果凭证。
+
