@@ -1,0 +1,15 @@
+{
+  "name": "buddymux-v3",
+  "private": true,
+  "packageManager": "pnpm@10.28.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "pnpm --dir apps/desktop tauri:dev",
+    "build": "pnpm --dir apps/desktop build",
+    "typecheck": "pnpm --dir apps/desktop typecheck",
+    "check:architecture": "node scripts/check-dependency-boundaries.mjs",
+    "test": "pnpm check:architecture && cargo test --workspace --locked"
+  }
+}
