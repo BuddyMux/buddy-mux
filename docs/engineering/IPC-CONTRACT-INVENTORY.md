@@ -251,3 +251,25 @@ The representative Spike remains under `contracts/spikes/adr-009/`. Production c
 - It does not introduce new product behaviors or alter the frozen Preview scope.
 - It does not adopt V2 DTOs, command names, table layouts or code as a source of truth.
 - It does not claim real WorkBuddy / CodeBuddy compatibility.
+
+
+## 9. C-01–C-10 design review record
+
+The detailed proposed dispositions, rationale, traceability and human approval checklist are maintained in [IPC-CONTRACT-DECISIONS.md](IPC-CONTRACT-DECISIONS.md).
+
+This review does **not** mark normative conflicts as resolved merely because a recommendation exists. Current disposition:
+
+| ID | Review state |
+|---|---|
+| C-01 | Proposed; approval required |
+| C-02 | Proposed; approval required |
+| C-03 | Proposed; approval required |
+| C-04 | Editorial deduplication identified; apply during normative-document reconciliation |
+| C-05 | Proposed; product/design approval required |
+| C-06 | Proposed; product/design approval required |
+| C-07 | Proposed; approval required |
+| C-08 | Proposed; approval required |
+| C-09 | Proposed; approval required |
+| C-10 | Proposed; approval required |
+
+Production schema generation remains blocked until the human approval checklist and field-completeness exit criteria in the decision record are satisfied. The inventory remains an engineering gap register and does not supersede Blueprint 05 or ADR-009.
