@@ -18,8 +18,8 @@ If normative sources conflict, stop and report the exact passages. Do not resolv
 - V3 product and architecture baseline frozen at 1.2.2.
 - Read-only legacy asset audit completed and retained at `docs/migration/CURRENT-STATE-ASSET-AUDIT.md`.
 - V3 `main` begins at an orphan root; the V2 commit history is isolated on `legacy/v2-main`.
-- No V3 application/runtime code is claimed to exist yet.
-- ADR-009 representative contract spike completed in PR #6; see `contracts/spikes/adr-009/README.md`. Its tested candidate passed GitHub Actions, but formal production tool selection remains Deferred.
+- Initial V3 Cargo workspace, Tauri Host and Vue shell have been merged to `main`; this is an engineering skeleton, not feature completion.
+- ADR-009 representative contract spike passed its TypeScript and Rust checks; formal production tool selection remains Deferred.
 - Blueprint 05 has been mapped into `docs/engineering/IPC-CONTRACT-INVENTORY.md`. This inventory is an engineering gap register, not a replacement for the frozen contract source.
 
 The old audit prompt is retained in `docs/migration/archive/` solely to explain how the completed audit was performed. It is not a current task instruction.
@@ -30,7 +30,7 @@ The old audit prompt is retained in `docs/migration/archive/` solely to explain 
 
 - Clarify the authority of instructions, blueprints, engineering notes and historical documents.
 - Establish PR-based contribution and review expectations.
-- Add minimal CI for the tools that actually exist; do not add speculative build steps for nonexistent projects.
+- Run validation according to [CI-POLICY.md](CI-POLICY.md); documentation-only PRs do not need full application builds.
 
 ### Slice 1B — IPC contract tool spike and production inventory (ADR-009)
 
@@ -54,20 +54,17 @@ Then complete the implementation gate:
 9. Verify arbitrary JSON values, extension maps, nested references, all tagged unions and unknown-field round trips for the actual inventory.
 10. Generate Rust and TypeScript outputs from the production contract source, run Rust compilation / TS strict checking, and verify a second generation leaves no diff.
 11. Keep runtime schema validation at both IPC boundaries; generated DTOs alone do not enforce every JSON Schema assertion.
-12. Add production lockfiles and document dependency update policy only after the supported toolchain is selected.
+12. Commit production lockfiles and document dependency update policy.
 13. Review startup/compile/runtime cost and confirm the Rust Validator is constructed once and reused rather than recompiled for every command.
 
 Only after the production inventory and evidence above are recorded may ADR-009 be revised from Deferred to an Accepted implementation-tool decision. The experiment fixture must remain isolated under `contracts/spikes/`; do not copy it into production contracts as though it were the real API.
 
-### Slice 1C — Workspace bootstrap
+### Slice 1C — Workspace bootstrap and reproducibility
 
-After the repository-entrypoint cleanup is merged and the ADR-009 production contract gate is either completed or explicitly scoped as the next dependent sub-slice:
-
-- Create the Cargo workspace and minimal Tauri Host / Vue UI shells.
 - Keep Domain independent of Tauri, SQLite and concrete HTTP libraries.
 - Keep generated IPC contracts in the independent `contracts/` source; application handlers must consume generated DTOs rather than creating parallel hand-maintained types.
-- Introduce only dependencies justified by recorded engineering decisions; include lockfiles.
-- Add format, lint, test, type-check, schema-validation and generated-contract drift checks to PR CI.
+- Commit and verify `Cargo.lock` and `pnpm-lock.yaml`; switch all CI installs to frozen-lockfile mode.
+- Complete a native Tauri Host build and a separate macOS package validation.
 - Keep app launch and test paths isolated from all real user databases and client configuration paths.
 
 ### Slice 1D — Domain and application skeleton
