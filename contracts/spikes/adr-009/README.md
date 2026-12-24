@@ -39,13 +39,16 @@ Tests exercise two event variants, object and null branches of a nullable union,
 
 ## CI findings from the current experiment
 
-The latest completed GitHub Actions run verifies:
+The latest completed GitHub Actions run (#9) verifies:
 - TypeScript declarations generate successfully and pass strict type-checking.
 - TypeScript generation is deterministic: two consecutive generations from the same schema produce identical output.
 - Ajv accepts both event variants and both subject branches, and rejects invalid discriminators, enums, unknown envelope properties, invalid date-time values and numeric bounds.
 - Typify-generated Rust types compile and pass Serde round-trip tests for both event variants, the nullable object's object/null branches, and absent-versus-explicit-null semantics.
+- The Rust jsonschema validator compiles from the same Draft-07 file and rejects a value above the maximum and an invalid date-time format; the valid maximum value passes.
 - Two inline nullable schema shapes (`type: [object, null]` and inline `oneOf`) collapsed explicit null in the Rust round trip. A named `$ref` to a `oneOf` definition with a distinct null branch passed the same test.
-- Typify enforced the tested `minLength` constraint, but the generated Rust type accepted a value above the schema's numeric maximum. The standalone Rust schema validator is added to test that the canonical schema can enforce such constraints at the IPC host boundary.
+- Typify enforced the tested `minLength` constraint, but the generated Rust type accepted a value above the schema's numeric maximum. Runtime validation is therefore required even when generated DTO deserialization succeeds.
+
+The successful run contains 7 Rust tests and the TypeScript generation, deterministic-output, Ajv validation and strict type-check steps.
 
 ## Important limits and unresolved questions
 
@@ -53,7 +56,7 @@ The latest completed GitHub Actions run verifies:
 2. **Generated DTOs are not a replacement for runtime validation.** Typify enforces some constraints through generated Serde code, but not all constraints map to Rust types. The canonical schema validator must remain authoritative for all schema assertions that affect acceptance.
 3. **Optional-plus-nullable fields require a specific schema pattern.** For this candidate, use a named `$ref` to a `oneOf` definition with an explicit null branch. Inline multi-type and inline oneOf forms failed the absent-versus-null round-trip test. The pattern must be kept under regression tests.
 4. **Open objects and unknown fields must be designed per DTO.** A Rust struct with ignored unknown fields is not equivalent to a TypeScript index signature. Do not rely on generated types alone to preserve unmodeled values across round trips.
-5. **The spike pins direct tool versions but does not yet establish the production lockfiles or workspace dependency policy.** Those belong to the selected implementation strategy after the experiment.
+5. **The spike pins direct tool versions but does not yet establish production lockfiles or workspace dependency policy.** Those belong to the selected implementation strategy after the experiment.
 
 ## Run locally
 
@@ -68,4 +71,4 @@ The GitHub Actions workflow runs both checks on changes to this spike.
 
 ## Decision status
 
-This experiment demonstrates that the candidate chain can generate both language types and that a Rust-side JSON Schema validator can be compiled from the same canonical schema for full validation. It is not yet an Accepted toolchain decision. Review the actual production contract inventory, generated representations, validator performance, version/update policy and lockfile approach before revising ADR-009.
+This experiment demonstrates that the candidate chain can generate both language types and that Rust and TypeScript runtime validators can enforce the tested subset from the same canonical schema. It is not yet an Accepted toolchain decision. Review the actual production contract inventory, generated representations, validator performance, version/update policy and lockfile approach before revising ADR-009.
