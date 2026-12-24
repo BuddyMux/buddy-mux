@@ -2,11 +2,17 @@
 
 **Local AI Control Plane** — a local-first desktop control plane for managing AI Sources, Credentials, Models, Routing and client integrations.
 
-> **Project status:** V3 Blueprint Baseline 1.2.2 is formally frozen. This repository root is the clean V3 implementation starting point. The legacy V2 source history is retained separately in `legacy/v2-main`.
+> **Project status:** Frozen Blueprint Baseline 1.2.2 is the approved product/architecture target. The V2 source history is isolated on `legacy/v2-main`; the current `main` is a parentless V3 implementation history.
 
 ## Start here
 
-- [Frozen V3 blueprint](docs/blueprint/v3/README.md)
+1. Read [Repository Instructions](AGENTS.md) before making changes.
+2. Read the [V3 blueprint index](docs/blueprint/v3/README.md), then the relevant numbered specification and Accepted ADRs.
+3. Follow the [V3 Engineering Guide](docs/engineering/DEVELOPMENT-GUIDE.md) for the active phase, technical spikes and implementation gates.
+4. Use the [legacy asset audit](docs/migration/CURRENT-STATE-ASSET-AUDIT.md) only when a specific legacy engineering question requires evidence.
+
+Useful baseline documents:
+
 - [Product requirements](docs/blueprint/v3/01-product-vision-prd.md)
 - [System architecture](docs/blueprint/v3/03-system-architecture.md)
 - [Domain and data model](docs/blueprint/v3/04-domain-data-model.md)
@@ -14,17 +20,15 @@
 - [Implementation roadmap](docs/blueprint/v3/08-implementation-roadmap.md)
 - [ADR index](docs/blueprint/v3/ADR-INDEX.md)
 - [V3 freeze record](docs/blueprint/v3/V3-FREEZE-RECORD.md)
-- [Legacy asset audit](docs/migration/CURRENT-STATE-ASSET-AUDIT.md)
 
-## Repository principles
+## Greenfield rules
 
-1. **Greenfield implementation.** The legacy code is historical evidence and a source of selectively reusable engineering ideas, not an architectural template.
-2. **Frozen design first.** Implement the accepted V3 baseline. A design change requires a separate proposal and approved ADR/document revision.
-3. **Modular monolith.** Keep Domain independent from Tauri, SQLite and concrete HTTP libraries. Control Plane and Gateway Data Plane are logically separated without requiring microservices.
-4. **One runtime path.** The intended desktop runtime is Tauri + Rust Host + Vue/TypeScript UI. Do not introduce parallel TypeScript server/gateway business cores.
-5. **Security semantics are product behavior.** Never serialize Secrets into normal DTOs, events, logs or diagnostic exports. Preserve the accepted local SQLite plaintext-storage decision; do not silently reintroduce Keychain as the default.
-6. **Evidence over assumptions.** Discovery is not invocation verification. WorkBuddy and CodeBuddy are independent Config Targets and require separate real-client evidence.
+- V3 is a new implementation, not a V2 refactor. No V2 source files or business models are part of the V3 root.
+- The frozen blueprint defines product behavior and architecture; implementation tools and dependency versions are selected only through the engineering process.
+- Directory README files describe intended responsibilities. They do not authorize new architecture or dependencies.
+- Historical prompts and audit artifacts are preserved under `docs/migration/` for traceability only; they are not active instructions.
+- Do not expand the Preview scope or alter an Accepted decision without an approved design change.
 
 ## Current implementation state
 
-The initial V3 root contains the frozen design documentation, the read-only legacy audit and engineering boundaries. It does **not** claim that V3 code, database migrations, client adapters or real-client compatibility tests have been implemented.
+The repository currently contains the frozen design baseline, a read-only legacy asset audit and engineering guidance. It does **not** claim that V3 runtime code, database migrations, client adapters, or real-client compatibility have been implemented. The active stage is Engineering Phase 1 — Foundation & Domain Skeleton.
