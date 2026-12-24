@@ -1,10 +1,27 @@
 name: V3 Foundation
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "crates/**"
+      - "apps/desktop/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - "scripts/check-dependency-boundaries.mjs"
+      - "contracts/ipc/**"
+      - "contracts/schemas/**"
+      - ".github/workflows/v3-foundation.yml"
   push:
     branches:
-      - "v3/workspace-foundation-bootstrap"
-      - "v3/mainline-promotion"
+      - main
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -17,24 +34,14 @@ on:
       - "pnpm-lock.yaml"
       - ".npmrc"
       - "scripts/check-dependency-boundaries.mjs"
-      - "docs/engineering/WORKSPACE-BOOTSTRAP.md"
-      - ".github/workflows/v3-foundation.yml"
-  pull_request:
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "rustfmt.toml"
-      - "crates/**"
-      - "apps/desktop/**"
-      - "package.json"
-      - "pnpm-workspace.yaml"
-      - "pnpm-lock.yaml"
-      - ".npmrc"
-      - "scripts/check-dependency-boundaries.mjs"
-      - "docs/engineering/WORKSPACE-BOOTSTRAP.md"
+      - "contracts/ipc/**"
+      - "contracts/schemas/**"
       - ".github/workflows/v3-foundation.yml"
   workflow_dispatch:
+
+concurrency:
+  group: v3-foundation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -56,8 +63,25 @@ jobs:
           corepack prepare pnpm@10.28.1 --activate
           pnpm --version
 
-      - name: Install frontend dependencies and create the initial lockfile
-        run: pnpm install --no-frozen-lockfile
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('apps/desktop/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install frontend dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
 
       - name: Verify the Vue / TypeScript project
         run: |
@@ -65,22 +89,37 @@ jobs:
           pnpm typecheck
           pnpm build
 
-      - name: Generate the Cargo lockfile
-        run: cargo generate-lockfile
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', '**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
-      - name: Verify Rust formatting and workspace tests
+      - name: Generate Cargo lockfile when bootstrapping
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+
+      - name: Verify Rust formatting, tests, lint and workspace compilation
         run: |
           cargo fmt --all -- --check
           cargo test --workspace --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo check --workspace --locked
 
-      - name: Publish generated lockfiles for review and commit
+      - name: Publish generated lockfiles for review
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: v3-foundation-lockfiles
           path: |
             Cargo.lock
             pnpm-lock.yaml
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
