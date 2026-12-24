@@ -17,7 +17,7 @@
 | [002](adr/ADR-002-model-identity-and-access-evidence.md) | 模型身份、显式归一化与访问证据 | Accepted |
 | [003](adr/ADR-003-first-use-verification-and-explicit-consent.md) | 未验证模型首次调用与明确授权 | Accepted |
 | [004](adr/ADR-004-runtime-revisions-and-credential-revocation.md) | Gateway 运行版本与凭证撤销闸门 | Accepted |
-| [005](adr/ADR-005-operating-system-secret-storage.md) | OS 安全凭据存储 | Accepted（macOS Preview） |
+| [005](adr/ADR-005-operating-system-secret-storage.md) | 本机 SQLite 凭据存储与备份保护 | Accepted（个人本机桌面端） |
 | [006](adr/ADR-006-openai-chat-completions-protocol-profile.md) | 首发 Chat Completions 协议与流式语义 | Accepted（Preview） |
 | [007](adr/ADR-007-client-assignment-and-ownership.md) | 客户端分配与配置归属 | Accepted |
 | [008](adr/ADR-008-config-file-transaction-and-recovery.md) | 配置文件事务与恢复 | Accepted（macOS Preview） |
@@ -34,7 +34,7 @@
 5. Credential Revocation Gate 的优先级高于任何旧 Runtime Snapshot。
 6. 客户端用户分配持久化；Desired / Last Applied / Observed 必须分开。
 7. 配置 Apply / Restore 都是可预览、可确认、可备份、可协调的事务；不确定状态不自动覆盖。
-8. OS Secure Store 不可用时不得静默降级明文存储。
+8. 个人本机桌面端凭据按已确认决定存于 SQLite；不依赖 OS Secure Store，且明确说明本机/备份敏感性。
 9. SSE、Tool Call 增量和 Cancellation 是基础协议能力；自动 Fallback 不属于首发。
 10. Prompt / Response 默认不持久化；无法证明客户端身份时标记 unknown。
 
@@ -44,17 +44,17 @@
 
 - 自动跨 Credential Fallback、轮询、负载均衡、智能成本调度。
 - Responses API、Anthropic Messages、Embeddings、Image / Audio 等额外协议端点。
-- Windows / Linux 正式凭据存储与文件事务实现，需各自 ADR / 验收后才声明支持。
+- Windows / Linux 凭据目录权限、备份与文件事务行为，需各自验收后才声明支持。
 - 远程 Gateway、云同步、MCP / Skills / Prompt 生态。
 
 ## 冻结门槛
 
-完成文档一致性检查，并由产品负责人确认以下首发假设：
+完成文档一致性检查，并按以下已确认产品决定作为首发基线：
 
-1. 接受“默认必须显式验证；可选择一次性首次真实调用”的授权体验。
-2. 接受技术预览先限定 macOS Apple Silicon + 一个明确 WorkBuddy 构建 + Chat Completions。
-3. 接受 Keychain 作为 macOS Preview 的安全凭据存储，不做明文回退。
-4. 接受本地备份加密，且解密密钥依赖本机 Secure Store。
-5. 接受 Preview 默认发现证据 24 小时、调用验证证据 30 天的有效期，以及 ADR-010 的活动/备份保留默认值。
+1. 已确认：保存、添加凭据、刷新目录不触发推理；模型测试由用户主动发起；也可选择一次性首次真实请求授权，并明确提示潜在费用、实际 Prompt 上送对象。
+2. 已确认：技术预览兼顾 WorkBuddy 与 CodeBuddy 的兼容验证，具体 Edition / Build / Target 分别实测后才能声明支持。
+3. 已确认：个人本机桌面端沿用 SQLite 凭据存储，不默认使用 Secure Store / Keychain；备份保护与恢复不依赖 Secure Store，且须明确披露敏感性和限制。
+4. 已确认：发现/验证证据显示时间和过期提示；单凭经过 30 天不得判模型不可用或阻断新请求/运行中路由。凭据、端点或关键协议配置变化仍立即使旧证据失效。
+5. ADR-010 的活动/备份保留值作为可调整的本地默认值，不作为阻塞冻结的产品问题。
 
 冻结后才执行旧代码只读资产评估。任何与旧实现的差距只能形成 Adopt / Wrap / Rewrite / Drop 资产结论，不能静默改变本蓝图。

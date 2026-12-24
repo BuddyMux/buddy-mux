@@ -4,7 +4,7 @@
 
 ## 1. 契约设计原则
 
-1. UI 通过 Application API 读写业务，不直连数据库、Secret Store、文件系统或 Gateway 内部结构。
+1. UI 通过 Application API 读写业务，不直连数据库、Credential Repository、文件系统或 Gateway 内部结构。
 2. Query 与 Command 分开；读取 DTO 不暴露内部对象和 Secret。
 3. 长任务返回 `operation_id`，进度通过事件订阅或查询获取。
 4. 所有变更支持 `expected_revision` 或类似乐观并发字段。
@@ -46,7 +46,7 @@ IPC 传输层若使用异常机制，也必须映射为等价的稳定 `AppError
 ```ts
 interface SourceSummary {
   id: Id; name: string; driverId: string; baseUrlDisplay: string;
-  status: 'active' | 'disabled' | 'needs_attention';
+  status: 'active' | 'disabled' | 'needs_attention'; revision: number;
   credentialCount: number; modelCount: number; lastCheckedAt?: IsoDateTime;
 }
 
@@ -68,7 +68,7 @@ interface CredentialAccessView {
   credentialId: Id; providerModelId: Id;
   discoveryState: 'unknown' | 'discovered' | 'absent_from_latest_complete_run';
   invocationState: 'untested' | 'succeeded' | 'denied' | 'transient_failure';
-  evidenceFreshness: 'current' | 'stale' | 'revalidation_required' | 'revoked' | 'disabled';
+  evidenceFreshness: 'current' | 'revalidation_suggested' | 'invalidated_by_revision' | 'revoked' | 'disabled';
   evidenceCredentialRevision: number; evidenceSourceRevision: number;
   evidenceValidUntil?: IsoDateTime; lastCompleteDiscoveryAt?: IsoDateTime;
   lastEvidenceAt?: IsoDateTime; verificationMethod?: string;
@@ -97,6 +97,7 @@ interface RoutePolicyView {
   strategy: 'primary_only' | 'ordered_fallback';
   status: 'draft' | 'ready' | 'blocked' | 'disabled';
   candidates: RouteCandidateView[]; revision: number;
+  evidenceFreshnessNotice?: 'current' | 'revalidation_suggested';
 }
 
 interface RouteCandidateView {
@@ -107,7 +108,7 @@ interface RouteCandidateView {
 }
 ```
 
-所有 Query DTO 都不包含 Secret、Secret Store 原始 ID 的敏感实现细节、Authorization Header 或可复用令牌。
+所有 Query DTO 都不包含 Secret、SQLite 凭据记录内部定位细节、Authorization Header 或可复用令牌。
 
 ## 4. Source / Credential Commands
 
@@ -117,16 +118,16 @@ interface RouteCandidateView {
 | `source.update` | sourceId, patch, expectedRevision | SourceSummary | 乐观并发更新 |
 | `source.list` | filter, pagination | SourceSummary[] | 只读 |
 | `source.testConnection` | sourceId, credentialId | OperationRef | 异步连接测试 |
-| `credential.create` | sourceId, displayName?, authMode, secretInput? | CredentialSummary | Secret 单独安全写入 |
-| `credential.update` | credentialId, metadataPatch | CredentialSummary | 不通过普通更新修改 Secret |
-| `credential.rotateSecret` | credentialId, secretInput | CredentialSummary | 轮换 Secret，返回掩码 |
+| `credential.create` | sourceId, displayName?, authMode, secretInput? | CredentialSummary | Secret 写入本机 SQLite 凭据表；事务失败不得产生部分成功状态 |
+| `credential.update` | credentialId, metadataPatch, expectedRevision | CredentialSummary | 不通过普通更新修改 Secret |
+| `credential.rotateSecret` | credentialId, secretInput, expectedRevision | CredentialSummary | 轮换 Secret，返回掩码 |
 | `credential.list` | sourceId, pagination | CredentialSummary[] | 独立列出凭证 |
 | `credential.previewDisable` | credentialId | ImpactPreview | 列出受影响路由与目标 |
 | `credential.setEnabled` | credentialId, enabled, expectedRevision | CredentialSummary + impact | 返回受影响路由；禁用立即阻止新请求 |
 | `credential.previewDelete` | credentialId | ImpactPreview | 不执行删除 |
 | `credential.delete` | credentialId, confirmImpactToken, expectedRevision | void | 引用检查后删除 |
 | `credential.discoverModels` | credentialId, options | OperationRef | 每 Credential 独立发现 |
-| `credential.testModelAccess` | credentialId, providerModelId, testProfile | OperationRef | 独立模型验证 |
+| `credential.testModelAccess` | credentialId, providerModelId, testProfile, feeConsent: { confirmed: true, noticeVersion } | OperationRef | 用户主动触发的独立模型验证；明确可能计费后才发送测试请求 |
 
 `secretInput` 只能在写入型 Command 中传入，日志/错误/事件不得回显。输入成功后前端必须清除 Secret 表单状态。
 
@@ -157,15 +158,16 @@ interface RouteCandidateView {
 - `routing.updatePolicy(policyId, patch, expectedRevision)`
 - `routing.validatePolicy(policyId)`
 - `routing.authorizeFirstUse(candidateId, consentNoticeVersion, expectedRouteRevision)` → `FirstUseAuthorizationRef`：显示潜在费用/未验证提示后显式授权一次真实客户端调用；绑定当前 Source / Credential revisions，不能重复消费。
-- `routing.publishPolicy(policyId, expectedRevision)`
+- `routing.publishPolicy(policyId, expectedRevision)` — 显式发布入口；运行中有效配置的常规保存也会后台自动尝试应用。
 - `routing.disablePolicy(policyId, expectedRevision)`
 
-`validatePolicy` 返回阻塞原因列表，例如 Candidate Provider Model 未绑定到目标 Unified Model、Credential 不存在、Access 证据过期/未知、Source 不匹配、模型被拒绝、Driver 不支持下游协议能力。`primary_only` 必须且只能有一个启用的 Primary Candidate。对于 discovered/manual 且 untested 的候选，用户可选择 `firstUsePolicy=allow_unverified_once` 并创建绑定当前 revisions 的单次授权；发布/首请求门槛必须验证该授权仍有效。此授权在第一次上游调用前原子消费，不能被重复请求使用。
+`validatePolicy` 返回阻塞原因列表，例如 Candidate Provider Model 未绑定到目标 Unified Model、Credential 不存在、Access 证据因依赖修订变化而失效/未知、Source 不匹配、模型被拒绝、Driver 不支持下游协议能力。单纯超过新鲜度提示阈值只返回 `revalidation_suggested` 提示，不构成阻塞。`primary_only` 必须且只能有一个启用的 Primary Candidate。对于 discovered/manual 且 untested 的候选，用户可选择 `firstUsePolicy=allow_unverified_once` 并创建绑定当前 revisions 的单次授权；发布/首请求门槛必须验证该授权仍有效。此授权在第一次上游调用前原子消费，不能被重复请求使用。
 
-`publishPolicy` 只发布通过 readiness gate 的内容 revision，并更新独立 Runtime Revision；发布动作本身不递增 Route Policy 内容 revision。这样已绑定当前内容 revision 的一次性授权不会因纯发布动作而失效；任何 Route Policy 或 Candidate 内容编辑仍会使旧授权失效。
+`publishPolicy` 只发布通过 readiness gate 的内容 revision，并更新独立 Runtime Revision；发布动作本身不递增 Route Policy 内容 revision。这样已绑定当前内容 revision 的一次性授权不会因纯发布动作而失效；任何 Route Policy 或 Candidate 内容编辑仍会使旧授权失效。用户保存有效配置且 Gateway 正在运行时，应用必须在后台自动尝试应用新快照；失败保留旧 Active，并提供真实失败状态和重试入口。
 
 ## 7. Gateway Commands / Queries
 
+- `gateway.listModels()` → OpenAI-compatible `GET /v1/models` response; returns only currently exposed public model IDs and safe display metadata.
 - `gateway.getStatus()`
 - `gateway.start(options)` → OperationRef / status
 - `gateway.stop()` → OperationRef
@@ -298,13 +300,12 @@ type AppEvent<T> = {
 | `OPERATION_CANCELLED` | 操作取消 | 视操作 |
 | `MODEL_BINDING_MISMATCH` | 上游模型未绑定到路由指定的统一模型 | 否 |
 | `PUBLIC_MODEL_ID_CONFLICT` | 对外模型 ID 已被占用（大小写敏感精确比较） | 修改 ID 后 |
-| `MODEL_ACCESS_EVIDENCE_STALE` | 模型调用证据版本过期或超过有效期 | 需重新验证 |
+| `MODEL_ACCESS_EVIDENCE_STALE` | 模型调用证据对应的凭据/端点/关键协议修订已变化 | 需重新验证 |
 | `FIRST_USE_AUTH_REQUIRED` | 未验证模型缺少当前版本的一次性授权 | 用户确认后 |
 | `FIRST_USE_AUTH_EXPIRED` | 一次性授权过期或依赖修订变化 | 用户重新确认 |
 | `FIRST_USE_AUTH_CONSUMED` | 一次性授权已被消费 | 用户重新确认或完成验证 |
 | `SYNC_NEEDS_RECONCILIATION` | 文件状态与 Journal 指纹不一致，需要核对 | 否，先人工核对 |
-| `SECRET_STORE_UNAVAILABLE` | 系统安全凭据存储不可用 | 环境恢复后 |
-| `SECRET_REFERENCE_MISSING` | 数据库引用的系统密钥不存在 | 显式恢复/重新录入 |
+| `CREDENTIAL_DATA_UNAVAILABLE` | 本机 SQLite 中凭据字段不可用或损坏 | 修复数据库或重新录入凭据 |
 
 ## 12. 契约治理
 
@@ -345,7 +346,7 @@ type FirstUseAuthorizationRef = {
 - `catalog.bindProviderModel` 和 `catalog.unbindProviderModel` 必须校验绑定影响，并返回引用该模型的 Route / Assignment 清单。
 - `routing.addCandidate / removeCandidate / reorderCandidates` 都必须带 `expectedRevision`。
 - `public_model_id` 采用精确、区分大小写的唯一规则。模型显示名称不能作为请求解析身份。
-- `credential.testModelAccess` 是显式付费风险操作；需要测试范围、费用提示确认和 Operation 记录。打开页面和普通保存不得调用。
+- `credential.testModelAccess` 是用户主动触发的潜在付费风险操作；输入必须包含费用提示确认版本，Operation 记录其范围与确认事实。没有确认不得发送测试请求。打开页面、保存、添加凭据和普通刷新不得调用。
 
 ### 13.4 客户端分配与托管规则
 

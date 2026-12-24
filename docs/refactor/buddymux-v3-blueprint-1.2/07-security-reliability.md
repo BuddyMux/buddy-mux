@@ -35,11 +35,11 @@
 
 ### 2.2 存储要求
 
-- V3 正式预览/发行构建以操作系统安全凭据存储为必需能力，通过 Secret Store Port 封装平台实现。
-- SQLite 仅保存 opaque Secret Reference、不可逆指纹/掩码元信息，不保存明文。
-- 禁止把 Secret 放入普通 JSON 配置、Runtime Snapshot、前端全局 Store 或 Activity payload。
-- OS Secure Storage 不可用时 fail closed：不持久化 Secret-backed Credential，不静默降级到明文 SQLite/普通文件；No Auth 来源仍可使用。开发与自动化测试使用 Fake Secret Store，不作为发行降级方案。
-- 具体 OS 接口、权限、平台覆盖、系统存储不可用时 UI 行为、孤立项补偿和密钥迁移通过 ADR 锁定。
+- 个人本机桌面端按 ADR-005 将 Provider API Key、自定义认证头和 Local Gateway Key 存于应用私有 SQLite 凭据表；不以操作系统安全凭据存储作为必需能力。
+- 应用数据目录、数据库及 SQLite 伴生文件按目标平台限制访问权限；权限和 `secure_delete` 不等于加密，不得宣传为加密保险库。
+- 禁止把 Secret 放入普通 DTO、Runtime Snapshot 可序列化内容、前端全局 Store、Activity payload、日志或诊断导出；仅受控操作需要时读取，用户编辑态可短暂内存暂存。
+- 数据库及包含本地凭据的备份属于敏感文件，备份需私有存放并提示保护边界；不依赖 OS Secure Store 派生密钥，也不得声称加密。No Auth 来源仍可使用。
+- 其他平台的目录、文件权限和备份行为在支持前单独验收；不得将本机决定扩大解释为抵御同用户进程或离线磁盘读取。
 
 ### 2.3 UI 与 IPC
 
@@ -130,7 +130,7 @@
 
 - Request Trace、Operation Event、诊断数据需有默认保留期限和最大容量。
 - 用户可清除 Activity，不应因此删除 Source/Route 等配置。
-- 删除 Credential 时先解除路由引用，再删除 Secret Store 项；失败时保留可恢复状态并告警。
+- 删除 Credential 时先解除路由引用并通过 Revocation Gate 阻止新请求，再在 SQLite 一致性事务中清理凭据记录；事务失败时保留可恢复状态并告警。
 - Backup 保留策略由用户可见设置控制，至少保留最近有效恢复点；自动清理前避免删除唯一可用备份。
 
 ## 10. 故障恢复
@@ -174,7 +174,7 @@
 
 **出现以下任一情形，禁止将版本标记为稳定可用：**
 
-1. 明文上游 Secret 可从 SQLite、普通日志或诊断包中恢复。
+1. 明文上游 Secret 可通过普通 IPC Query、日志、事件或诊断包恢复；SQLite 本机凭据表本身是已确认的敏感存储，不得误称为加密保险库。
 2. 默认 Gateway 可被局域网访问。
 3. 客户端配置可绕过 Preview / Confirm / Backup 写入。
 4. 过期 Diff 可覆盖用户后来修改的配置。
@@ -184,11 +184,11 @@
 
 ## 13. Review Revision 1.1 — 补充安全与恢复控制
 
-### 13.1 Secret Store 故障补偿
+### 13.1 SQLite 凭据事务与恢复
 
-写入 Secret Store 成功但数据库提交失败时，Application Service 必须尝试删除孤立 Secret；若清理失败，写入安全审计事件并提供后台孤立项清理任务，不能把未引用 Secret 当作成功 Credential。数据库存在 Secret Reference 但系统存储读取失败时，Credential 标记 `secret_missing` / Needs Attention，不得静默生成新 Gateway Key 或新 Provider Key。只恢复数据库备份而未恢复 OS Secure Store 时，明确提示部分恢复。
+SQLite 凭据写入、轮换或删除与 Credential 元数据必须处于同一事务/一致性边界；提交失败时操作整体失败，不得留下“已成功”状态或让新请求绕过撤销闸门。若数据库记录损坏或凭据字段缺失，显示 Needs Attention 并要求修复/重新录入，不自动生成新凭据或替换为其他 Key。
 
-历史密钥迁移必须是单独的、用户显式确认的导入步骤：先检查并展示来源/目标数量和冲突，完成新 Secret Store 写入后再提交引用；失败时补偿清理新 Secret，原始数据保持不变。不能在升级时静默批量回填。
+导入旧数据必须是单独、用户可预览与确认的步骤；先展示来源/目标数量和冲突，失败时保留原始数据，不得在普通启动中静默迁移。
 
 ### 13.2 Local Gateway Key 轮换影响
 

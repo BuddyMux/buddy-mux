@@ -23,7 +23,7 @@
 2. `confirmed`：用户确认 preview ID；preview 绑定 target、before fingerprint、generated fingerprint、adapter version、assignment revision 和过期时间。
 3. `locked_and_revalidated`：获取锁并重新读取目标；任何绑定值变化均拒绝 Apply 并要求重新 Preview。
 4. `journal_prepared`：在任何目标文件变更前持久化 Sync Journal，记录 before / intended-after fingerprint、预分配的 backup ID、目标、操作阶段和预期临时文件位置。
-5. `backup_verified`：加密备份原文件/记录原文件不存在状态，校验备份可读后将 backup ID 与摘要写回 Journal 并持久化。
+5. `backup_verified`：按“备份保护”节策略备份原文件/记录原文件不存在状态，校验备份可读后将 backup ID 与摘要写回 Journal 并持久化。
 6. `temp_written`：同目录临时文件写入完成，设置受限权限，flush + fsync。
 7. `replaced`：原子替换目标；然后 fsync 父目录。
 8. `post_write_verified`：重新读取文件并确认 fingerprint 等于 intended-after。
@@ -47,7 +47,7 @@
 
 ### 备份保护
 
-含本地 Gateway Key 的配置备份必须加密存储在应用私有目录；解密密钥由 OS Secure Store 管理。备份和临时文件只允许当前用户访问。备份损坏或解密密钥缺失时不得执行覆盖式恢复。
+含本地 Gateway Key 的客户端配置备份属于敏感文件，存放于应用私有目录并限制当前用户访问；与当前 SQLite 本机存储决定一致，首期按受限权限的本地敏感文件管理，不要求加密，也不依赖 OS Secure Store。UI 明确提示备份可能含可复用的本机 Gateway Key，权限不等于加密；备份损坏时不得执行覆盖式恢复。
 
 ## 后果与权衡
 

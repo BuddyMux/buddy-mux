@@ -10,7 +10,7 @@
 - 新增持久化 Client Route Assignment 和 Desired / Last Applied / Observed 三态。
 - 引入 Client Adapter 文件所有权分类、托管冲突阻断、停止管理与清理分离。
 - 引入写入前 Sync Journal、指纹协调、回执缺失恢复和受保护 Restore Preview。
-- 将发行构建 Secret Store 策略明确为 OS Secure Store + fail closed，并定义孤立引用补偿和显式迁移。
-- 锁定推荐 Preview 范围，补上 SSE、工具调用增量、取消、异常和真实客户端验收。
+- 当时曾建议发行构建采用 OS Secure Store；该历史建议已由后续用户确认的 SQLite 本机凭据决定取代，现行规则见 ADR-005。
+- 当时建议单一 WorkBuddy 构建作为 Preview；该历史建议已由后续确认的 WorkBuddy + CodeBuddy 分别实测决定取代，协议与流式验收原则保留。
 - 补全 IPC / Query / Command、分页、事件顺序、能力 provenance 与客户端归因 unknown 规则。
 - 将安全验收红线措辞改为明确的禁止发布条件。

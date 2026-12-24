@@ -17,8 +17,8 @@ BuddyMux 同时承担桌面管理、上游连接、模型路由、Gateway 请求
 1. Presentation：Vue + TypeScript UI，只处理展示、用户输入和操作状态。
 2. Application：用例编排、授权、输入校验、事务边界、Operation 生命周期。
 3. Domain：Source、Credential、Model、Route、Client Assignment 等业务规则；不得依赖 Vue、Tauri、SQLite 或具体 HTTP 库。
-4. Ports：Provider Driver、Secret Store、Repository、Gateway Runtime、Client Adapter、Clock、ID Generator 等接口。
-5. Adapters / Infrastructure：Rust 实现、SQLite、操作系统凭据存储、HTTP 客户端、文件系统和客户端配置适配器。
+4. Ports：Provider Driver、Credential Repository、Repository、Gateway Runtime、Client Adapter、Clock、ID Generator 等接口。
+5. Adapters / Infrastructure：Rust 实现、SQLite（含受控凭据表）、HTTP 客户端、文件系统和客户端配置适配器。
 6. Gateway Data Plane：独立模块和任务，消费不可变运行快照；通过 Credential Revocation Gate 检查实时撤销状态。
 
 依赖方向由 UI 到 Application、Application 到 Domain / Ports、Infrastructure 实现 Ports。Domain 不反向依赖 Infrastructure。Gateway 不直接读取 Vue 状态或让每次请求依赖 UI IPC。
@@ -42,4 +42,4 @@ BuddyMux 同时承担桌面管理、上游连接、模型路由、Gateway 请求
 - Domain 单元测试可在不启动 Tauri、不连接 SQLite 的情况下运行。
 - Provider Driver 与 Client Adapter 可分别用契约测试。
 - Gateway 可独立启动、停止和测试，不依赖 UI 页面存活。
-- UI 不能直连数据库、Secret Store 或配置文件。
+- UI 不能直连数据库、Credential Repository 或配置文件。

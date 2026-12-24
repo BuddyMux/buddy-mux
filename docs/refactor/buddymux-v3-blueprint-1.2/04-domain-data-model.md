@@ -23,9 +23,9 @@
 
 ### 2.2 Credential
 
-一份独立访问身份，字段：`id`、`source_id`、可选 `display_name`、`auth_mode`、`secret_ref`、不可逆 `fingerprint`、`enabled`、`credential_revision`、`auth_health`、最近测试时间与结果。No Auth 仍可建立 Credential 记录，但 `secret_ref` 为空。
+一份独立访问身份，字段：`id`、`source_id`、可选 `display_name`、`auth_mode`、SQLite 凭据表中的 Secret 关联、不可逆 `fingerprint`、`enabled`、`credential_revision`、`auth_health`、最近测试时间与结果。No Auth 仍可建立 Credential 记录，但没有 Secret 内容。
 
-`credential_revision` 在 Secret 轮换或会改变身份的认证配置更新时递增；仅改显示名不递增。`enabled` 表示用户启停意图，`auth_health` 表示最近连接鉴权事实，两者不得合并。Secret 原文永不出现在 SQLite、普通 DTO、事件或日志中。
+`credential_revision` 在 Secret 轮换或会改变身份的认证配置更新时递增；仅改显示名不递增。`enabled` 表示用户启停意图，`auth_health` 表示最近连接鉴权事实，两者不得合并。按已确认的个人本机方案，Secret 原文只允许存于应用私有 SQLite 凭据表；不得出现在普通 DTO、事件、日志或诊断导出中。
 
 ### 2.3 Discovery Run
 
@@ -55,11 +55,11 @@ BuddyMux 的逻辑模型条目，字段：`id`、可变 `display_name`、可选�
 | 调用事实 | `invocation_state` | untested / succeeded / denied / transient_failure |
 | 用户与凭证控制 | 由 Credential `enabled`、Source `enabled` 决定 | 是否允许新请求使用 |
 | 证据版本 | `source_connection_revision_at_evidence`、`credential_revision_at_evidence` | 证据由哪一版端点和凭证产生 |
-| 时间与有效期 | `discovered_at`、`last_invoked_at`、`evidence_valid_until` | 事实发生时间与当前证据新鲜度 |
+| 时间与提示阈值 | `discovered_at`、`last_invoked_at`、可选 `revalidation_suggested_at` | 事实发生时间与 UI 重新验证提示；提示阈值不决定路由资格 |
 | 来源 | `last_complete_discovery_run_id`、`verification_method` | 发现批次与验证方式 |
 | 访问授权 | 独立 `first_use_authorizations` 记录 | 用户是否明确批准一次未验证的真实请求；是否已消费 |
 
-当前资格由应用层计算：Source 和 Credential 均启用、证据版本与当前修订一致、没有明确拒绝/撤销，且符合 Route 的首次请求策略。旧版本证据保留供审计，但属于 `stale`，不能作为当前验证成功。
+当前资格由应用层计算：Source 和 Credential 均启用、没有明确拒绝/撤销，且符合 Route 的首次请求策略。证据版本变化会使证据失效；单纯超过展示阈值只显示 `revalidation_suggested`，仍可按既有验证事实继续服务。旧版本证据保留供审计，但不得作为当前修订验证成功。
 
 规则：
 - `/models` 发现仅建立 `discovery_state=discovered`，不自动变成 `invocation_state=succeeded`。
@@ -67,8 +67,8 @@ BuddyMux 的逻辑模型条目，字段：`id`、可变 `display_name`、可选�
 - 密钥轮换、端点/协议变更使旧证据过期；显示名修改不影响证据。
 - 迟到的 Discovery Run 若捕获版本与当前版本不一致，只能作为历史结果，不得恢复当前访问资格。
 - 超时、限流、取消等暂态失败不等价于永久无权；它只更新调用健康事实，不把模型标记为 denied。显式鉴权拒绝或明确模型不存在可记录 `denied`；后续模型列表再次出现不能清除拒绝，必须由用户显式发起新的模型访问验证。
-- 只有成功且完整的 Discovery Run 才能把模型标记为 `absent_from_latest_complete_run`。这不删除历史 Provider Model、Credential Access 或调用证据；当前资格根据 Driver 的证据新鲜度策略重新计算。尚未过期的同版本 `succeeded` 调用证据仍可作为验证依据；已过期证据进入 `revalidation_required`，不因模型重新出现在 `/models` 就自动恢复为已验证。未完整的发现任务不得推断 absent。
-- Preview 默认 TTL：发现证据 24 小时、调用验证证据 30 天；Driver 可声明经验证的策略覆盖值。UI 显示验证时间与到期时间。到期后标记 `revalidation_required`，不删除历史；首版默认不设置后台隐式付费重验或运行宽限。任何版本变化优先使证据 stale，不受 TTL 延长影响。
+- 只有成功且完整的 Discovery Run 才能把模型标记为 `absent_from_latest_complete_run`。这不删除历史 Provider Model、Credential Access 或调用证据。未完整的发现任务不得推断 absent。
+- UI 显示发现/验证时间，并可按发现 24 小时、调用验证 30 天作为提示阈值展示“较久未验证/建议重验”；阈值到期不改变调用资格，不阻断新请求或运行中 Route。Credential、Source 端点、认证身份或关键协议配置修订变化时，相关证据立即 stale 并须重新验证。不得因提示阈值到期后台发起付费重验。
 
 ### 2.8 Capability Evidence
 
@@ -169,7 +169,7 @@ erDiagram
 | 表 | 关键唯一约束 / 索引 |
 |---|---|
 | `sources` | driver/status index；`connection_revision` |
-| `credentials` | FK source；source/status index；`credential_revision`；Secret 只存 ref |
+| `credentials` | FK source；source/status index；`credential_revision`；凭据字段按本机 SQLite 存储决定保护与访问 |
 | `discovery_runs` | credential/started_at index；记录版本快照和 complete 标志 |
 | `provider_models` | unique(source_id, upstream_model_id)；origin index |
 | `unified_models` | display name 非唯一；canonical ID 稳定 |
@@ -200,7 +200,7 @@ erDiagram
 8. Client Route Assignment 持久化用户期望，并引用稳定 Route Policy；目标删除/归档要检查引用。
 9. Config Target 写入基于 Preview 指纹；文件变化使预览失效。
 10. 每次 Apply / Restore 都有 Journal、备份证据和不可覆盖 Receipt。
-11. Secret 永不进入业务表、普通 DTO、活动事件或诊断导出。
+11. Secret 按已确认决定存于应用私有 SQLite 凭据表；不得进入普通 DTO、活动事件、日志或诊断导出。数据库与备份按敏感文件管理，权限不等于加密。
 12. 能力必须带来源证据，不能在 Unified Model 上无依据地取并集。
 
 ## 6. 模型创建、发现与归一化
@@ -225,7 +225,7 @@ erDiagram
 
 ## 8. 新库、备份与导入原则
 
-目标 Schema 独立于任何既有数据库结构。旧数据导入是一项单独、可预览、可确认的 Import Job：只读解析、映射报告、冲突处理、用户批准后写入；不把旧表名、旧字段和兼容逻辑永久引入新领域模型。数据库备份和 OS Secret Store 不是同一份资产；仅恢复数据库但 Secret Reference 缺失时，Credential 必须进入 `secret_missing` / Needs Attention，不能静默生成新密钥或声称恢复完成。
+目标 Schema 独立于任何既有数据库结构。旧数据导入是一项单独、可预览、可确认的 Import Job：只读解析、映射报告、冲突处理、用户批准后写入；不把旧表名、旧字段和兼容逻辑永久引入新领域模型。数据库备份可能包含本机凭据，必须按敏感数据处理；若恢复后凭据字段缺失或损坏，Credential 进入 Needs Attention 并要求用户重新录入，不能静默生成新密钥或声称恢复完整。
 
 ## 9. 数据模型验收用例
 

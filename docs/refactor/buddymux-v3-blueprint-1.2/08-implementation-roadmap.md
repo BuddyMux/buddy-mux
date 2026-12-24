@@ -28,7 +28,7 @@ flowchart TD
 
 ## 3. 阶段 0 — Blueprint Freeze & ADRs
 
-阶段 0 的决策基线见 [`ADR-INDEX.md`](ADR-INDEX.md) 与 [`ADR-DECISION-LOG.md`](ADR-DECISION-LOG.md)。ADR-001 至 ADR-011 定义技术预览的模块边界、模型身份、首次调用授权、运行快照、凭据存储、协议、客户端归属、文件恢复、IPC、隐私和发布范围。冻结前须确认 ADR Index 所列产品假设。
+阶段 0 的决策基线见 [`ADR-INDEX.md`](ADR-INDEX.md) 与 [`ADR-DECISION-LOG.md`](ADR-DECISION-LOG.md)。ADR-001 至 ADR-011 定义技术预览的模块边界、模型身份、首次调用授权、运行快照、凭据存储、协议、客户端归属、文件恢复、IPC、隐私和发布范围。已确认产品决定已落实到文档并完成一致性复审；剩余实现默认值不阻塞冻结。
 
 ### 目标
 
@@ -37,19 +37,19 @@ flowchart TD
 ### 工作项
 
 - 审阅 ADR-001 至 ADR-011，确认 Accepted / Preview / Deferred 状态与产品假设。
-- 对 ADR-005 的 Keychain 读写、权限、失败关闭和孤立项补偿做 macOS Spike。
+- 对 ADR-005 的 SQLite 凭据事务、私有目录权限与敏感备份/恢复提示做 macOS Spike；不做 Keychain 读写 Spike。
 - 对 ADR-004 的快照发布、revocation journal、启动恢复与并发锁做设计走查。
 - 对 ADR-006 的 Chat Completions / SSE / Tool Call delta / Cancellation 建立协议测试向量。
 - 对 ADR-008 的文件锁、同目录原子替换、fsync、崩溃协调做 macOS 实验。
-- 锁定首个 Preview 的 WorkBuddy Edition / build / Config Target，并记录实测环境。
+- 分别锁定并记录首个 Preview 的 WorkBuddy 与 CodeBuddy Edition / Build / Config Target；只有通过实测的范围才列为支持。
 - 为 IPC 契约生成工具做小型技术 Spike；不得改变 ADR-009 的契约语义。
 
 ### 验收
 
 - ADR-001 至 ADR-011 状态、范围和跨文档不变量一致。
-- 四项产品假设已确认，Preview Edition / build / Config Target 在实机记录中锁定。
-- Keychain、Revocation Journal、SSE / Tool Call delta、文件原子替换和崩溃协调的技术 Spike 通过。
-- Local Gateway Key 与 Upstream Credential 的边界明确，备份加密与恢复路径通过验证。
+- 已确认产品决定落实到 ADR 与契约；WorkBuddy / CodeBuddy 的 Preview Edition / Build / Config Target 分别实测并记录。
+- SQLite 凭据事务/权限与备份告知、Revocation Journal、SSE / Tool Call delta、文件原子替换和崩溃协调的技术 Spike 通过。
+- Local Gateway Key 与 Upstream Credential 的边界明确；含 Gateway Key 的目标备份按 ADR-008 的敏感文件策略验证，且恢复限制清晰提示。
 - 首发支持清单可以逐项测试，不用“兼容大多数”表达。
 
 ## 4. 阶段 1 — Foundation & Domain Skeleton
@@ -64,7 +64,7 @@ flowchart TD
 - 建立 Tauri IPC facade 与应用服务边界。
 - 建立 Rust Domain / Application / Ports / Adapters 分层。
 - 建立 SQLite Schema migration、Repository Ports。
-- 建立 Secret Store Port 与测试替身。
+- 建立 Credential Repository Port 与 SQLite 测试替身；普通查询不返回明文。
 - 建立 Operation Manager、统一错误模型、事件封套。
 - 建立单元测试、集成测试和日志脱敏测试脚手架。
 
@@ -72,7 +72,7 @@ flowchart TD
 
 - Domain 测试不依赖 Tauri 和 SQLite。
 - UI 通过 IPC 调用示例 Use Case。
-- Secret Store 适配器支持写入/删除/存在性检查，普通读取 DTO 不返回明文。
+- SQLite 凭据仓储支持事务性写入、轮换/删除和受控读取；普通 Query DTO 不返回明文，存储目录与备份敏感性有明确验收。
 - DB migration 可从空库初始化并执行版本升级。
 
 ## 5. 阶段 2 — Source / Credential / Catalog
@@ -144,7 +144,7 @@ flowchart TD
 ### 验收
 
 - Candidate 必须具备 Credential Access 关系。
-- Credential 被停用时 Route 阻塞或重新验证。
+- Credential 被停用、撤销或其身份/端点/关键协议修订变化时 Route 阻塞；单纯经过新鲜度提示阈值只显示建议重新验证，不阻断服务。
 - 发布新路由时请求只看到旧或新 revision，不看到半更新。
 - 不满足安全重试条件时不自动切换。
 
@@ -171,7 +171,7 @@ flowchart TD
 - 备份失败禁止写入；Journal 在文件替换前持久化。
 - 文件替换成功、Receipt 落库前模拟进程中断；重启后能比较 before/after 指纹并协调，第三种指纹进入 needs_reconciliation。
 - Restore 预览后文件变化时拒绝；恢复产生新 Journal / Receipt。
-- 至少一个 WorkBuddy 明确 Edition/版本在目标平台完成真实推理；Receipt 不把文件写入等同于客户端运行验证。
+- WorkBuddy 与 CodeBuddy 各至少一个明确 Edition / Build / Config Target 在目标平台完成真实推理；Receipt 不把文件写入等同于客户端运行验证。
 
 ## 9. 阶段 6 — Activity / Diagnostics / UX Polish
 
@@ -238,10 +238,10 @@ flowchart TD
 
 - **Domain Unit Tests**：状态转换、模型归一化、Route readiness、Credential Access 约束。
 - **Adapter Contract Tests**：Provider Driver、Client Adapter、协议编码与错误映射。
-- **Application Integration Tests**：用例 + SQLite + Fake Secret Store / Fake File System。
+- **Application Integration Tests**：用例 + SQLite + Fake Credential Repository / Fake File System。
 - **Gateway E2E Tests**：本地 HTTP 调用、鉴权、路由、非流式/流式、超时和 Trace。
 - **Client Sync E2E Tests**：临时目录、Diff、文件变化冲突、备份、原子写入、恢复。
-- **Security Tests**：Secret 泄露、SSRF、路径穿越、无效鉴权、并发覆盖。
+- **Security Tests**：Secret 经普通 DTO / 日志 / 诊断导出泄露、SQLite 文件权限、SSRF、路径穿越、无效鉴权、并发覆盖。
 - **UX Acceptance**：按第二份文档的五项任务走查。
 
 ## 13. 发布门槛
@@ -285,7 +285,7 @@ flowchart TD
 ### 16.1 推荐 Preview Scope（由 ADR-011 锁定，具体构建号待实测）
 
 - 平台：macOS Apple Silicon。
-- 客户端：一个明确锁定的 WorkBuddy Edition 与版本；不以“WorkBuddy 全部版本”表达支持。
+- 客户端：WorkBuddy 与 CodeBuddy 各自明确锁定 Edition / Build / Config Target；不以产品名称或单一构建代表全部版本。
 - 协议：下游 Local Gateway `/v1/chat/completions`，上游 OpenAI Chat Completions Driver。
 - 数据场景：一个 Source、两把独立 Credential；分别发现/访问不同模型，证明凭证隔离。
 - 路由：单一 Primary；无透明自动 Fallback。

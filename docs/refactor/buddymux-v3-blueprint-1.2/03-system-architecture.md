@@ -18,12 +18,10 @@
 flowchart LR
     U[User] --> UI[BuddyMux Desktop UI]
     UI --> APP[BuddyMux Local Application]
-    APP --> DB[(Local Database)]
-    APP --> VAULT[OS Secure Storage]
+    APP --> DB[(Local Database, including local credentials)]
     APP --> CFG[Client Config Files]
     CLIENT[AI Client Apps] --> GW[Local Gateway]
     GW --> APPCORE[Runtime Routing Core]
-    APPCORE --> VAULT
     APPCORE --> DB
     APPCORE --> UP[Upstream AI Services]
     APP --> OBS[Local Activity / Diagnostics]
@@ -55,14 +53,14 @@ flowchart TB
     end
     subgraph Ports
       P1[Provider Driver Port]
-      P2[Secret Store Port]
+      P2[Credential Repository Port]
       P3[Repository Ports]
       P4[Client Adapter Port]
       P5[HTTP Transport / Clock / File System]
     end
     subgraph Adapters
       D1[Provider Drivers]
-      D2[OS Secret Store Adapter]
+      D2[SQLite Credential Repository Adapter]
       D3[SQLite Repository Adapter]
       D4[Client Config Adapters]
       D5[Gateway HTTP Server & Protocol Adapters]
@@ -108,8 +106,8 @@ flowchart TB
 | Desktop UI | Vue + TypeScript | 页面、表单、交互状态、可视化诊断 |
 | Desktop Host | Tauri | 桌面生命周期、IPC、窗口与系统集成 |
 | Application / Domain | Rust | 用例编排、核心规则、后台任务、Gateway Runtime |
-| Persistence | SQLite | 非 Secret 业务数据、索引、操作记录与迁移 |
-| Secret Storage | OS Secure Storage Adapter | 上游 Credential Secret 与本地 Gateway Secret |
+| Persistence | SQLite | 业务数据、凭据、本机索引、操作记录与迁移；凭据按个人本机决定存储 |
+| Credential Access | SQLite-backed repository | 上游 Credential 与本地 Gateway Credential 的受控读写；不依赖 OS Secure Store |
 | HTTP / Protocol | Rust HTTP + Provider/Protocol Adapters | 上游调用、下游协议入口、流式传输 |
 
 此表是目标技术方向，不指定未经评估的具体 crate、ORM、状态管理库或 HTTP 框架。具体依赖通过 ADR 决策。
@@ -205,7 +203,7 @@ Route Policy 的内容 `revision` 只在其定义发生编辑时递增；发布�
 
 管理侧 `testConnection` / `testModelAccess` 是独立、用户主动触发的 Operation，可直接通过 Provider Driver 受限调用上游并提示潜在费用；它不使用客户端 Gateway 鉴权，也不意味着业务路由已发布。正常下游客户端推理必须经过 Local Gateway 鉴权和 Route Policy。
 
-请求处理不逐次读取 Vue 状态或任意 SQLite 业务对象。Gateway 使用原子切换的不可变 Runtime Snapshot；Secret 通过 Secret Store 安全读取或受控短期缓存，禁止进入快照调试输出、序列化 DTO 和日志。
+请求处理不逐次读取 Vue 状态或任意 SQLite 业务对象。Gateway 使用原子切换的不可变 Runtime Snapshot；需要上游凭据时经受控 SQLite Credential Repository 读取或受控短期缓存，禁止进入快照调试输出、序列化 DTO 和日志。
 
 ## 7. 后台任务与并发
 
@@ -220,8 +218,8 @@ Route Policy 的内容 `revision` 只在其定义发生编辑时递增；发布�
 
 ## 8. 数据与存储边界
 
-- SQLite 保存业务元数据、关系、Route Policy、Operation、Receipt 和活动索引。
-- OS Secure Store 保存上游密钥和 Local Gateway Key；SQLite 只保存不可逆指纹与 opaque Secret Reference。正式预览/发行构建在安全存储不可用时 fail closed，不得静默降级明文 SQLite。No Auth 来源仍可使用。
+- SQLite 保存业务元数据、关系、Route Policy、Operation、Receipt、活动索引，以及按已确认决定存储的 Provider Credential 与 Local Gateway Key。
+- 应用私有数据库与伴生文件按目标平台权限保护；SQLite 权限与 secure_delete 不等同于加密。普通 IPC、事件、日志、Trace 和导出不得包含明文凭据。No Auth 来源仍可使用。
 - 客户端配置文件由 Config Adapter 读写；写入前记录文件指纹与备份位置。
 - Activity 可有保留期与容量上限；默认脱敏。
 
@@ -229,7 +227,7 @@ Route Policy 的内容 `revision` 只在其定义发生编辑时递增；发布�
 
 错误必须携带机器可读 `code`、用户可读 `message`、`retryable`、可选 `subject` 和安全的 `details`。不得把原始 HTTP 请求头、密钥、完整路径中的隐私信息或完整上游响应原样展示。
 
-领域错误与基础设施错误分离：CredentialDisabled、ModelNotAccessible、RouteNotReady 是业务错误；DnsFailure、TlsFailure、Timeout 是基础设施错误。
+领域错误与基础设施错误分离：CredentialDisabled、ModelNotAccessible、RouteNotReady 是业务错误；DnsFailure、TlsFailure、Timeout 是基础设施错误。证据经过展示阈值不得单独产生 RouteNotReady；依赖修订变化或明确拒绝才可阻塞。
 
 ## 10. 扩展机制
 
@@ -239,7 +237,7 @@ Provider Driver 与 Client Adapter 使用显式注册表（Registry）和能力�
 
 ## 11. 架构决策记录（ADR）索引
 
-V3 的长期架构规则已在 `ADR-INDEX.md` 与 `adr/ADR-001` 至 `ADR-011` 中锁定初稿，包括 OS Secure Store、Runtime Snapshot 与撤销、配置文件事务、活动保留、Preview 协议和发布门槛。本文不得另行定义与 ADR 冲突的平行规则。
+V3 的长期架构规则已在 `ADR-INDEX.md` 与 `adr/ADR-001` 至 `ADR-011` 中锁定初稿，包括本机 SQLite 凭据存储、Runtime Snapshot 与撤销、配置文件事务、活动保留、Preview 协议和发布门槛。本文不得另行定义与 ADR 冲突的平行规则。
 
 以下实现选型仍允许在不改变 ADR 契约语义的前提下通过技术 Spike 决定：
 
@@ -258,7 +256,7 @@ V3 的长期架构规则已在 `ADR-INDEX.md` 与 `adr/ADR-001` 至 `ADR-011` �
 - Gateway 可在 UI 未打开页面的情况下处理请求（桌面应用生命周期内）。
 - 更新路由后运行时能原子切换到新 revision，不出现半更新状态。
 - 所有客户端配置写入都通过统一 Sync Use Case。
-- 任何上游 Secret 都不会出现在 IPC 查询结果、普通日志或 Runtime Snapshot 的可序列化调试输出中。
+- 任何上游 Secret 都不会出现在 IPC 查询结果、普通日志或 Runtime Snapshot 的可序列化调试输出中；其受控持久化位置为本机 SQLite 凭据表。
 
 
 ## 13. Review Revision 1.1 — 运行一致性补充

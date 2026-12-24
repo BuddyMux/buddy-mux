@@ -65,8 +65,8 @@
 - 验证 `public_model_id` 唯一性、Route Candidate 到 Unified Model 的绑定约束、Credential / Source evidence revision。
 - 检查 Credential rotation / disable 对运行时快照和新请求的即时影响。
 - 检查 `Client Route Assignment`、托管归属识别、Sync Journal、替换后回执缺失协调和 Restore Preview。
-- OS Secure Store 作为目标基线，具体平台实现和失败关闭情况需给证据；不得建议无确认回退到明文。
-- 首个 V3 Preview 的支持范围以 ADR-011 为准；WorkBuddy 的具体 Edition / Build / Config Target 必须在真实测试记录中填写；不要从旧实现推定兼容矩阵。
+- 个人本机桌面端以 ADR-005 的 SQLite 凭据存储作为目标基线；检查目录/数据库权限、普通 DTO/日志脱敏和备份敏感性，不得建议未经确认切回 OS Secure Store。
+- 首个 V3 Preview 的支持范围以 ADR-011 为准；WorkBuddy 与 CodeBuddy 的具体 Edition / Build / Config Target 必须分别在真实测试记录中填写；不要从旧实现或格式相似推定兼容矩阵。
 
 ## 最终限制
 

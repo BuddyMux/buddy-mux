@@ -152,7 +152,7 @@
 - 明确的静态 Route Policy 与 readiness 校验。
 - Gateway 本机运行、鉴权、单模型路由和协议适配的端到端垂直切片。
 - 至少一个客户端 Adapter 的检测、预览、备份、写入、回执、恢复。
-- Secret 安全存储、脱敏日志、SQLite 迁移机制。
+- 本机 SQLite 凭据存储、数据库/备份敏感性告知、脱敏日志与 SQLite 迁移机制。
 
 ### P1 — 可管理和可诊断
 
@@ -233,7 +233,7 @@ V3 必须支持以下入口，不能要求用户先拥有系统预置的模型�
 
 ### 11.3 V3 Preview 与正式替代版本
 
-建议首个可运行预览版限定为：macOS Apple Silicon；一个明确锁定 Edition/版本的 WorkBuddy Adapter；下游本地入口和上游 Driver 均支持 OpenAI Chat Completions；单一 Source、两把 Credential、Primary-only 路由、一个 Config Target；完成真实客户端调用。协议能力与预览范围按 ADR-006 / ADR-011 执行；具体 WorkBuddy Edition、Build 和 Config Target 在实机验收当天记录，不能泛称支持全部版本。
+首个可运行预览版在 macOS Apple Silicon 上同时纳入 WorkBuddy 与 CodeBuddy 兼容验证；分别锁定并记录各自的 Edition / Build / Config Target。下游本地入口和上游 Driver 均支持 OpenAI Chat Completions；范围包括单一 Source、两把 Credential、Primary-only 路由及各客户端目标的真实请求。只有实际通过的客户端构建和能力才可声明支持，不以两者配置格式相近推定相互兼容。协议范围按 ADR-006 / ADR-011 执行。
 
 预览版必须覆盖非流式、SSE 流式、工具调用增量、取消、上游错误、连接中断、用量字段处理及真实客户端推理。透明 Fallback 不属于预览版。
 

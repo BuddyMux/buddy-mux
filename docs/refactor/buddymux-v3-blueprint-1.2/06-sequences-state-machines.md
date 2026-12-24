@@ -10,13 +10,10 @@ sequenceDiagram
   participant UI as Desktop UI
   participant App as Application
   participant DB as SQLite
-  participant Vault as OS Secure Store
   participant Driver as Provider Driver
   User->>UI: Create Source + Credential(s)
   UI->>App: source.create / credential.create
-  App->>Vault: store credential secret
-  Vault-->>App: opaque secret_ref
-  App->>DB: persist Source + Credential revisions
+  App->>DB: transactionally persist Source + Credential secret and revisions
   App-->>UI: masked summaries
   User->>UI: Explicitly Discover or Enter Model ID
   UI->>App: discoverModels(credentialId) OR createManualProviderModel(...)
@@ -38,12 +35,11 @@ sequenceDiagram
 sequenceDiagram
   actor User
   participant App as Application / Operation Manager
-  participant DB as Database
-  participant Vault as Secure Store
+  participant DB as SQLite
   participant Driver as Provider Driver
   User->>App: Discover using Credential A
   App->>DB: capture source_rev=S3, credential_rev=A7
-  App->>Vault: resolve A secret
+  App->>DB: controlled read of A secret
   App->>Driver: discover(A, S3, A7)
   Driver-->>App: complete result
   App->>DB: compare current revisions
@@ -59,7 +55,7 @@ sequenceDiagram
   App->>DB: upsert independent Access(B)
 ```
 
-只有成功且完整的发现批次才可记录 absent-from-latest-complete-run。超时、取消、分页不完整不能批量删除访问关系。Credential A 与 B 的 Access 证据互不推断。
+只有成功且完整的发现批次才可记录 absent-from-latest-complete-run。超时、取消、分页不完整不能批量删除访问关系。Credential A 与 B 的 Access 证据互不推断。证据超过展示阈值只提示建议重新验证，不阻断现有路由；Source / Credential / 关键协议修订变化才使证据失效。
 
 ## 3. 模型身份绑定与路由就绪校验
 
@@ -301,14 +297,14 @@ stateDiagram-v2
   TransientFailure --> Succeeded: 当前修订的显式调用验证成功
   TransientFailure --> Denied: 后续明确拒绝
   Denied --> Succeeded: 用户显式重新验证且成功
-  Succeeded --> Stale: Source / Credential revision 变化或证据过期
+  Succeeded --> Stale: Source / Credential revision 变化
   Denied --> Stale: Source / Credential revision 变化
   TransientFailure --> Stale: Source / Credential revision 变化
   Stale --> Succeeded: 新修订下显式验证成功
   Stale --> Denied: 新修订下明确拒绝
 ```
 
-Discovery 的再次出现不能清除 `Denied`；超时、限流和取消不能被解释为 `Denied`。完整发现批次未返回模型只更新发现维度，不删除调用历史；是否仍有资格由证据修订和有效期共同决定。Source / Credential 禁用是独立硬门，始终阻止新请求。
+Discovery 的再次出现不能清除 `Denied`；超时、限流和取消不能被解释为 `Denied`。完整发现批次未返回模型只更新发现维度，不删除调用历史。依赖修订变化使当前证据失效；单纯超过展示阈值只显示 `revalidation_suggested`，不改变调用资格。Source / Credential 禁用是独立硬门，始终阻止新请求。
 
 单次首次真实请求授权：
 

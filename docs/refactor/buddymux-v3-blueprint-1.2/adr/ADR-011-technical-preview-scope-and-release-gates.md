@@ -13,7 +13,7 @@
 ### 技术预览首个垂直切片
 
 - 平台：macOS Apple Silicon；准确 macOS 版本、签名方式和构建信息在测试记录中锁定。
-- 客户端：WorkBuddy 一个明确的 Edition / 构建版本 / Config Target。不能用“WorkBuddy 通用支持”代替具体版本证据。
+- 客户端：WorkBuddy 与 CodeBuddy 均纳入首轮兼容验证；各自选择明确的 Edition / 构建版本 / Config Target 并独立记录证据。不能用产品名称或格式相似性代替具体版本验证。
 - 协议：下游与首个上游 Driver 均采用 OpenAI Chat Completions 兼容路径。
 - 来源：一个 Source、两把独立 Credential；另行覆盖 No Auth 的自动化测试。
 - 模型：至少两个 Provider Model，验证一对多 Credential Access 与显式 Unified Model Binding。
@@ -26,14 +26,14 @@
 
 1. 从空数据库完成 Source、Credential、模型发现/手工模型、Unified Model、Route 的创建。
 2. 两把 Credential 的发现与访问证据隔离。
-3. 从真实 WorkBuddy 客户端发起非流式请求并成功。
-4. 真实客户端 SSE 流式请求成功。
+3. 从真实 WorkBuddy 与 CodeBuddy 客户端分别发起非流式请求并成功。
+4. 两种真实客户端各自的 SSE 流式请求成功。
 5. Tool Call 增量完整。
 6. 下游取消能传播到上游任务。
 7. 上游鉴权错误、模型拒绝、限流、超时和流中断有正确归属与显示。
 8. 客户端配置写入、外部修改冲突、替换后崩溃、回执缺失和 Restore 冲突均完成测试。
 9. Credential 撤销后旧快照无法再发起新上游请求。
-10. OS Secure Store 不可用时不发生明文降级。
+10. Provider Credential 与 Local Gateway Key 按 ADR-005 存入本机 SQLite；普通 DTO、日志、事件和诊断导出无明文，数据库/备份敏感性与恢复限制明确披露。
 
 ### 正式替代版本额外门槛
 
@@ -45,7 +45,7 @@
 
 - 首个预览切片足够窄，能集中验证最关键领域不变量。
 - 预览不等于功能完整或正式兼容；UI 中必须清楚标记支持等级。
-- WorkBuddy 具体版本号在实机测试当天记录，避免文档写入很快过期的虚假固定版本。
+- WorkBuddy 与 CodeBuddy 的具体 Edition / Build / Config Target 分别在实机测试当天记录，避免文档写入很快过期的虚假固定版本。
 
 ## 验收
 

@@ -40,8 +40,8 @@
 - 只有完整成功的发现批次才可记录 `not_seen_in_latest_complete_run`；失败、取消、超时的批次不得批量删除关系。
 - 401/明确无效凭证、403/明确模型拒绝等确定性拒绝单独记录；429、超时、连接错误作为暂态失败，不推断永久无权。
 - Credential Secret 轮换、Source Base URL / 认证配置变更、影响鉴权身份的协议配置变更，会使旧访问证据失效；只改显示名不失效。
-- 预览版初始新鲜度默认：`discovered` 目录证据 24 小时；`verified` 调用证据 30 天。Driver 可声明更短/更长的合理 TTL，但必须向 UI 返回实际到期时间。
-- 证据过期只将状态变为 `stale`，不删除历史；过期的 `verified` 不能使新发布的 Route 变为 Ready，需重新验证或使用一次性首次调用授权。运行中的 Route 在证据到期时进入 `revalidation_required`，不静默显示健康；是否允许继续服务由产品设置的短宽限策略决定，Preview 默认不设置宽限。
+- 发现与调用验证证据必须记录发生时间；UI 可显示新鲜度提示和建议重新验证时间。初始展示阈值可按 24 小时（发现）与 30 天（调用验证）提示，但不是可用性硬门槛。
+- 证据经过展示阈值后标记为 `stale` / “建议重新验证”，保留历史；单凭时间经过不得阻断新请求、撤销已发布 Route 或令运行中 Route 不可用。只有 Credential、Source 端点、认证身份或影响请求语义的关键协议配置变化，才使相关证据立即失效并要求重新验证。过期提示不得后台隐式发起付费请求。
 - Provider Model 的能力元数据必须有 provenance。Primary-only 路由只投影其实际候选的能力；未来多候选策略投影所有可选候选能力的交集，不得取并集。
 
 首发 `primary_only` 必须恰好有一个启用的 Primary Candidate；禁用、删除或失去访问资格后 Route 立即变为 blocked，不自动寻找别的 Key。
@@ -69,4 +69,5 @@ Route 发布前在事务内再次校验这些条件。
 - 两个 ProviderModel 只有在用户确认后才归一到同一个 UnifiedModel。
 - Credential A 验证成功不改变 Credential B 的访问状态。
 - Credential 轮换后旧验证证据不能继续使 Route Ready。
+- 发现或调用证据超过展示阈值时显示重新验证提示，但不单独阻断路由；关联凭据、端点或关键协议配置修订变化时必须失效。
 - Credential 只访问 Model Y 时，不能作为 Model X 的 Route Candidate。
