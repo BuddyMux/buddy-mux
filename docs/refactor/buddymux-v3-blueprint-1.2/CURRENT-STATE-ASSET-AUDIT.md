@@ -169,8 +169,7 @@ TypeScript packages/core/src/credentials.ts 另有 SystemCredentialStore，依�
 | Source | Partial | core/models.rs::Provider、repository.rs 的 providers 表、commands.rs Provider CRUD | Provider 将上游连接与单一 Credential 引用合并；没有独立 Source 下多 Credential 的聚合根和连接修订语义 |
 | Credential | Partial | Rust core/credentials.rs::CredentialStore；Provider 的 credential_ref；credentials 表 | SQLite 明文存储基础存在，但 Credential 不是 Source 下独立可管理实体；旧 TS Keyring 路径与 V3 决策冲突 |
 | Provider Model | Partial | routes.upstream_model_id、commands.rs::discover_models | 上游模型 ID 嵌在 Route 中，没有以 (source_id, upstream_model_id) 为身份的模型目录实体和发现来源记录 |
-| Unified Model | Missing | 旧 Route alias 充当对外标识，model_code 用于旧映射 | 没有独立 Unified Model 以及多 Provider Model 聚合关系 |
-| Model Binding | Missing | 未发现对应表、Domain 类型或绑定用例 | 无显式用户确认的 Provider Model → Unified Model 归一关系 |
+| Unified Model | Missing | 旧 Route alias 充当对外标识，model_code 用于旧映射 | 没有独立 Unified Model，也没有显式用户确认的 Provider Model → Unified Model Binding 关系 |
 | Credential Access | Missing | 旧 Provider 只有一个 credential_ref；发现操作按 Provider 触发 | 无法表达同 Source 多 Credential 对同一 Provider Model 的独立发现/调用证据，也没有按修订版本失效的 Access 状态机 |
 | Routing | Partial | core/routing.rs::resolve_route 精确匹配 alias；旧 routes 表有 Provider 引用 | 有简单 Provider → Route 解析，但无 Route Policy / Candidate / Unified Model Binding / Credential Access readiness / first-use authorization |
 | Gateway | Partial | core/gateway.rs::GatewayController、core/http.rs::router/boundary/chat、core/protocol.rs | 回环、鉴权、请求快照、SSE、取消及协议转换有实现；但旧快照带 Token/凭据、缺 V3 Credential Revocation Gate，路由资格仍基于旧 Provider / Route |
