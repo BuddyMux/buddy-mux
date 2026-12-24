@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="surface" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17283d"/>
+      <stop offset="1" stop-color="#0b1421"/>
+    </linearGradient>
+    <linearGradient id="signal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a7d3ff"/>
+      <stop offset="1" stop-color="#4a91d7"/>
+    </linearGradient>
+  </defs>
+  <rect x="48" y="48" width="928" height="928" rx="224" fill="url(#surface)"/>
+  <path d="M300 512H724M512 300V724M512 512L704 320M512 512L320 704"
+        fill="none" stroke="#527da7" stroke-width="34" stroke-linecap="round" opacity=".72"/>
+  <circle cx="512" cy="512" r="112" fill="url(#signal)"/>
+  <circle cx="300" cy="512" r="76" fill="#d7ebff"/>
+  <circle cx="724" cy="512" r="76" fill="#d7ebff"/>
+  <circle cx="512" cy="300" r="76" fill="#d7ebff"/>
+  <circle cx="512" cy="724" r="76" fill="#d7ebff"/>
+  <circle cx="704" cy="320" r="56" fill="#7db7eb"/>
+  <circle cx="320" cy="704" r="56" fill="#7db7eb"/>
+  <circle cx="512" cy="512" r="34" fill="#10243a"/>
+</svg>
