@@ -1,10 +1,12 @@
-# Prompt — BuddyMux V3 旧代码资产评估（在蓝图冻结后使用）
+# Prompt — BuddyMux V3 旧代码资产评估（历史审计方法）
+
+> 状态：历史操作提示词。旧代码只读资产审计已完成，最终报告位于 `docs/migration/CURRENT-STATE-ASSET-AUDIT.md`。本文件保留当时采用的审计方法，不能作为当前开发阶段的操作指令。
 
 你正在评估 BuddyMux 现有仓库，目标不是让旧代码决定新架构，而是判断哪些工程资产可以安全地为已经确定的 V3 蓝图服务。
 
 ## 必读目标文档
 
-先完整阅读 `docs/refactor/buddymux-v3-blueprint-1.2/README.md`、`ADR-INDEX.md`、`ADR-DECISION-LOG.md`、`REVIEW-RESOLUTION.md`、`adr/ADR-001` 至 `adr/ADR-011` 以及 `01`–`08` 全部文件。所有路径均相对于仓库根目录。以当前冻结的 Frozen Blueprint Baseline 1.2.2 为目标基线（产品与架构决定以 Review Revision 1.2.1 为主体，路线图和审计入口包含 PR #2 的一致性修订）：Accepted ADR 和 01–08 的一致规则必须遵守；ADR 中标记 Deferred 的项目保持后置。`ADR-DECISION-LOG.md` 中列出的产品决定已经确认，不得重新标记为待确认或自行替换；只有文档明确标注为 Deferred、尚未决策或存在冲突的事项，才列入 Unknowns / Questions，并说明证据。
+先完整阅读 `docs/blueprint/v3/README.md`、`docs/blueprint/v3/ADR-INDEX.md`、`docs/blueprint/v3/ADR-DECISION-LOG.md`、`docs/blueprint/v3/REVIEW-RESOLUTION.md`、`docs/blueprint/v3/adr/ADR-001` 至 `docs/blueprint/v3/adr/ADR-011` 以及 `docs/blueprint/v3/01`–`08` 全部文件。所有路径均相对于仓库根目录。以当前冻结的 Frozen Blueprint Baseline 1.2.2 为目标基线（产品与架构决定以 Review Revision 1.2.1 为主体，路线图和审计入口包含 PR #2 的一致性修订）：Accepted ADR 和 01–08 的一致规则必须遵守；ADR 中标记 Deferred 的项目保持后置。`ADR-DECISION-LOG.md` 中列出的产品决定已经确认，不得重新标记为待确认或自行替换；只有文档明确标注为 Deferred、尚未决策或存在冲突的事项，才列入 Unknowns / Questions，并说明证据。
 
 ## 工作规则
 
@@ -46,7 +48,7 @@
 
 ## 输出文件
 
-在 `docs/refactor/buddymux-v3-blueprint-1.2/CURRENT-STATE-ASSET-AUDIT.md` 生成审计报告（这是本次只读审计唯一允许新增/修改的文件），结构：
+在 `docs/migration/CURRENT-STATE-ASSET-AUDIT.md` 生成审计报告（这是本次只读审计唯一允许新增/修改的文件），结构：
 
 1. Executive Summary
 2. Repository / Runtime Map
