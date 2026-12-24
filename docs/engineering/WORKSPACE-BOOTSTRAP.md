@@ -13,13 +13,15 @@
 | Tauri JS API | 2.13.0 |
 | Vue | 3.5.48 |
 | Vite | 8.4.5 |
-| TypeScript | 7.1.2 |
+| TypeScript compiler | 6.0.2 via `@typescript/typescript6` npm alias |
 | Vue language checker | vue-tsc 3.4.4 |
 | Vite Vue plugin | 6.1.2 |
 | Node.js minimum | 22.12.0 |
 | pnpm | 10.28.1 |
 
-Versions are exact pins, not floating ranges. The CI job generates and uploads the initial pnpm and Cargo lockfiles; those lockfiles must be committed from the successful CI artifact before the workspace is treated as reproducible.
+Versions are exact pins, not floating ranges. TypeScript 7.1.2 was initially evaluated, but the first foundation CI run exposed that the current vue-tsc / Volar dependency chain declares a TypeScript peer range below 7. The project therefore uses the official TypeScript 6 compatibility package through the standard `typescript` dependency alias, rather than disabling strict peer checks or forcing an unsupported compiler into Vue tooling.
+
+The CI job generates and uploads the initial pnpm and Cargo lockfiles; those lockfiles must be committed from the successful CI artifact before the workspace is treated as reproducible.
 
 ## Rust dependency direction
 
