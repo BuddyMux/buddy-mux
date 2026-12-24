@@ -66,4 +66,54 @@ mod tests {
         assert_eq!(serialized["payload"]["kind"], "gateway.request_completed");
         assert_eq!(serialized["payload"]["usage"]["totalTokens"], 125);
     }
+
+    #[test]
+    fn optional_nullable_field_preserves_absent_vs_explicit_null() {
+        let mut absent_input = valid_operation_event();
+        absent_input.as_object_mut().unwrap().remove("subject");
+
+        let absent: ContractEnvelope =
+            serde_json::from_value(absent_input).expect("omitted subject is valid");
+        let absent_round_trip = serde_json::to_value(absent).expect("serialize omitted subject");
+
+        let explicit_null: ContractEnvelope =
+            serde_json::from_value(valid_operation_event()).expect("null subject is valid");
+        let null_round_trip =
+            serde_json::to_value(explicit_null).expect("serialize null subject");
+
+        assert!(
+            absent_round_trip.get("subject").is_none(),
+            "an omitted field must remain omitted"
+        );
+        assert_eq!(
+            null_round_trip.get("subject"),
+            Some(&Value::Null),
+            "an explicit null must remain explicit null"
+        );
+    }
+
+    #[test]
+    fn generated_types_do_not_replace_schema_validation() {
+        let mut input = valid_operation_event();
+        input["eventId"] = json!("");
+
+        // String in Rust cannot encode JSON Schema's minLength constraint.
+        // The runtime validator remains responsible for rejecting this value.
+        let parsed: ContractEnvelope =
+            serde_json::from_value(input).expect("shape deserialization does not enforce minLength");
+        let serialized = serde_json::to_value(parsed).expect("generated DTO should serialize");
+
+        assert_eq!(serialized["eventId"], "");
+    }
+
+    #[test]
+    fn optional_non_nullable_map_rejects_explicit_null() {
+        let mut input = valid_operation_event();
+        input["metadata"] = Value::Null;
+
+        assert!(
+            serde_json::from_value::<ContractEnvelope>(input).is_err(),
+            "a non-nullable optional map must reject explicit null"
+        );
+    }
 }
