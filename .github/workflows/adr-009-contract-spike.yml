@@ -1,0 +1,40 @@
+name: ADR-009 Contract Tool Spike
+
+on:
+  pull_request:
+    paths:
+      - "contracts/spikes/adr-009/**"
+      - ".github/workflows/adr-009-contract-spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  typescript-contracts:
+    name: TypeScript generation and schema validation
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts/spikes/adr-009
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+      - name: Install pinned spike dependencies
+        run: npm install --no-package-lock --ignore-scripts --no-audit --no-fund
+      - name: Generate and test TypeScript contracts
+        run: npm test
+
+  rust-contracts:
+    name: Rust type generation and Serde round trips
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts/spikes/adr-009/rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile and test generated Rust DTOs
+        run: cargo test
