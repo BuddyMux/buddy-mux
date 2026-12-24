@@ -19,6 +19,7 @@ If normative sources conflict, stop and report the exact passages. Do not resolv
 - Read-only legacy asset audit completed and retained at `docs/migration/CURRENT-STATE-ASSET-AUDIT.md`.
 - V3 `main` begins at an orphan root; the V2 commit history is isolated on `legacy/v2-main`.
 - No V3 application/runtime code is claimed to exist yet.
+- ADR-009 representative contract spike completed in PR #6; see `contracts/spikes/adr-009/README.md`. Its tested candidate passed GitHub Actions, but formal production tool selection remains Deferred pending the full contract inventory and engineering checks.
 
 The old audit prompt is retained in `docs/migration/archive/` solely to explain how the completed audit was performed. It is not a current task instruction.
 
@@ -32,27 +33,33 @@ The old audit prompt is retained in `docs/migration/archive/` solely to explain 
 
 ### Slice 1B — IPC contract tool spike (ADR-009)
 
-Before creating Tauri commands, Rust DTOs or Vue bindings:
+**Status: representative spike passed; production contract adoption remains a gated task.**
 
-1. Prototype the same representative contract shapes in a single source under `contracts/`.
-2. Generate both Rust and TypeScript outputs from that source, or prove an automated conformance approach that prevents drift.
-3. Include object DTOs, optional versus nullable fields, string enums, tagged unions, maps/unknown JSON, renamed fields, nested references, error envelopes and event payloads.
-4. Verify generated Rust compiles and generated TypeScript type-checks.
-5. Verify deterministic generation: a second generation run produces no diff.
-6. Record unsupported schema constructs and an explicit policy for them.
-7. Select tools and versions only after the spike passes; update ADR-009 and this guide with the result.
+The candidate tested in `contracts/spikes/adr-009/` is JSON Schema Draft-07 → Typify Rust types + json-schema-to-typescript declarations, with Rust `jsonschema` and TypeScript Ajv runtime validators. The spike verified generation, strict TS checking, repeat-generation determinism, representative validation cases and Rust Serde round trips.
 
-The contract source must remain independent of Tauri command handlers and UI implementation. A framework that only exports TypeScript from Rust may be useful as an adapter, but it does not by itself satisfy the blueprint's independent `contracts/` source requirement.
+Do not promote the spike fixture into production contracts or copy its direct dependency pins into the production workspace without completing these checks:
+
+1. Inventory every frozen API / IPC Command, Query, request/response DTO, stable error envelope, event and event payload from blueprint document 05 and ADR-009.
+2. Map each field's required / optional / nullable / default / rename / unknown-field behavior explicitly. In particular, preserve missing versus explicit null for Patch contracts.
+3. Define the permitted JSON Schema subset and fail CI on unsupported schema constructs.
+4. Verify arbitrary JSON values, extension maps, nested references, all tagged unions and unknown-field round trips for the actual inventory.
+5. Generate Rust and TypeScript outputs from the production contract source, run Rust compilation / TS strict checking, and verify a second generation leaves no diff.
+6. Keep runtime schema validation at both IPC boundaries; generated DTOs alone do not enforce every JSON Schema assertion.
+7. Add production lockfiles and document dependency update policy only after the supported toolchain is selected.
+8. Review startup/compile/runtime cost and confirm the Rust validator can be constructed once and reused rather than recompiled for every command.
+
+Only after the production contract inventory and evidence above are recorded may ADR-009 be revised from Deferred to an Accepted implementation-tool decision.
 
 ### Slice 1C — Workspace bootstrap
 
-Only after Slice 1B has a recorded result:
+After the repository-entrypoint cleanup is merged and the ADR-009 production contract gate is either completed or explicitly scoped as the next dependent sub-slice:
 
-- Create the Cargo workspace and the minimal Tauri Host / Vue UI shells.
+- Create the Cargo workspace and minimal Tauri Host / Vue UI shells.
 - Keep Domain independent of Tauri, SQLite and concrete HTTP libraries.
-- Introduce only the dependencies required by the approved spike and workspace.
-- Add format, lint, test, type-check and generated-contract drift checks to PR CI.
-- Keep the app launch path and test path separate from all real user databases and client configuration paths.
+- Keep generated IPC contracts in the independent `contracts/` source; application handlers must consume generated DTOs rather than creating parallel hand-maintained types.
+- Introduce only dependencies justified by the recorded engineering decisions; include lockfiles.
+- Add format, lint, test, type-check, schema-validation and generated-contract drift checks to PR CI.
+- Keep app launch and test paths isolated from all real user databases and client configuration paths.
 
 ### Slice 1D — Domain and application skeleton
 
