@@ -1,0 +1,69 @@
+// The schema is the only handwritten contract source in this spike.
+typify::import_types!(schema = "../contract.schema.json");
+
+#[cfg(test)]
+mod tests {
+    use super::ContractEnvelope;
+    use serde_json::{json, Value};
+
+    fn valid_operation_event() -> Value {
+        json!({
+            "eventId": "evt-001",
+            "occurredAt": "2026-12-24T00:00:00.000Z",
+            "subject": null,
+            "payload": {
+                "kind": "operation.updated",
+                "operationId": "op-001",
+                "status": "running",
+                "message": null,
+                "details": {
+                    "attempt": 2,
+                    "phase": "discovery",
+                    "nested": { "safe": true }
+                }
+            },
+            "metadata": {
+                "origin": "desktop",
+                "correlation": "corr-001"
+            }
+        })
+    }
+
+    #[test]
+    fn generated_rust_type_deserializes_event_union_and_maps() {
+        let input = valid_operation_event();
+        let parsed: ContractEnvelope =
+            serde_json::from_value(input.clone()).expect("generated DTO should deserialize");
+        let serialized = serde_json::to_value(parsed).expect("generated DTO should serialize");
+
+        assert_eq!(serialized["eventId"], input["eventId"]);
+        assert_eq!(serialized["payload"]["kind"], "operation.updated");
+        assert_eq!(serialized["payload"]["details"]["attempt"], 2);
+        assert_eq!(serialized["metadata"]["origin"], "desktop");
+    }
+
+    #[test]
+    fn generated_rust_type_deserializes_second_union_variant() {
+        let input = json!({
+            "eventId": "evt-002",
+            "occurredAt": "2026-12-24T00:00:01.000Z",
+            "payload": {
+                "kind": "gateway.request_completed",
+                "traceId": "trace-001",
+                "durationMs": 125,
+                "usage": {
+                    "inputTokens": 100,
+                    "outputTokens": 25,
+                    "totalTokens": 125
+                }
+            }
+        });
+
+        let parsed: ContractEnvelope =
+            serde_json::from_value(input).expect("second generated enum variant should deserialize");
+        let serialized = serde_json::to_value(parsed).expect("generated DTO should serialize");
+
+        assert_eq!(serialized["payload"]["kind"], "gateway.request_completed");
+        assert_eq!(serialized["payload"]["usage"]["totalTokens"], 125);
+    }
+}
