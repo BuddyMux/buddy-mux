@@ -4,7 +4,7 @@
 
 ## 必读目标文档
 
-先完整阅读 `docs/refactor/buddymux-v3-blueprint-1.2/README.md`、`ADR-INDEX.md`、`ADR-DECISION-LOG.md`、`REVIEW-RESOLUTION.md`、`adr/ADR-001` 至 `adr/ADR-011` 以及 `01`–`08` 全部文件。所有路径均相对于仓库根目录。以当前主分支中的 Review Revision 1.2.1 为目标基线：Accepted ADR 和 01–08 的一致规则必须遵守；ADR 中标记 Deferred 的项目保持后置。`ADR-DECISION-LOG.md` 中列出的产品决定已经确认，不得重新标记为待确认或自行替换；只有文档明确标注为 Deferred、尚未决策或存在冲突的事项，才列入 Unknowns / Questions，并说明证据。
+先完整阅读 `docs/refactor/buddymux-v3-blueprint-1.2/README.md`、`ADR-INDEX.md`、`ADR-DECISION-LOG.md`、`REVIEW-RESOLUTION.md`、`adr/ADR-001` 至 `adr/ADR-011` 以及 `01`–`08` 全部文件。所有路径均相对于仓库根目录。以当前冻结的 Frozen Blueprint Baseline 1.2.2 为目标基线（产品与架构决定以 Review Revision 1.2.1 为主体，路线图和审计入口包含 PR #2 的一致性修订）：Accepted ADR 和 01–08 的一致规则必须遵守；ADR 中标记 Deferred 的项目保持后置。`ADR-DECISION-LOG.md` 中列出的产品决定已经确认，不得重新标记为待确认或自行替换；只有文档明确标注为 Deferred、尚未决策或存在冲突的事项，才列入 Unknowns / Questions，并说明证据。
 
 ## 工作规则
 
