@@ -28,8 +28,10 @@ The frozen baseline covers:
 
 ## Change control
 
-The legacy repository implementation is evidence for the subsequent asset audit, not authority over the target design. The read-only audit may classify assets as Adopt / Wrap / Rewrite / Drop but may not rewrite this frozen baseline. Any proposed target-design change must be submitted separately as a Design Change Proposal and/or ADR revision and approved by the product/architecture owner before adoption.
+The legacy repository implementation is evidence for the completed asset audit, not authority over the target design. The audit report is retained at `docs/migration/CURRENT-STATE-ASSET-AUDIT.md`; the historical audit prompt is archived under `docs/migration/archive/`. Neither is an implementation instruction or a source of V3 architecture decisions.
+
+Any proposed target-design change must be submitted separately as a Design Change Proposal and/or ADR revision and approved by the product/architecture owner before adoption.
 
 ## Next step
 
-Run the read-only current-state asset audit described in `LOCAL-AGENT-AUDIT-PROMPT.md`. The audit report is the only permitted file change during that audit; implementation, data migration, automated repair and client configuration changes are prohibited in that phase.
+Proceed with **Engineering Phase 1 — Foundation & Domain Skeleton** according to `docs/engineering/DEVELOPMENT-GUIDE.md` and roadmap Section 4. The first implementation gate is the ADR-009 IPC contract tool spike. The legacy asset audit is complete and must not be restarted as the next milestone.
