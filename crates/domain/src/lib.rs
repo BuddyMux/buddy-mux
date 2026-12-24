@@ -16,7 +16,6 @@ pub mod revision;
 pub use error::DomainError;
 pub use identity::EntityId;
 pub use operation::{
-    CancelRequestResult, Operation, OperationAction, OperationStatus,
-    ReconciliationOutcome,
+    CancelRequestResult, Operation, OperationAction, OperationStatus, ReconciliationOutcome,
 };
 pub use revision::Revision;
