@@ -4,10 +4,10 @@ This is the intended initial layout. It separates responsibilities without pre-c
 
 | Path | Responsibility |
 |---|---|
-| `docs/blueprint/v3/` | Complete frozen product, UX, architecture, domain, API/IPC, state-machine, security, roadmap and ADR documentation |
-| `docs/migration/` | Read-only legacy asset audit and future import design |
-| `docs/engineering/` | Development conventions, repository structure and engineering plans |
-| `contracts/` | Future single source of truth for cross-language contracts; exact schema/generation tool remains a technical spike under ADR-009 |
+| `docs/blueprint/v3/` | Frozen product, UX, architecture, domain, API/IPC, state-machine, security, roadmap and ADR baseline |
+| `docs/migration/` | Completed read-only legacy asset audit and future explicitly approved import design |
+| `docs/engineering/` | Active engineering guide, project structure, spike records and engineering decisions |
+| `contracts/` | Independent source of truth for cross-language IPC contracts; exact schema / generation tool is selected only after the ADR-009 spike |
 | `apps/desktop/ui/` | Vue + TypeScript presentation layer |
 | `apps/desktop/src-tauri/` | Tauri Host, IPC registration and application bootstrap |
 | `crates/domain/` | Pure domain entities, invariants and state transitions |
@@ -20,4 +20,4 @@ This is the intended initial layout. It separates responsibilities without pre-c
 | `tests/fixtures/` | Deterministic test fixtures; never real user data |
 | `scripts/` | Development isolation, checks and release tooling |
 
-The directories are documentation placeholders at this stage. Crate boundaries may be adjusted after dependency spikes, but Domain dependency rules and the product-level module boundaries are not optional.
+**Important:** this table is a responsibility map, not proof that these projects or crates have been bootstrapped. Directory README files are orientation placeholders only. The Cargo workspace, frontend package, dependency graph and actual test harness are created in Phase 1 after the ADR-009 tool spike.
