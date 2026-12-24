@@ -41,13 +41,13 @@ flowchart TD
 - 对 ADR-004 的快照发布、revocation journal、启动恢复与并发锁做设计走查。
 - 对 ADR-006 的 Chat Completions / SSE / Tool Call delta / Cancellation 建立协议测试向量。
 - 对 ADR-008 的文件锁、同目录原子替换、fsync、崩溃协调做 macOS 实验。
-- 分别锁定并记录首个 Preview 的 WorkBuddy 与 CodeBuddy Edition / Build / Config Target；只有通过实测的范围才列为支持。
+- 确定 WorkBuddy 与 CodeBuddy 的候选 Edition / Build / Config Target，并建立两套独立验收记录模板；此阶段不把计划版本标记为已支持，真实客户端端到端验证在阶段 5 完成。
 - 为 IPC 契约生成工具做小型技术 Spike；不得改变 ADR-009 的契约语义。
 
 ### 验收
 
 - ADR-001 至 ADR-011 状态、范围和跨文档不变量一致。
-- 已确认产品决定落实到 ADR 与契约；WorkBuddy / CodeBuddy 的 Preview Edition / Build / Config Target 分别实测并记录。
+- 已确认产品决定落实到 ADR 与契约；WorkBuddy / CodeBuddy 的候选 Edition / Build / Config Target 与独立测试方案已确定。真实兼容结论以阶段 5 的实测记录为准。
 - SQLite 凭据事务/权限与备份告知、Revocation Journal、SSE / Tool Call delta、文件原子替换和崩溃协调的技术 Spike 通过。
 - Local Gateway Key 与 Upstream Credential 的边界明确；含 Gateway Key 的目标备份按 ADR-008 的敏感文件策略验证，且恢复限制清晰提示。
 - 首发支持清单可以逐项测试，不用“兼容大多数”表达。
@@ -157,7 +157,7 @@ flowchart TD
 ### 工作项
 
 - Client Adapter interface 与能力矩阵。
-- 第一个 Client Adapter、明确 Edition/Path Preset。
+- 先完成一个 Client Adapter 的最小垂直切片，再完成第二个 Adapter；WorkBuddy 与 CodeBuddy 各自锁定 Edition / Path Preset / Config Target，不共享未经验证的兼容结论。
 - Installation 与 Config Target 分离；Client Route Assignment 持久化。
 - 目标检测与用户确认，Adapter 定义文件所有权/托管范围和安全合并规则。
 - Config Plan、Diff Preview、fingerprint、Sync Journal、backup、atomic write、post-write verification、Receipt。
@@ -275,8 +275,8 @@ flowchart TD
 - **M1 — Domain Ready**：Source / Credential / Catalog 关系正确。
 - **M2 — Gateway Ready**：一条真实模型请求端到端成功。
 - **M3 — Routing Ready**：候选凭证与模型访问约束生效。
-- **M4 — Client Sync Ready**：一个真实客户端配置安全写入并可恢复。
-- **M5 — V3 Preview**：概览、模型、路由、客户端和 Activity 使用真实数据完成核心体验。
+- **M4 — Client Sync Ready**：至少一个真实客户端配置安全写入并可恢复，证明 Sync 事务链路成立；这不代表 Preview 客户端覆盖已完成。
+- **M5 — V3 Preview**：概览、模型、路由、客户端和 Activity 使用真实数据完成核心体验；WorkBuddy 与 CodeBuddy 两个独立 Config Target 均完成各自真实客户端验收。
 - **M6 — Stable Candidate**：迁移、兼容、安全、恢复与发布门槛通过。
 
 
