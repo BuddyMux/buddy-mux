@@ -23,7 +23,9 @@ Runs for pull requests targeting `main` and pushes to `main`, only when one or m
 
 It does **not** run for ordinary Markdown / README / blueprint-only changes.
 
-Checks: dependency boundary, Vue type-check and Vite build, Rust formatting, workspace tests, Clippy and Cargo check. macOS is used because the desktop Host is a Tauri application and this is the platform currently used for native-host validation.
+Checks: dependency boundary, Vue type-check and Vite build, Rust formatting, workspace tests, Clippy and Cargo check.
+
+Routine Foundation checks use `ubuntu-latest` and install the official Tauri Linux development dependencies (WebKitGTK 4.1, AppIndicator, OpenSSL, librsvg and build tools). This avoids reserving macOS runners for ordinary PR compilation. It verifies the workspace and Tauri Host compile for Linux. macOS-specific application packaging is a separate manual gate; a prior macOS Foundation run already compiled the initial Host successfully.
 
 ### ADR-009 Contract Tool Spike
 
@@ -62,6 +64,7 @@ Official references:
 - [GitHub Actions billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage)
 - [Workflow syntax: paths filters and concurrency](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
 - [Control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+- [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ## Current limitations
 
