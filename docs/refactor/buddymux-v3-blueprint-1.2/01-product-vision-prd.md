@@ -1,7 +1,7 @@
 # BuddyMux V3 — Product Vision & PRD
 
 > 文档性质：全新目标产品定义（Greenfield Product Spec）  
-> 状态：V3 设计基线 / 待产品验收  
+> 状态：Frozen — V3 Blueprint Baseline 1.2.2（产品负责人于 2026-12-24 确认冻结）  
 > 原则：本文件不以任何现有代码、历史页面、数据库结构或旧架构为设计约束。
 
 ## 1. 产品定义
