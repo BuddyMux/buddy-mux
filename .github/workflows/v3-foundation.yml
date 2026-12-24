@@ -1,10 +1,27 @@
 name: V3 Foundation
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "crates/**"
+      - "apps/desktop/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - "scripts/check-dependency-boundaries.mjs"
+      - "contracts/ipc/**"
+      - "contracts/schemas/**"
+      - ".github/workflows/v3-foundation.yml"
   push:
     branches:
-      - "v3/workspace-foundation-bootstrap"
-      - "v3/mainline-promotion"
+      - main
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -17,24 +34,14 @@ on:
       - "pnpm-lock.yaml"
       - ".npmrc"
       - "scripts/check-dependency-boundaries.mjs"
-      - "docs/engineering/WORKSPACE-BOOTSTRAP.md"
-      - ".github/workflows/v3-foundation.yml"
-  pull_request:
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - "rustfmt.toml"
-      - "crates/**"
-      - "apps/desktop/**"
-      - "package.json"
-      - "pnpm-workspace.yaml"
-      - "pnpm-lock.yaml"
-      - ".npmrc"
-      - "scripts/check-dependency-boundaries.mjs"
-      - "docs/engineering/WORKSPACE-BOOTSTRAP.md"
+      - "contracts/ipc/**"
+      - "contracts/schemas/**"
       - ".github/workflows/v3-foundation.yml"
   workflow_dispatch:
+
+concurrency:
+  group: v3-foundation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -42,9 +49,34 @@ permissions:
 jobs:
   foundation:
     name: Workspace, Vue and Tauri host checks
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    outputs:
+      lockfiles_missing: ${{ steps.lockfile-state.outputs.missing }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check whether workspace lockfiles already exist
+        id: lockfile-state
+        run: |
+          if [ -s Cargo.lock ] && [ -s pnpm-lock.yaml ]; then
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Tauri Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
 
       - uses: actions/setup-node@v4
         with:
@@ -56,8 +88,25 @@ jobs:
           corepack prepare pnpm@10.28.1 --activate
           pnpm --version
 
-      - name: Install frontend dependencies and create the initial lockfile
-        run: pnpm install --no-frozen-lockfile
+      - name: Resolve pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('apps/desktop/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Install frontend dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
 
       - name: Verify the Vue / TypeScript project
         run: |
@@ -65,22 +114,93 @@ jobs:
           pnpm typecheck
           pnpm build
 
-      - name: Generate the Cargo lockfile
-        run: cargo generate-lockfile
+      - name: Cache Cargo registry and build output
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'crates/**/Cargo.toml', 'apps/desktop/src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
-      - name: Verify Rust formatting and workspace tests
+      - name: Generate Cargo lockfile when bootstrapping
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+
+      - name: Verify Rust formatting, tests, lint and workspace compilation
         run: |
           cargo fmt --all -- --check
           cargo test --workspace --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo check --workspace --locked
 
-      - name: Publish generated lockfiles for review and commit
+      - name: Publish generated lockfiles for review
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: v3-foundation-lockfiles
           path: |
             Cargo.lock
             pnpm-lock.yaml
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
+
+  bootstrap-lockfiles-pr:
+    name: Open a PR for generated workspace lockfiles
+    needs: foundation
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.foundation.result == 'success' &&
+      needs.foundation.outputs.lockfiles_missing == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the lockfiles validated by Foundation
+        uses: actions/download-artifact@v4
+        with:
+          name: v3-foundation-lockfiles
+          path: generated-lockfiles
+
+      - name: Create a lockfile-only pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="chore/v3-workspace-lockfiles"
+
+          if [ "$(gh pr list --head "$branch" --state open --json number --jq 'length')" -gt 0 ]; then
+            echo "An open workspace lockfile PR already exists."
+            exit 0
+          fi
+
+          test -s generated-lockfiles/Cargo.lock
+          test -s generated-lockfiles/pnpm-lock.yaml
+
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "The lockfile automation branch already exists; refusing to overwrite it."
+            exit 1
+          fi
+
+          cp generated-lockfiles/Cargo.lock Cargo.lock
+          cp generated-lockfiles/pnpm-lock.yaml pnpm-lock.yaml
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add Cargo.lock pnpm-lock.yaml
+          git commit -m "build: add generated workspace lockfiles"
+          git push --set-upstream origin "$branch"
+
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "build: add generated workspace lockfiles" \
+            --body "Adds the Cargo and pnpm lockfiles generated by a successful V3 Foundation run on main. The exact generated files were used by the successful dependency installation, Rust workspace tests, Clippy, Cargo check, and Vue build in that run. Once this PR is merged, the Foundation workflow will verify frozen-lockfile installation on main."

@@ -2,10 +2,21 @@ name: ADR-009 Contract Tool Spike
 
 on:
   pull_request:
+    branches:
+      - main
     paths:
-      - "contracts/spikes/adr-009/**"
+      - "contracts/spikes/adr-009/contract.schema.json"
+      - "contracts/spikes/adr-009/package.json"
+      - "contracts/spikes/adr-009/*.mjs"
+      - "contracts/spikes/adr-009/*.ts"
+      - "contracts/spikes/adr-009/rust/Cargo.toml"
+      - "contracts/spikes/adr-009/rust/src/**/*.rs"
       - ".github/workflows/adr-009-contract-spike.yml"
   workflow_dispatch:
+
+concurrency:
+  group: adr-009-spike-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
