@@ -8,9 +8,10 @@
   },
   "scripts": {
     "generate:ts": "json2ts -i contract.schema.json -o generated/contract.d.ts",
+    "check:determinism": "node check-determinism.mjs",
     "test:schema": "node test-schema.mjs",
     "typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler typecheck.ts generated/contract.d.ts",
-    "test": "npm run generate:ts && npm run test:schema && npm run typecheck"
+    "test": "npm run generate:ts && npm run check:determinism && npm run test:schema && npm run typecheck"
   },
   "devDependencies": {
     "ajv": "8.20.0",
