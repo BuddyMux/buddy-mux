@@ -29,6 +29,12 @@ mod tests {
         })
     }
 
+    fn contract_validator() -> jsonschema::Validator {
+        let schema: Value = serde_json::from_str(include_str!("../../contract.schema.json"))
+            .expect("contract schema JSON should parse");
+        jsonschema::validator_for(&schema).expect("contract schema should compile")
+    }
+
     #[test]
     fn generated_rust_type_deserializes_event_union_and_maps() {
         let input = valid_operation_event();
@@ -110,14 +116,36 @@ mod tests {
         let mut input = valid_operation_event();
         input["payload"]["percentage"] = json!(7);
 
-        // The schema allows only 1..=6. Typify's Rust representation may
-        // encode the integer storage width but not the schema's exact maximum.
-        // This test proves that schema validation still belongs in runtime code.
+        // The schema allows only 1..=6. Typify's Rust representation does not
+        // enforce the schema's exact numeric maximum.
         let parsed: ContractEnvelope =
             serde_json::from_value(input).expect("generated DTO may accept a value above maximum");
         let serialized = serde_json::to_value(parsed).expect("generated DTO should serialize");
 
         assert_eq!(serialized["payload"]["percentage"], 7);
+    }
+
+    #[test]
+    fn rust_schema_validator_enforces_constraints_not_encoded_by_generated_types() {
+        let validator = contract_validator();
+
+        let mut valid = valid_operation_event();
+        valid["payload"]["percentage"] = json!(6);
+        assert!(validator.is_valid(&valid), "maximum allowed value should pass");
+
+        let mut above_maximum = valid_operation_event();
+        above_maximum["payload"]["percentage"] = json!(7);
+        assert!(
+            !validator.is_valid(&above_maximum),
+            "the canonical schema validator must reject values above maximum"
+        );
+
+        let mut invalid_date = valid_operation_event();
+        invalid_date["occurredAt"] = json!("not-a-date");
+        assert!(
+            !validator.is_valid(&invalid_date),
+            "the canonical schema validator must enforce date-time format"
+        );
     }
 
     #[test]
