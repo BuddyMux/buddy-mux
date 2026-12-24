@@ -222,7 +222,7 @@ V3 必须支持以下入口，不能要求用户先拥有系统预置的模型�
 首次请求策略：
 
 - `verified`：满足其他路由约束后可发布。
-- `discovered / untested`：只有用户明确选择该候选并确认可能产生上游费用，Route Candidate 才可启用 `allow_unverified_first_call`。
+- `discovered / untested`：只有用户明确选择该候选并确认可能产生上游费用，Route Candidate 才可启用 `allow_unverified_once`。
 - `manual / untested`：同样必须显式确认；不能仅因手工录入就推断模型存在或账户有权访问。
 - 首次真实请求是正常用户请求，不是后台探测。成功后记录调用验证证据；明确鉴权/模型拒绝则阻止该凭证继续作为新请求候选；限流、超时等暂态失败只记录暂态错误，不推断永久无权。
 - 独立的“测试模型”操作也必须由用户主动触发，清楚提示可能计费，并限定 Source、Credential 和 Model。

@@ -157,7 +157,7 @@ interface RouteCandidateView {
 - `routing.reorderCandidates(policyId, orderedCandidateIds, expectedRevision)`
 - `routing.updatePolicy(policyId, patch, expectedRevision)`
 - `routing.validatePolicy(policyId)`
-- `routing.authorizeFirstUse(candidateId, consentNoticeVersion, expectedRouteRevision)` → `FirstUseAuthorizationRef`：显示潜在费用/未验证提示后显式授权一次真实客户端调用；绑定当前 Source / Credential revisions，不能重复消费。
+- `routing.authorizeFirstUse(candidateId, feeConsent: { confirmed: true, noticeVersion }, expectedRouteRevision)` → `FirstUseAuthorizationRef`：显示潜在费用/未验证提示后显式授权一次真实客户端调用；绑定当前 Source / Credential revisions，不能重复消费。
 - `routing.publishPolicy(policyId, expectedRevision)` — 显式发布入口；运行中有效配置的常规保存也会后台自动尝试应用。
 - `routing.disablePolicy(policyId, expectedRevision)`
 
@@ -331,7 +331,7 @@ type FirstUseAuthorizationRef = {
 };
 ```
 
-`routing.authorizeFirstUse` 必须展示并记录费用提示版本、目标模型、上游来源、Credential 掩码标识及当前修订。Gateway 在首次上游调用前原子消费；一个授权只覆盖一个 Candidate 的一次上游请求尝试，不允许在超时、限流或取消后自动复用。显式 `credential.testModelAccess` 成功则建立当前修订的调用证据，不需要后续首次请求授权。
+`routing.authorizeFirstUse` 必须接收并校验 `feeConsent.confirmed === true` 与费用提示版本，展示并记录目标模型、上游来源、Credential 掩码标识及当前修订。Gateway 在首次上游调用前原子消费；一个授权只覆盖一个 Candidate 的一次上游请求尝试，不允许在超时、限流或取消后自动复用。显式 `credential.testModelAccess` 成功则建立当前修订的调用证据，不需要后续首次请求授权。
 
 
 ### 13.2 Source 与 Credential 补充 Query / Command

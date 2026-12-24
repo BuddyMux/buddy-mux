@@ -29,8 +29,8 @@
 - Credential 用户意图：enabled / disabled / revocation_pending。
 - 鉴权健康：unknown / healthy / invalid / transient_error。
 - 目录发现事实：last_seen_run、last_seen_at、complete_run_not_seen。
-- 模型调用验证：unknown / discovered / verified / denied / transient_failure。
-- 证据版本：credential_revision、source_connection_revision、auth_profile_revision、driver_contract_version、tested_at、expires_at。
+- 模型调用验证：untested / succeeded / denied / transient_failure。目录是否发现模型由独立的发现事实表达，不混入调用验证状态。
+- 证据版本与时间：credential_revision、source_connection_revision、auth_profile_revision、driver_contract_version、discovered_at、last_access_tested_at、可选 revalidation_suggested_at。访问证据新鲜度由当前修订与提示阈值计算；不使用硬性 expires_at。单次首次调用授权自己的 expires_at 仍保留。
 
 某个 Key 的发现或验证结果不得推断给同 Provider 的其他 Key。
 
@@ -41,7 +41,7 @@
 - 401/明确无效凭证、403/明确模型拒绝等确定性拒绝单独记录；429、超时、连接错误作为暂态失败，不推断永久无权。
 - Credential Secret 轮换、Source Base URL / 认证配置变更、影响鉴权身份的协议配置变更，会使旧访问证据失效；只改显示名不失效。
 - 发现与调用验证证据必须记录发生时间；UI 可显示新鲜度提示和建议重新验证时间。初始展示阈值可按 24 小时（发现）与 30 天（调用验证）提示，但不是可用性硬门槛。
-- 证据经过展示阈值后标记为 `stale` / “建议重新验证”，保留历史；单凭时间经过不得阻断新请求、撤销已发布 Route 或令运行中 Route 不可用。只有 Credential、Source 端点、认证身份或影响请求语义的关键协议配置变化，才使相关证据立即失效并要求重新验证。过期提示不得后台隐式发起付费请求。
+- 证据经过展示阈值后标记为 `revalidation_suggested` / “建议重新验证”，保留历史；单凭时间经过不得阻断新请求、撤销已发布 Route 或令运行中 Route 不可用。只有 Credential、Source 端点、认证身份或影响请求语义的关键协议配置修订变化，才使相关证据标记为 `invalidated_by_revision` 并要求重新验证。过期提示不得后台隐式发起付费请求。
 - Provider Model 的能力元数据必须有 provenance。Primary-only 路由只投影其实际候选的能力；未来多候选策略投影所有可选候选能力的交集，不得取并集。
 
 首发 `primary_only` 必须恰好有一个启用的 Primary Candidate；禁用、删除或失去访问资格后 Route 立即变为 blocked，不自动寻找别的 Key。

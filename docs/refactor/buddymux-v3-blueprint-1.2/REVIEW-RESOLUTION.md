@@ -1,6 +1,6 @@
 # BuddyMux V3 — Blueprint Review Resolution
 
-> 版本：Review Revision 1.2（追加 ADR 决策）。
+> 版本：Review Revision 1.2.1（基于 1.2 的一致性修订）。
 > 目的：记录评审意见如何转化为目标蓝图规则；不代表旧代码资产评估已开始。
 
 ## 1. 总体结论
@@ -78,3 +78,17 @@ ADR 将评审中尚未明确的规则具体化为可测试的实现约束。已�
 - 完成本次蓝图复审后，方可运行 `LOCAL-AGENT-AUDIT-PROMPT.md` 对旧代码做只读资产评估。
 
 **资产评估只能决定 Adopt / Wrap / Rewrite / Drop，不得自动改变本目标蓝图。** 任何建议修改目标设计的发现必须单独提交 Design Change Proposal，经批准后修改蓝图。
+
+
+## 8. Review Revision 1.2.1 — 一致性修订
+
+本次修订基于 commit `e0995581bc7d07294c57e4d93c5e1c561dce7e3b`，不改变产品已确认的决策：
+
+- 首次调用策略统一使用 `allow_unverified_once`；移除 PRD 中孤立的 `allow_unverified_first_call` 命名。
+- `routing.authorizeFirstUse` 显式接收 `feeConsent.confirmed` 与 `noticeVersion`，与管理侧模型测试的费用确认契约一致。
+- 访问证据的时间阈值只产生 `revalidation_suggested`；只有依赖修订变化才产生 `invalidated_by_revision`。时间经过不阻断路由。
+- Preview 对 WorkBuddy 与 CodeBuddy 使用两个独立 Config Target，分别验证、分别记录，不用一个目标的结果推断另一个目标。
+- ADR-005 文件名改为 `ADR-005-local-sqlite-credential-storage.md`，与其已接受的 SQLite 决策一致。
+- 补充 WAL 模式下的数据库一致性备份、恢复完整性检查，以及历史备份可能保留已轮换/删除凭据的提示。
+
+本次仅修改文档；不代表源码实现、实机客户端兼容或备份恢复测试已经完成。

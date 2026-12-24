@@ -289,8 +289,8 @@ flowchart TD
 - 协议：下游 Local Gateway `/v1/chat/completions`，上游 OpenAI Chat Completions Driver。
 - 数据场景：一个 Source、两把独立 Credential；分别发现/访问不同模型，证明凭证隔离。
 - 路由：单一 Primary；无透明自动 Fallback。
-- 客户端：一个 Config Target，持久化 Assignment，安全 Preview / Apply / Restore。
-- 验收：真实 WorkBuddy 端到端调用；非流式、SSE、工具调用增量、取消、错误/中断、用量字段和运行追踪。
+- 客户端：WorkBuddy 与 CodeBuddy 各一个 Config Target（两个独立 Target），分别持久化 Assignment 并执行安全 Preview / Apply / Restore。
+- 验收：WorkBuddy 与 CodeBuddy 各自完成真实端到端调用；每个客户端分别覆盖非流式、SSE、工具调用增量、取消、错误/中断、用量字段和运行追踪。
 
 此范围是首个技术预览，不是 V3 最终产品范围。正式替代版本必须单独定义支持矩阵、旧用户数据和配置导入、客户端兼容、签名安装、应用内更新与回滚。不能因预览版范围窄而默默删除现有用户依赖；也不能因旧版曾声称支持某功能就未经复测地承诺 V3 兼容。
 
