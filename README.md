@@ -9,7 +9,8 @@
 1. Read [Repository Instructions](AGENTS.md) before making changes.
 2. Read the [V3 blueprint index](docs/blueprint/v3/README.md), then the relevant numbered specification and Accepted ADRs.
 3. Follow the [V3 Engineering Guide](docs/engineering/DEVELOPMENT-GUIDE.md) for the active phase, technical spikes and implementation gates.
-4. Use the [legacy asset audit](docs/migration/CURRENT-STATE-ASSET-AUDIT.md) only when a specific legacy engineering question requires evidence.
+4. Read the [CI policy](docs/engineering/CI-POLICY.md) to understand which changes trigger automated checks.
+5. Use the [legacy asset audit](docs/migration/CURRENT-STATE-ASSET-AUDIT.md) only when a specific legacy engineering question requires evidence.
 
 Useful baseline documents:
 
@@ -31,4 +32,4 @@ Useful baseline documents:
 
 ## Current implementation state
 
-The repository currently contains the frozen design baseline, a read-only legacy asset audit and engineering guidance. It does **not** claim that V3 runtime code, database migrations, client adapters, or real-client compatibility have been implemented. The active stage is Engineering Phase 1 — Foundation & Domain Skeleton.
+The repository now has the initial Rust workspace, Tauri Host and Vue desktop shell. It does **not** yet have implemented Source, Credential, Routing, Gateway, SQLite or client-adapter behavior, nor real-client compatibility evidence. The active stage remains Engineering Phase 1 — Foundation & Domain Skeleton.
