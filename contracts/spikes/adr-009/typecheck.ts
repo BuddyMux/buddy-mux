@@ -14,6 +14,17 @@ const operationEvent: ContractEnvelope = {
   metadata: { origin: "desktop" }
 };
 
+const objectSubjectEvent: ContractEnvelope = {
+  eventId: "evt-object-subject",
+  occurredAt: "2026-12-24T00:00:00.000Z",
+  subject: { type: "route", id: "route-001" },
+  payload: {
+    kind: "operation.updated",
+    operationId: "op-001",
+    status: "running"
+  }
+};
+
 const requestEvent: ContractEnvelope = {
   eventId: "evt-002",
   occurredAt: "2026-12-24T00:00:01.000Z",
@@ -46,4 +57,4 @@ const missingEventId: ContractEnvelope = {
   }
 };
 
-void [operationEvent, requestEvent, badStatus, missingEventId];
+void [operationEvent, objectSubjectEvent, requestEvent, badStatus, missingEventId];
