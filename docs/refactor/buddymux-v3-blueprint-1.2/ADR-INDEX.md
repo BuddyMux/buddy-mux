@@ -17,7 +17,7 @@
 | [002](adr/ADR-002-model-identity-and-access-evidence.md) | 模型身份、显式归一化与访问证据 | Accepted |
 | [003](adr/ADR-003-first-use-verification-and-explicit-consent.md) | 未验证模型首次调用与明确授权 | Accepted |
 | [004](adr/ADR-004-runtime-revisions-and-credential-revocation.md) | Gateway 运行版本与凭证撤销闸门 | Accepted |
-| [005](adr/ADR-005-operating-system-secret-storage.md) | 本机 SQLite 凭据存储与备份保护 | Accepted（个人本机桌面端） |
+| [005](adr/ADR-005-local-sqlite-credential-storage.md) | 本机 SQLite 凭据存储与备份保护 | Accepted（个人本机桌面端） |
 | [006](adr/ADR-006-openai-chat-completions-protocol-profile.md) | 首发 Chat Completions 协议与流式语义 | Accepted（Preview） |
 | [007](adr/ADR-007-client-assignment-and-ownership.md) | 客户端分配与配置归属 | Accepted |
 | [008](adr/ADR-008-config-file-transaction-and-recovery.md) | 配置文件事务与恢复 | Accepted（macOS Preview） |

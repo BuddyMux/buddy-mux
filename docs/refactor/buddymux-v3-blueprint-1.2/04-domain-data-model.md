@@ -55,7 +55,7 @@ BuddyMux 的逻辑模型条目，字段：`id`、可变 `display_name`、可选�
 | 调用事实 | `invocation_state` | untested / succeeded / denied / transient_failure |
 | 用户与凭证控制 | 由 Credential `enabled`、Source `enabled` 决定 | 是否允许新请求使用 |
 | 证据版本 | `source_connection_revision_at_evidence`、`credential_revision_at_evidence` | 证据由哪一版端点和凭证产生 |
-| 时间与提示阈值 | `discovered_at`、`last_invoked_at`、可选 `revalidation_suggested_at` | 事实发生时间与 UI 重新验证提示；提示阈值不决定路由资格 |
+| 时间与提示阈值 | `discovered_at`、`last_access_tested_at`、`last_invoked_at`、可选 `revalidation_suggested_at` | 区分目录发现、显式访问验证、实际调用与 UI 重验提示；提示阈值不决定路由资格 |
 | 来源 | `last_complete_discovery_run_id`、`verification_method` | 发现批次与验证方式 |
 | 访问授权 | 独立 `first_use_authorizations` 记录 | 用户是否明确批准一次未验证的真实请求；是否已消费 |
 
@@ -64,11 +64,11 @@ BuddyMux 的逻辑模型条目，字段：`id`、可变 `display_name`、可选�
 规则：
 - `/models` 发现仅建立 `discovery_state=discovered`，不自动变成 `invocation_state=succeeded`。
 - 模型验证成功必须绑定具体 Credential、Provider Model、Source Revision、Credential Revision、验证方式和时间。
-- 密钥轮换、端点/协议变更使旧证据过期；显示名修改不影响证据。
+- 密钥轮换、端点/认证身份/关键协议配置修订变化使旧证据标记为 `invalidated_by_revision`；单纯经过 24 小时/30 天提示阈值只标记 `revalidation_suggested`；显示名修改不影响证据。
 - 迟到的 Discovery Run 若捕获版本与当前版本不一致，只能作为历史结果，不得恢复当前访问资格。
 - 超时、限流、取消等暂态失败不等价于永久无权；它只更新调用健康事实，不把模型标记为 denied。显式鉴权拒绝或明确模型不存在可记录 `denied`；后续模型列表再次出现不能清除拒绝，必须由用户显式发起新的模型访问验证。
 - 只有成功且完整的 Discovery Run 才能把模型标记为 `absent_from_latest_complete_run`。这不删除历史 Provider Model、Credential Access 或调用证据。未完整的发现任务不得推断 absent。
-- UI 显示发现/验证时间，并可按发现 24 小时、调用验证 30 天作为提示阈值展示“较久未验证/建议重验”；阈值到期不改变调用资格，不阻断新请求或运行中 Route。Credential、Source 端点、认证身份或关键协议配置修订变化时，相关证据立即 stale 并须重新验证。不得因提示阈值到期后台发起付费重验。
+- UI 显示发现/验证时间，并可按发现 24 小时、调用验证 30 天作为提示阈值展示“较久未验证/建议重验”；阈值到期不改变调用资格，不阻断新请求或运行中 Route。Credential、Source 端点、认证身份或关键协议配置修订变化时，相关证据立即标记为 `invalidated_by_revision` 并须重新验证。不得因提示阈值到期后台发起付费重验。
 
 ### 2.8 Capability Evidence
 
@@ -174,7 +174,7 @@ erDiagram
 | `provider_models` | unique(source_id, upstream_model_id)；origin index |
 | `unified_models` | display name 非唯一；canonical ID 稳定 |
 | `model_bindings` | unique(provider_model_id)（首版） |
-| `credential_access` | unique(credential_id, provider_model_id)；evidence revision/status/valid_until index |
+| `credential_access` | unique(credential_id, provider_model_id)；evidence revision/status/last_access_tested_at/revalidation_suggested_at index |
 | `first_use_authorizations` | credential/provider_model/route/revision tuple + consumed_at index；单次消费不可复用 |
 | `capability_evidence` | unique(provider_model_id, capability_key, source, evidence_version) |
 | `route_policies` | unique(public_model_id) binary/case-sensitive；revision index |
@@ -195,7 +195,7 @@ erDiagram
 3. Route Candidate 的 Credential 必须具备与当前 Source / Credential 修订相匹配的访问证据，或通过显式 `allow_unverified_once` 首次调用策略。
 4. `public_model_id` 必须全局唯一、区分大小写、完整匹配。
 5. `primary_only` Route Policy 必须恰有一个启用 Primary Candidate。
-6. 密钥轮换、端点/协议身份变更使旧访问证据 stale；迟到任务不能复活旧证据。
+6. 密钥轮换、端点/协议身份变更使旧访问证据 `invalidated_by_revision`；迟到任务不能复活旧证据。
 7. Source / Credential 禁用、撤销或轮换后，依赖它们的路由重新计算；旧 Runtime Snapshot 不得继续选择该凭证处理新请求。
 8. Client Route Assignment 持久化用户期望，并引用稳定 Route Policy；目标删除/归档要检查引用。
 9. Config Target 写入基于 Preview 指纹；文件变化使预览失效。
@@ -218,7 +218,7 @@ erDiagram
 ## 7. 禁用、轮换与删除语义
 
 - 禁用 Source / Credential 立即阻止新请求选择它；不必删除历史发现与 Trace。
-- Secret 轮换创建新的 credential revision；旧 Access 证据变 stale，必须重新发现/验证或通过明确首次请求策略。已消费的一次性授权随 revision 变更失效。
+- Secret 轮换创建新的 credential revision；旧 Access 证据变为 `invalidated_by_revision`，必须重新发现/验证或通过明确首次请求策略。已消费的一次性授权随 revision 变更失效。
 - 删除被 Route Candidate 引用的 Credential 前，必须预览影响并先移除/替换引用；不得级联删除路由。
 - 删除 Unified Model 前检查 Model Binding、Route Policy 和 Client Route Assignment。
 - “停止管理 Config Target”与“清理文件中的托管条目”是两种独立操作。
@@ -233,7 +233,7 @@ erDiagram
 - 两把 Credential 发现同一 Provider Model 时只有一个实例、两条 Access 关系。
 - 不同 Source 同名 Provider Model 不自动合并。
 - Candidate 指向 Model Y 的 Credential 不能发布在 Unified Model X 的 Route Policy 下。
-- Secret 轮换后旧发现/验证证据变 stale，迟到的旧 Discovery Run 不能恢复资格。
+- Secret 轮换后旧发现/验证证据变为 `invalidated_by_revision`，迟到的旧 Discovery Run 不能恢复资格。
 - discovered-but-untested 和 manual 模型只有显式确认首次真实请求后才可参与 Primary 路由；单次授权在上游尝试前消费，暂态失败不自动重放。
 - `public_model_id` 区分大小写并且唯一；大小写不同不发生模糊匹配。
 - Client Route Assignment 重启后仍存在，两个 Config Target 可分配不同 Route Policy。

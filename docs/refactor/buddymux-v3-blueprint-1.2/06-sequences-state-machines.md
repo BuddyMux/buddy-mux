@@ -46,7 +46,7 @@ sequenceDiagram
   alt revisions unchanged
     App->>DB: upsert ProviderModels and Access(A)
   else rotated/endpoint changed
-    App->>DB: persist stale historical result only
+    App->>DB: persist invalidated historical result only
   end
   User->>App: Discover using Credential B
   App->>DB: capture source_rev=S3, credential_rev=B2
@@ -297,14 +297,14 @@ stateDiagram-v2
   TransientFailure --> Succeeded: 当前修订的显式调用验证成功
   TransientFailure --> Denied: 后续明确拒绝
   Denied --> Succeeded: 用户显式重新验证且成功
-  Succeeded --> Stale: Source / Credential revision 变化
-  Denied --> Stale: Source / Credential revision 变化
-  TransientFailure --> Stale: Source / Credential revision 变化
-  Stale --> Succeeded: 新修订下显式验证成功
-  Stale --> Denied: 新修订下明确拒绝
+  Succeeded --> InvalidatedByRevision: Source / Credential revision 变化
+  Denied --> InvalidatedByRevision: Source / Credential revision 变化
+  TransientFailure --> InvalidatedByRevision: Source / Credential revision 变化
+  InvalidatedByRevision --> Succeeded: 新修订下显式验证成功
+  InvalidatedByRevision --> Denied: 新修订下明确拒绝
 ```
 
-Discovery 的再次出现不能清除 `Denied`；超时、限流和取消不能被解释为 `Denied`。完整发现批次未返回模型只更新发现维度，不删除调用历史。依赖修订变化使当前证据失效；单纯超过展示阈值只显示 `revalidation_suggested`，不改变调用资格。Source / Credential 禁用是独立硬门，始终阻止新请求。
+Discovery 的再次出现不能清除 `Denied`；超时、限流和取消不能被解释为 `Denied`。完整发现批次未返回模型只更新发现维度，不删除调用历史。依赖修订变化使当前证据标记为 `invalidated_by_revision`；单纯超过展示阈值只显示 `revalidation_suggested`，不改变调用资格。Source / Credential 禁用是独立硬门，始终阻止新请求。
 
 单次首次真实请求授权：
 
