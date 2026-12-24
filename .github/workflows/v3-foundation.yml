@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "v3/workspace-foundation-bootstrap"
+      - "v3/mainline-promotion"
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
