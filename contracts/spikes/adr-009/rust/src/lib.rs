@@ -93,6 +93,19 @@ mod tests {
     }
 
     #[test]
+    fn generated_nullable_union_preserves_non_null_object_variant() {
+        let mut input = valid_operation_event();
+        input["subject"] = json!({ "type": "route", "id": "route-001" });
+
+        let parsed: ContractEnvelope =
+            serde_json::from_value(input.clone()).expect("object variant should deserialize");
+        let serialized = serde_json::to_value(parsed).expect("object variant should serialize");
+
+        assert_eq!(serialized["subject"]["type"], "route");
+        assert_eq!(serialized["subject"]["id"], "route-001");
+    }
+
+    #[test]
     fn generated_types_do_not_replace_schema_validation() {
         let mut input = valid_operation_event();
         input["payload"]["percentage"] = json!(7);
