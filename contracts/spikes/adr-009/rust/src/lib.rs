@@ -95,15 +95,16 @@ mod tests {
     #[test]
     fn generated_types_do_not_replace_schema_validation() {
         let mut input = valid_operation_event();
-        input["eventId"] = json!("");
+        input["payload"]["percentage"] = json!(7);
 
-        // String in Rust cannot encode JSON Schema's minLength constraint.
-        // The runtime validator remains responsible for rejecting this value.
+        // The schema allows only 1..=6. Typify's Rust representation may
+        // encode the integer storage width but not the schema's exact maximum.
+        // This test proves that schema validation still belongs in runtime code.
         let parsed: ContractEnvelope =
-            serde_json::from_value(input).expect("shape deserialization does not enforce minLength");
+            serde_json::from_value(input).expect("generated DTO may accept a value above maximum");
         let serialized = serde_json::to_value(parsed).expect("generated DTO should serialize");
 
-        assert_eq!(serialized["eventId"], "");
+        assert_eq!(serialized["payload"]["percentage"], 7);
     }
 
     #[test]
