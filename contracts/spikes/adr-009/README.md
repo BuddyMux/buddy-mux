@@ -25,7 +25,7 @@ json-schema-to-typescript provides a CLI (json2ts) and compiles JSON Schema to T
 
 The schema includes:
 - required and optional fields;
-- optional-plus-nullable properties using explicit oneOf null branches;
+- optional-plus-nullable properties modelled through a referenced oneOf type with an explicit null branch;
 - a string enum;
 - a oneOf event payload with literal kind discriminators;
 - nested $ref definitions;
@@ -39,7 +39,7 @@ Tests exercise two event variants, accepted and rejected enum/discriminator valu
 
 1. **JSON Schema is a validation language, not a perfect type-generation language.** Passing this fixture does not prove arbitrary schemas can be mapped. Adopt a deliberately small supported schema subset and reject unsupported constructs in CI.
 2. **Rust type generation is not equivalent to runtime JSON Schema validation.** Typify enforces some constraints through generated Serde code (the string minimum length was observed in CI), but not all constraints necessarily map to the Rust type. The numeric upper-bound fixture demonstrates why the schema validator remains the authoritative runtime check.
-3. **Optional versus nullable semantics depend on schema shape and generator mapping.** The original `type: [object, null]` form collapsed explicit null in the Rust round trip; this fixture uses a `oneOf` with a distinct null branch to test whether the generated representation preserves missing versus null. If the test passes, this becomes a documented supported pattern, not a blanket guarantee for all nullable schemas.
+3. **Optional versus nullable semantics depend on schema shape and generator mapping.** The original inline `type: [object, null]` and inline `oneOf` forms both collapsed explicit null in the Rust round trip. This revision uses a named `$ref` union so the Rust generator can represent the null branch as a standalone enum type. CI must prove whether that preserves missing versus null.
 4. **Open objects and unknown fields must be designed per DTO.** A Rust struct with ignored unknown fields is not equivalent to a TypeScript index signature. Do not rely on generated types alone to preserve unmodeled values across round trips.
 5. **The spike pins direct tool versions but intentionally does not yet introduce production lockfiles or workspace-wide dependency policy.** Those belong to the selected implementation strategy after the experiment.
 
