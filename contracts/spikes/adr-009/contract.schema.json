@@ -10,19 +10,8 @@
     "eventId": { "type": "string", "minLength": 1 },
     "occurredAt": { "type": "string", "format": "date-time" },
     "subject": {
-      "description": "An optional subject reference; explicit null is allowed.",
-      "oneOf": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["type", "id"],
-          "properties": {
-            "type": { "type": "string", "minLength": 1 },
-            "id": { "type": "string", "minLength": 1 }
-          }
-        },
-        { "type": "null" }
-      ]
+      "$ref": "#/definitions/NullableSubject",
+      "description": "An optional subject reference; explicit null is allowed."
     },
     "payload": { "$ref": "#/definitions/EventPayload" },
     "metadata": {
@@ -32,6 +21,23 @@
     }
   },
   "definitions": {
+    "SubjectRef": {
+      "title": "SubjectRef",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "NullableSubject": {
+      "title": "NullableSubject",
+      "oneOf": [
+        { "$ref": "#/definitions/SubjectRef" },
+        { "type": "null" }
+      ]
+    },
     "OperationStatus": {
       "title": "OperationStatus",
       "type": "string",
@@ -58,10 +64,7 @@
         "operationId": { "type": "string", "minLength": 1 },
         "status": { "$ref": "#/definitions/OperationStatus" },
         "message": {
-          "oneOf": [
-            { "type": "string" },
-            { "type": "null" }
-          ]
+          "$ref": "#/definitions/NullableMessage"
         },
         "percentage": {
           "type": "integer",
@@ -75,6 +78,13 @@
           "additionalProperties": {}
         }
       }
+    },
+    "NullableMessage": {
+      "title": "NullableMessage",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "null" }
+      ]
     },
     "RequestCompletedPayload": {
       "title": "RequestCompletedPayload",
