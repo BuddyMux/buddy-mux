@@ -11,13 +11,18 @@
     "occurredAt": { "type": "string", "format": "date-time" },
     "subject": {
       "description": "An optional subject reference; explicit null is allowed.",
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "required": ["type", "id"],
-      "properties": {
-        "type": { "type": "string", "minLength": 1 },
-        "id": { "type": "string", "minLength": 1 }
-      }
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "id"],
+          "properties": {
+            "type": { "type": "string", "minLength": 1 },
+            "id": { "type": "string", "minLength": 1 }
+          }
+        },
+        { "type": "null" }
+      ]
     },
     "payload": { "$ref": "#/definitions/EventPayload" },
     "metadata": {
@@ -52,7 +57,18 @@
         "kind": { "const": "operation.updated" },
         "operationId": { "type": "string", "minLength": 1 },
         "status": { "$ref": "#/definitions/OperationStatus" },
-        "message": { "type": ["string", "null"] },
+        "message": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "percentage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Tiny bounded integer used to probe whether Rust types enforce numeric bounds."
+        },
         "details": {
           "type": "object",
           "description": "Dynamic diagnostic details; values remain JSON-shaped.",
