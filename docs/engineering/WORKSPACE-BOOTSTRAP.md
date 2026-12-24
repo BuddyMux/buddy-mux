@@ -1,12 +1,13 @@
 # V3 Workspace Bootstrap
 
-> Status: initial engineering shell only. This is not a claim that V3 product features are implemented.
+> Status: initial engineering workspace with the first pure Domain Kernel slice. This is not a claim that V3 product features are implemented.
 
 ## Toolchain pinned for the initial shell
 
 | Layer | Version |
 |---|---:|
-| Rust toolchain | 1.100.1 (latest published stable on 2026-12-24) |
+| Rust minimum supported version (MSRV) | 1.92 |
+| Rust toolchain used by CI | 1.100.1 |
 | Rust edition | 2024 |
 | Tauri Rust runtime | 2.13.1 |
 | Tauri CLI | 2.13.1 |
@@ -21,9 +22,7 @@
 
 Versions are exact pins, not floating ranges. TypeScript 7.1.2 was initially evaluated, but the first foundation CI run exposed that the current vue-tsc / Volar dependency chain declares a TypeScript peer range below 7. The project therefore uses the official TypeScript 6 compatibility package through the standard `typescript` dependency alias, rather than disabling strict peer checks or forcing an unsupported compiler into Vue tooling.
 
-Rust 1.101.0 reaches its announced stable date on 2026-12-24, but the initial macOS runner could not download the target toolchain at the time this workflow ran. The pinned toolchain therefore stays on the latest already-published stable release, 1.100.1, until a later deliberate toolchain update.
-
-The CI job generates and uploads the initial pnpm and Cargo lockfiles; those lockfiles must be committed from the successful CI artifact before the workspace is treated as reproducible.
+Rust 1.100.1 is the toolchain pinned for reproducible CI builds. The workspace MSRV is 1.92 because the selected Tauri 2.13.1 / tauri-build 2.8.1 dependency chain declares Rust 1.92 as its minimum. Do not lower `rust-version` without rechecking all target-specific dependencies.
 
 ## Rust dependency direction
 
@@ -47,7 +46,7 @@ More explicitly:
 - Runtime composes Application, Infrastructure and Ports.
 - Tauri Host depends on Runtime and Tauri; Tauri APIs do not leak inward.
 
-The current crates contain only crate-level documentation and the RuntimeAssembly marker. There are no entities, repositories, commands, persistence adapters, network clients or product workflows yet. A Node-based architecture check verifies the declared internal crate dependency graph and guards Domain source against framework / infrastructure imports.
+The Domain crate now contains only the initial pure kernel: opaque `EntityId`, checked one-based `Revision`, and an `Operation` lifecycle aggregate. It has no external dependencies. Application, Ports and Infrastructure remain boundary shells; no repositories, commands, persistence adapters, network clients or product workflows have been implemented. A Node-based architecture check verifies the declared internal crate dependency graph and guards Domain source against framework / infrastructure imports.
 
 ## Frontend shell
 
@@ -59,9 +58,10 @@ The UI is built and type-checked independently of product feature work.
 
 - Production IPC schemas and generated DTOs: ADR-009 production contract inventory and C-01–C-10 resolutions remain open.
 - SQLite, migrations, secret storage, HTTP/Gateway runtime, Provider Drivers and Client Adapters.
+- Operation persistence, Application Operation Manager and event publication ports.
 - UI routing, state management, component systems and product screens.
 - Auto-updater, deep links, shell access and file-system plugins.
-- Signing, bundling and release pipeline.
+- Signing, notarization, distribution and release pipeline.
 
 ## Verification commands
 
@@ -72,7 +72,8 @@ pnpm typecheck
 pnpm build
 cargo fmt --all -- --check
 cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo check --workspace --locked
 ```
 
-The GitHub Actions foundation workflow runs these checks on macOS and publishes the generated lockfiles as an artifact until they are committed.
+The Foundation workflow runs the workspace checks on Ubuntu. The macOS app / DMG packaging smoke test is a separate manual validation gate.
