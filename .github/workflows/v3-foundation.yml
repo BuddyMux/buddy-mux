@@ -1,0 +1,68 @@
+name: V3 Foundation
+
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "crates/**"
+      - "apps/desktop/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - "scripts/check-dependency-boundaries.mjs"
+      - "docs/engineering/WORKSPACE-BOOTSTRAP.md"
+      - ".github/workflows/v3-foundation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    name: Workspace, Vue and Tauri host checks
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.21.1"
+
+      - name: Activate pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+          pnpm --version
+
+      - name: Install frontend dependencies and create the initial lockfile
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Verify the Vue / TypeScript project
+        run: |
+          pnpm check:architecture
+          pnpm typecheck
+          pnpm build
+
+      - name: Generate the Cargo lockfile
+        run: cargo generate-lockfile
+
+      - name: Verify Rust formatting and workspace tests
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo check --workspace --locked
+
+      - name: Publish generated lockfiles for review and commit
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-foundation-lockfiles
+          path: |
+            Cargo.lock
+            pnpm-lock.yaml
+          if-no-files-found: error
+          retention-days: 7
