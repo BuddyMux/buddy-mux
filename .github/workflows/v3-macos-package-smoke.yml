@@ -1,0 +1,79 @@
+name: V3 macOS Package Smoke Test
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: v3-macos-package-smoke
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos-package:
+    name: Build and inspect ad-hoc-signed macOS app + DMG
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.21.1"
+
+      - name: Activate pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.28.1 --activate
+          pnpm --version
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+          rustc --version
+          cargo --version
+
+      - name: Require committed lockfiles
+        run: |
+          test -s Cargo.lock || { echo "::error::Cargo.lock has not been committed yet."; exit 1; }
+          test -s pnpm-lock.yaml || { echo "::error::pnpm-lock.yaml has not been committed yet."; exit 1; }
+
+      - name: Install frontend dependencies from lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the platform icon set
+        run: pnpm --dir apps/desktop exec tauri icon src-tauri/icons/engineering-placeholder.svg --output src-tauri/icons
+
+      - name: Build the macOS app bundle and DMG
+        env:
+          CI: "true"
+        run: pnpm --dir apps/desktop exec tauri build --config src-tauri/tauri.package.conf.json --bundles app,dmg
+
+      - name: Verify app bundle, code signature and disk image
+        shell: bash
+        run: |
+          TARGET_DIR="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
+          APP_PATH="$(find "$TARGET_DIR/release/bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          DMG_PATH="$(find "$TARGET_DIR/release/bundle/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+
+          test -n "$APP_PATH" || { echo "::error::Tauri did not produce a macOS .app bundle."; exit 1; }
+          test -n "$DMG_PATH" || { echo "::error::Tauri did not produce a DMG."; exit 1; }
+          test -x "$APP_PATH/Contents/MacOS/buddymux-desktop" || { echo "::error::App executable is missing."; exit 1; }
+
+          plutil -lint "$APP_PATH/Contents/Info.plist"
+          codesign --verify --deep --strict "$APP_PATH"
+          hdiutil verify "$DMG_PATH"
+          file "$APP_PATH/Contents/MacOS/buddymux-desktop" "$DMG_PATH"
+          du -sh "$APP_PATH" "$DMG_PATH"
+
+      - name: Upload ad-hoc-signed validation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: buddymux-macos-package-smoke-${{ runner.arch }}
+          path: |
+            target/release/bundle/macos/*.app
+            target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 7
