@@ -54,7 +54,11 @@ assert.equal(validate(invalidEnvelope), false, "envelope rejects undeclared fiel
 
 const invalidTokenCount = structuredClone(validRequestEvent);
 invalidTokenCount.payload.usage.inputTokens = -1;
-assert.equal(validate(invalidTokenCount), false, "numeric constraints must be validated");
+assert.equal(validate(invalidTokenCount), false, "numeric lower bounds must be validated");
+
+const invalidBoundedPercentage = structuredClone(validOperationEvent);
+invalidBoundedPercentage.payload.percentage = 7;
+assert.equal(validate(invalidBoundedPercentage), false, "numeric upper bounds must be validated");
 
 const invalidDateTime = structuredClone(validOperationEvent);
 invalidDateTime.occurredAt = "not-a-date";
