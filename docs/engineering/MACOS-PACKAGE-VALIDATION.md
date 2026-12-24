@@ -19,13 +19,14 @@ The workflow is manual-only. It does not run on every PR or source push because 
 - Tauri build with the package-only override `tauri.package.conf.json`.
 - Presence of a `.app` bundle and its executable.
 - Validity of `Info.plist`.
+- Ad-hoc code signature verification.
 - DMG integrity using `hdiutil verify`.
 
-The normal `tauri.conf.json` remains unchanged with `bundle.active=false`. The package-only override enables only `app` and `dmg` targets for this workflow.
+The normal `tauri.conf.json` remains unchanged with `bundle.active=false`. The package-only override enables only `app` and `dmg` targets and selects an ad-hoc signing identity (`-`) for this workflow. This allows the macOS runner to produce and verify a signed bundle without an Apple Developer certificate.
 
 ## Limitations
 
 - The generated icon is an engineering placeholder, not approved brand artwork.
-- The artifacts are unsigned and not notarized. They are for packaging / smoke-test inspection only and may be blocked by Gatekeeper when downloaded.
+- The artifacts are ad-hoc signed but not notarized. They are for packaging / smoke-test inspection only, not release distribution; Gatekeeper may still block them on other machines.
 - The runner builds for its native macOS architecture. This is not yet a universal Intel + Apple Silicon release.
-- No auto-update, signing, notarization, distribution or release workflow is established.
+- No Developer ID signing, notarization, distribution or release workflow is established.
