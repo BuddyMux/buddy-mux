@@ -295,3 +295,187 @@ TypeScript packages/core/src/credentials.ts 另有 SystemCredentialStore，依�
 - 文件备份和临时文件采用独占创建与受限权限；临时写入后执行文件同步，再替换。
 - dev.mjs 使用独立数据目录和端口，拒绝使用正式数据目录与正式 WorkBuddy 配置目录。
 - 旧 Gateway 错误响应采取固定错误文案并对已知 Secret 做过滤；V3 仍需以统一脱敏测试保证所有 DTO、事件、日志和导出路径安全。
+
+
+---
+
+## 8. Test Coverage & Verification Gaps
+
+### 8.1 静态发现的测试资产
+
+Git Tree 中发现 33 个 TypeScript *.test.ts 文件：
+- CLI：2
+- Gateway：5
+- Server：11
+- Web：9
+- packages/core：3
+- workbuddy-adapter：2
+- release scripts：1
+
+此外有 Rust 内嵌测试，包括：
+- apps/desktop/src-tauri/src/core/credentials.rs：SQLite Credential 存取、权限、旧数据库拒绝、缺失 Token 不重建等。
+- core/repository.rs：数据库 shape 与 restore point 基础测试。
+- core/service.rs：应用失败保留旧版本、Desired Run State、Last-good 恢复和崩溃恢复。
+- core/targets.rs：所有权冲突、路径保护、目标预览与写入。
+- core/http.rs：鉴权、非流式/流式请求、协议错误和取消/停止行为。
+- core/protocol.rs：Chat/Responses 转换、Tool Call、Usage、SSE 增量和不完整流处理。
+
+### 8.2 未被证实的内容
+
+本次没有执行测试。以下均为 **Unknown / Needs Runtime Verification**：
+- 当前依赖锁文件是否能在干净环境完成安装、Rust 与前端 build。
+- 33 个 TS 测试是否能在当前 Node / pnpm 版本通过。
+- Rust cargo test 是否在 macOS Apple Silicon 上通过。
+- Windows 打包/安装与文件锁/原子替换行为。
+- WorkBuddy 和 CodeBuddy 的实际 Edition / Build / Config Target 行为。
+- 真实客户端 SSE、Tool Call、取消、错误和用量语义。
+- 真实 Provider 对 Chat Completions 的方言兼容性。
+- DB / 文件备份在进程崩溃和磁盘故障下的恢复完整性。
+- 当前发布签名、updater 和安装升级流程在真实环境的端到端行为。
+
+### 8.3 测试体系缺口
+
+- 根 scripts/test.mjs 只收集 *.test.ts；没有在该脚本中执行 cargo test。
+- 没看到常规 PR CI workflow；仅看到手动 release candidate workflow。
+- 测试目录和用例围绕旧 Provider / Route / Target 业务概念，迁移后必须重写断言。
+- 测试数量不能替代 V3 的失败路径测试：Revocation Gate、one-time authorization、Durable Sync Journal、receipt recovery、restore conflict、SQLite backup integrity 都需要新的可复现用例。
+
+---
+
+## 9. Recommended Migration Slices（仅计划，不实施）
+
+以下切片遵循冻结的 08 Roadmap；审计不创建代码、不迁移数据、不修改客户端文件。
+
+### Slice 0 — 新根历史与工程规范
+
+- 保留旧历史分支和只读基线标签。
+- 创建 V3 orphan root / 新 main，起始内容只包括冻结设计文档、协作规范、最小工具配置和空工程骨架。
+- 加入正常 PR CI：format、lint、typecheck、Rust tests、UI tests、契约检查。
+- 明确唯一桌面运行路径：Tauri Host + Rust Application / Domain / Infrastructure / Gateway；Vue UI 仅通过 IPC。
+- 先确定 contract source-of-truth Spike；禁止长期手工双写 Rust / TypeScript 契约。
+
+### Slice 1 — Domain & Contracts
+
+- 定义 Source、Credential、Provider Model、Unified Model、Model Binding、Credential Access、Route Policy、Route Candidate、Client Installation、Config Target、Client Route Assignment、Sync Journal、Backup、Receipt、Operation、Activity、Request Trace。
+- 将 ADR-001 至 ADR-011 变成 Domain invariants / command contract / test vectors。
+- Domain 单测不依赖 Tauri、SQLite、HTTP。
+
+### Slice 2 — SQLite / Credential / Source / Catalog
+
+- 新建 V3 Schema migrations 和 SQLite Repository Ports。
+- 实现本机 SQLite 凭据表、事务、权限、受控读取和无 Secret DTO。
+- 建立 Source 下多 Credential。
+- 独立 Discovery Run、Provider Model 和 Credential Access。
+- 显式 Unified Model / Model Binding；不从同名字符串猜测归一化。
+
+### Slice 3 — Provider Driver & Gateway Vertical Slice
+
+- 建立 Provider Driver Port 和首个 Chat Completions Driver。
+- 先实现请求边界、Gateway Auth、请求限制、非流式与 SSE、Tool Call delta、取消和错误语义。
+- Gateway 快照不得携带可序列化 Secret；Credential 获取与 Revocation Gate 按 ADR-004 控制。
+- 完成安全和协议测试向量，再接入 UI。
+
+### Slice 4 — Routing & Runtime Revisions
+
+- 实现 public_model_id 精确身份、Unified Model Binding 校验、Candidate Access readiness。
+- 实现 allow_unverified_once 的费用同意、修订绑定、过期、原子消费。
+- 实现 Desired / Active / Last-good / Desired Run State。
+- 实现 durable Revocation Journal 与 fail-closed Gate。
+- 保留旧 Active 的发布失败语义。
+
+### Slice 5 — Client Adapter & Safe Sync
+
+- 先定义通用 Client Adapter Port 和 Capability Matrix，再分别实现 WorkBuddy / CodeBuddy。
+- 每个客户端独立 Edition / Build / Config Target 测试记录。
+- 将 Ownership、Preview Diff、fingerprint、锁、备份、Atomic Write、父目录 fsync、Post-write Verify、Receipt、durable Sync Journal、startup reconcile、Restore transaction 作为一个完整安全链验收。
+- 不将配置写成功误报为客户端真实推理成功。
+
+### Slice 6 — Activity / Diagnostics / UX
+
+- 实现 Operation、Event sequence、cursor、Request Trace、隐私默认值、保留策略与诊断导出预览。
+- 按 V3 02 UX 文档重建 Overview、Sources、Models、Routing、Clients、Activity、Gateway、Settings。
+- 完成空库 Quick Setup、冲突、错误、加载、恢复和可访问性走查。
+
+### Slice 7 — Import / Compatibility / Preview Release
+
+- 旧数据 Import Adapter 先只读报告，再用户确认。
+- 旧数据库和客户端文件作为用户资产保护；绝不启动即静默覆盖。
+- WorkBuddy 与 CodeBuddy 分别完成真实客户端非流式、SSE、Tool Call、取消、错误/中断测试。
+- 安全、迁移、备份恢复、签名安装与更新门槛通过后，才宣称 Preview / Stable。
+
+### 9.1 新 main 建议目录（架构建议，尚未实施）
+
+新目录不应照搬旧 apps/server + apps/gateway + packages/core 的并列运行模式。建议先使用少量清晰模块，避免一开始过度拆 Crate：
+
+~~~text
+.
+├── .github/
+│   └── workflows/                 # PR CI、手动 release
+├── docs/
+│   ├── product/                   # PRD、范围、用户任务
+│   ├── architecture/              # 系统架构、领域模型、序列/状态机
+│   │   └── adr/
+│   ├── engineering/               # Roadmap、测试、贡献/开发规范
+│   └── migration/                 # 旧代码资产审计、Import 方案
+├── contracts/                     # ADR-009 选定的契约源文件
+├── apps/
+│   └── desktop/
+│       ├── ui/                    # Vue + TypeScript + Tailwind
+│       └── src-tauri/             # Tauri Host / command registration
+├── crates/
+│   ├── domain/                    # 纯领域实体、不变量、状态机
+│   ├── application/               # Use Cases、Operation、事务编排
+│   ├── ports/                     # Repository / Driver / Gateway / Adapter ports
+│   ├── infrastructure/            # SQLite、文件系统、平台能力
+│   └── runtime/                   # Rust Gateway 与桌面运行装配
+├── tests/
+│   ├── contract/
+│   ├── integration/
+│   └── fixtures/
+└── scripts/                       # dev isolation、checks、release
+~~~
+
+这是起始结构建议而非冻结后的额外产品要求。实现阶段可以按实际依赖合并/拆分 Crate，但 Domain 不得依赖 Tauri / SQLite / HTTP；Gateway 与 Control Plane 通过明确契约交互。
+
+---
+
+## 10. Unknowns / Questions
+
+以下项目不是把已确认决定重新列为待定；它们是静态快照不能验证的工程事实或 ADR 明确保留的实现选择。
+
+| 项目 | 当前状态 | 下一步验证方式 |
+|---|---|---|
+| WorkBuddy Edition / Build / Config Target | Unknown / 实测待记录 | Preview 当天记录实际 Edition、构建号、配置路径与真实推理结果 |
+| CodeBuddy Edition / Build / Config Target | Unknown / 实测待记录 | 独立测试，不从 WorkBuddy 或格式相似性推断 |
+| macOS 文件锁 / rename / directory fsync 行为 | Needs Runtime Verification | 对目标 macOS 版本做并发、崩溃和替换恢复实验 |
+| SQLite Online Backup / Restore | Needs Runtime Verification | 对实际 V3 Schema、活跃连接、备份校验和恢复后应用读取做测试 |
+| 旧 SQLite 实例实际数据形态 | Unknown | 仅在用户指定隔离副本后检查；不能访问或修改用户真实数据 |
+| 旧客户端配置中的用户手工字段与所有权状态 | Unknown | 用户指定副本只读解析；不凭模型 ID 自动认领 |
+| TS / Rust 旧测试在当前环境的可执行性 | Unknown | 由维护环境安装依赖后单独执行；本次未运行 |
+| V3 契约源文件 / 代码生成工具 | Deferred by ADR-009 | 实施前技术 Spike，必须保证单一来源或自动契约一致性测试 |
+| Rust async Runtime、HTTP / SQLite crate、Schema 工具选型 | Deferred implementation details | 按 Roadmap 阶段 0 的 Spike 决定；不改变 Accepted 架构语义 |
+| Windows / Linux 凭据路径、文件权限、备份和原子替换 | Deferred by ADR-005 / ADR-008 | 各平台独立验证后再声明支持 |
+| Responses API、Anthropic Messages、Embeddings、Images、Audio | Deferred by ADR-006 / ADR Index | 不进入首发 Preview；未来单独 ADR 和协议测试 |
+| 自动 Fallback、轮询、负载均衡、成本调度 | Deferred by ADR-002 / ADR Index | 首发 Primary-only，不提前实现 |
+| 远程 Gateway、云同步、MCP / Skills / Prompt 生态 | Deferred by ADR Index | 不作为本次 V3 Preview 基线 |
+
+---
+
+## 11. Design Change Proposals
+
+**本次没有提出修改已冻结 V3 目标设计的提案。**
+
+旧实现与 V3 的差异主要说明旧业务模型需要重写，不构成改变 V3 目标领域模型的理由。尤其是：
+- 旧 Provider 一对一 Credential 的限制，不应让 V3 放弃 Source 一对多 Credential。
+- 旧 Route.alias 模型，不应替代 Unified Model / Model Binding / Route Policy。
+- 旧 Snapshot 中包含凭据的做法，不应改变 V3 Secret 与 Revocation Gate 边界。
+- 旧 TargetManager 缺少 Journal 的现状，不应降低 V3 的 Sync / Restore 恢复门槛。
+- 旧 TypeScript / Rust 双实现，不应成为 V3 继续双运行时的理由。
+
+如实施中出现外部协议、操作系统或真实客户端行为与冻结设计冲突的证据，应单独提交 Design Change Proposal / ADR Revision，列明复现步骤、影响面、替代方案和回滚策略，经产品/架构负责人批准后再修改蓝图。
+
+---
+
+## 审计结束声明
+
+本报告仅基于固定 Git commit 的静态源代码、测试、配置和文档检查。未执行程序、未运行测试、未访问个人数据和客户端配置，也未实施迁移、自动修复或代码重写。完成报告后停止；后续开发必须通过独立 PR 和明确验收门槛推进。
