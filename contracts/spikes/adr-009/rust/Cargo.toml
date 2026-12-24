@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 chrono = { version = "=0.4.44", features = ["serde"] }
+json-schema-validation = { package = "jsonschema", version = "=0.64.1", default-features = false, features = ["idna"] }
 json-serde = "=1.1.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.150"
