@@ -25,13 +25,13 @@ const requestEvent: ContractEnvelope = {
   }
 };
 
-// @ts-expect-error unsupported status must not be assignable
 const badStatus: ContractEnvelope = {
   eventId: "evt-003",
   occurredAt: "2026-12-24T00:00:02.000Z",
   payload: {
     kind: "operation.updated",
     operationId: "op-003",
+    // @ts-expect-error unsupported status must not be assignable
     status: "paused"
   }
 };
