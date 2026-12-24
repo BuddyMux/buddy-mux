@@ -26,6 +26,9 @@ const validOperationEvent = {
   metadata: { origin: "desktop", correlation: "corr-001" }
 };
 
+const validObjectSubjectEvent = structuredClone(validOperationEvent);
+validObjectSubjectEvent.subject = { type: "route", id: "route-001" };
+
 const validRequestEvent = {
   eventId: "evt-002",
   occurredAt: "2026-12-24T00:00:01.000Z",
@@ -38,6 +41,7 @@ const validRequestEvent = {
 };
 
 assert.equal(validate(validOperationEvent), true, JSON.stringify(validate.errors));
+assert.equal(validate(validObjectSubjectEvent), true, JSON.stringify(validate.errors));
 assert.equal(validate(validRequestEvent), true, JSON.stringify(validate.errors));
 
 const invalidKind = structuredClone(validOperationEvent);
