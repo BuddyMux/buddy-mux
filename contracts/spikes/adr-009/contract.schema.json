@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://buddymux.dev/contracts/spikes/adr-009/contract.schema.json",
+  "title": "ContractEnvelope",
+  "description": "Representative BuddyMux IPC event envelope used only for the ADR-009 generator spike.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "occurredAt", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "minLength": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "subject": {
+      "$ref": "#/definitions/NullableSubject",
+      "description": "An optional subject reference; explicit null is allowed."
+    },
+    "payload": { "$ref": "#/definitions/EventPayload" },
+    "metadata": {
+      "type": "object",
+      "description": "String-valued extension metadata.",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "definitions": {
+    "SubjectRef": {
+      "title": "SubjectRef",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "NullableSubject": {
+      "title": "NullableSubject",
+      "oneOf": [
+        { "$ref": "#/definitions/SubjectRef" },
+        { "type": "null" }
+      ]
+    },
+    "OperationStatus": {
+      "title": "OperationStatus",
+      "type": "string",
+      "enum": ["queued", "running", "succeeded", "failed", "cancelled"]
+    },
+    "Usage": {
+      "title": "Usage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputTokens", "outputTokens"],
+      "properties": {
+        "inputTokens": { "type": "integer", "minimum": 0 },
+        "outputTokens": { "type": "integer", "minimum": 0 },
+        "totalTokens": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "OperationUpdatedPayload": {
+      "title": "OperationUpdatedPayload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "operationId", "status"],
+      "properties": {
+        "kind": { "const": "operation.updated" },
+        "operationId": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/definitions/OperationStatus" },
+        "message": {
+          "$ref": "#/definitions/NullableMessage"
+        },
+        "percentage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Tiny bounded integer used to probe whether Rust types enforce numeric bounds."
+        },
+        "details": {
+          "type": "object",
+          "description": "Dynamic diagnostic details; values remain JSON-shaped.",
+          "additionalProperties": {}
+        }
+      }
+    },
+    "NullableMessage": {
+      "title": "NullableMessage",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "null" }
+      ]
+    },
+    "RequestCompletedPayload": {
+      "title": "RequestCompletedPayload",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "traceId", "durationMs"],
+      "properties": {
+        "kind": { "const": "gateway.request_completed" },
+        "traceId": { "type": "string", "minLength": 1 },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "usage": { "$ref": "#/definitions/Usage" }
+      }
+    },
+    "EventPayload": {
+      "title": "EventPayload",
+      "oneOf": [
+        { "$ref": "#/definitions/OperationUpdatedPayload" },
+        { "$ref": "#/definitions/RequestCompletedPayload" }
+      ]
+    }
+  }
+}

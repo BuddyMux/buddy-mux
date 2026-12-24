@@ -31,6 +31,28 @@
 
 逻辑契约保存在独立 `contracts/` 定义中，Rust 与 TypeScript 的 DTO 从同一契约生成或通过自动化契约测试验证。具体 schema/代码生成工具在实现前通过技术 Spike 决定，不在 ADR 中绑定某个 crate。
 
+### 技术 Spike 记录（2026-12-24）
+
+PR #6 的 ADR-009 Spike 已对一个代表性 IPC 事件契约完成 GitHub Actions 验证。实验材料位于 `contracts/spikes/adr-009/`，对应的工作流 #9 全部通过：
+
+- **Canonical source**：JSON Schema Draft-07。
+- **Rust DTO 生成候选**：Typify 0.11.0，使用 `json-serde` 处理可选字段的缺省语义。
+- **TypeScript 声明生成候选**：json-schema-to-typescript 16.0.0。
+- **运行时 Schema 校验候选**：Rust `jsonschema` 0.64.1；TypeScript Ajv 8.20.0 + ajv-formats 3.0.1。
+- **已验证用例**：必填/可选字段、字符串枚举、`oneOf` tagged union、嵌套 `$ref`、typed/arbitrary JSON maps、关闭额外字段、对象/null 分支、缺省/null 区分、DateTime 与数值约束；TypeScript 输出重复生成一致。
+- **关键约束**：可选且可空字段必须使用命名 `$ref` 指向含显式 null 分支的 `oneOf` 定义。实验中的内联 `type: [object, null]` 和内联 `oneOf` 在 Rust 序列化往返中丢失了显式 null。
+- **运行时验证不可省略**：Typify 生成的 Rust DTO 接受了超出 Schema 数值上界的值；独立 Rust Schema Validator 对该值及非法 DateTime 作出了拒绝。
+
+这证明候选工具链在已测试子集内可行，但**不等于正式生产选型已接受**。进入实际契约实施前仍须完成：
+
+1. 将冻结文档 05 中所有 Command / Query / DTO / Error / Event 逐项映射到 Schema，不能只用 Spike fixture 代替完整契约库存。
+2. 定义受支持的 JSON Schema 子集；未知或不能安全生成的构造在 CI 中失败，不得静默降级。
+3. 为未知字段、动态 JSON、字段重命名、错误信封、Patch 三态字段补齐契约级覆盖。
+4. 决定生产代码生成物策略、锁文件与版本更新策略，并验证 Rust Validator 的构建体积及运行时成本。
+5. 生成的 Rust / TypeScript 文件必须可重复生成，并由 CI 检查工作树无意外 diff。
+
+**当前状态仍为工具选型 Deferred。** 完成上述实际契约覆盖与工程化门槛后，另行提交 ADR 变更；不得仅凭一个通过的代表性 Spike 把工具升级为 Accepted。
+
 ### 错误
 
 所有跨 IPC 错误采用稳定机器码、可安全展示的文案、可重试标记、subject、correlation ID。不得向 UI 透出 Rust Debug、完整 HTTP Header、Secret 或未脱敏系统路径。

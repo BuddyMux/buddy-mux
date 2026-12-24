@@ -1,0 +1,14 @@
+[package]
+name = "buddymux-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+buddymux-runtime = { path = "../../../crates/runtime" }
+tauri = { workspace = true }
+
+[build-dependencies]
+tauri-build = { workspace = true }

@@ -1,0 +1,27 @@
+{
+  "name": "@buddymux/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@vitejs/plugin-vue": "6.1.2",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vite": "8.4.5",
+    "vue-tsc": "3.4.4"
+  }
+}
