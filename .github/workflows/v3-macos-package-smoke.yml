@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   macos-package:
-    name: Build and inspect unsigned macOS app + DMG
+    name: Build and inspect ad-hoc-signed macOS app + DMG
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
           CI: "true"
         run: pnpm --dir apps/desktop exec tauri build --config src-tauri/tauri.package.conf.json --bundles app,dmg
 
-      - name: Verify app bundle and disk image
+      - name: Verify app bundle, code signature and disk image
         shell: bash
         run: |
           TARGET_DIR="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
@@ -63,11 +63,12 @@ jobs:
           test -x "$APP_PATH/Contents/MacOS/buddymux-desktop" || { echo "::error::App executable is missing."; exit 1; }
 
           plutil -lint "$APP_PATH/Contents/Info.plist"
+          codesign --verify --deep --strict "$APP_PATH"
           hdiutil verify "$DMG_PATH"
           file "$APP_PATH/Contents/MacOS/buddymux-desktop" "$DMG_PATH"
           du -sh "$APP_PATH" "$DMG_PATH"
 
-      - name: Upload unsigned validation artifacts
+      - name: Upload ad-hoc-signed validation artifacts
         uses: actions/upload-artifact@v4
         with:
           name: buddymux-macos-package-smoke-${{ runner.arch }}
