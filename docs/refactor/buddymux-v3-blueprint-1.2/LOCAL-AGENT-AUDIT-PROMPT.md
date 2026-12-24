@@ -4,7 +4,7 @@
 
 ## 必读目标文档
 
-先完整阅读 `docs/buddymux-v3-blueprint/README.md`、`ADR-INDEX.md`、`ADR-DECISION-LOG.md`、`REVIEW-RESOLUTION.md`、`adr/ADR-001` 至 `adr/ADR-011` 以及 `01`–`08` 全部文件。以 Accepted ADR 和 01–08 一致规则作为 V3 目标基线；ADR 中标记 Deferred 的项目保持后置；产品假设待确认项单独列出，不得自行猜测。
+先完整阅读 `docs/refactor/buddymux-v3-blueprint-1.2/README.md`、`ADR-INDEX.md`、`ADR-DECISION-LOG.md`、`REVIEW-RESOLUTION.md`、`adr/ADR-001` 至 `adr/ADR-011` 以及 `01`–`08` 全部文件。所有路径均相对于仓库根目录。以当前主分支中的 Review Revision 1.2.1 为目标基线：Accepted ADR 和 01–08 的一致规则必须遵守；ADR 中标记 Deferred 的项目保持后置。`ADR-DECISION-LOG.md` 中列出的产品决定已经确认，不得重新标记为待确认或自行替换；只有文档明确标注为 Deferred、尚未决策或存在冲突的事项，才列入 Unknowns / Questions，并说明证据。
 
 ## 工作规则
 
@@ -46,12 +46,12 @@
 
 ## 输出文件
 
-生成 `CURRENT-STATE-ASSET-AUDIT.md`，结构：
+在 `docs/refactor/buddymux-v3-blueprint-1.2/CURRENT-STATE-ASSET-AUDIT.md` 生成审计报告（这是本次只读审计唯一允许新增/修改的文件），结构：
 
 1. Executive Summary
 2. Repository / Runtime Map
 3. Stack & Infrastructure Inventory
-4. Capability Matrix（按 10 个领域对象/能力）
+4. Capability Matrix（按 Source、Credential、Provider Model、Unified Model、Credential Access、Routing、Gateway、Client Adapter、Config Target、Sync、Activity 共 11 个领域对象/能力）
 5. Adopt / Wrap / Rewrite / Drop Decision Matrix
 6. Data & Client Config Migration Assessment
 7. Security & Reliability Findings（按严重程度）
@@ -70,4 +70,4 @@
 
 ## 最终限制
 
-完成报告后停止。不要创建分支、不要提交代码、不要自动修复、不要迁移数据，也不要因为发现旧代码差异而直接改写 V3 蓝图。等待架构评审批准后再进入实施阶段。
+完成报告后停止。不要创建分支、不要提交代码、不要自动修复、不要迁移数据，也不要因为发现旧代码差异而直接改写 V3 蓝图。等待产品/架构负责人审阅并批准资产分类和迁移切片后再进入实施阶段。
