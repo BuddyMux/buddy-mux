@@ -1,6 +1,23 @@
 name: V3 Foundation
 
 on:
+  push:
+    branches:
+      - "v3/workspace-foundation-bootstrap"
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - "crates/**"
+      - "apps/desktop/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - ".npmrc"
+      - "scripts/check-dependency-boundaries.mjs"
+      - "docs/engineering/WORKSPACE-BOOTSTRAP.md"
+      - ".github/workflows/v3-foundation.yml"
   pull_request:
     paths:
       - "Cargo.toml"
