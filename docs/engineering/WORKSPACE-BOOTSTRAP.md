@@ -6,7 +6,7 @@
 
 | Layer | Version |
 |---|---:|
-| Rust toolchain | 1.101.0 |
+| Rust toolchain | 1.100.1 (latest published stable on 2026-12-24) |
 | Rust edition | 2024 |
 | Tauri Rust runtime | 2.13.1 |
 | Tauri CLI | 2.13.1 |
@@ -20,6 +20,8 @@
 | pnpm | 10.28.1 |
 
 Versions are exact pins, not floating ranges. TypeScript 7.1.2 was initially evaluated, but the first foundation CI run exposed that the current vue-tsc / Volar dependency chain declares a TypeScript peer range below 7. The project therefore uses the official TypeScript 6 compatibility package through the standard `typescript` dependency alias, rather than disabling strict peer checks or forcing an unsupported compiler into Vue tooling.
+
+Rust 1.101.0 reaches its announced stable date on 2026-12-24, but the initial macOS runner could not download the target toolchain at the time this workflow ran. The pinned toolchain therefore stays on the latest already-published stable release, 1.100.1, until a later deliberate toolchain update.
 
 The CI job generates and uploads the initial pnpm and Cargo lockfiles; those lockfiles must be committed from the successful CI artifact before the workspace is treated as reproducible.
 
