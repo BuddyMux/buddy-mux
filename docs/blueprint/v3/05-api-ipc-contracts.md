@@ -278,6 +278,7 @@ type OperationView = {
 ```
 
 - `operations.list(filter, pagination)` / `operations.get(operationId)` / `operations.cancel(operationId)`
+- `operations.get` 返回 `OperationView | null`；不存在的 ID 返回 `null`，不作为传输异常。
 - `operations.getResult(operationId)` — 页面重载/切换后查询最终结果
 - `operations.cancel` 返回请求处置结果：`cancelled_immediately`、`cancellation_requested`、`already_cancelling` 或 `already_terminal`。该响应只确认取消请求如何被处理，不代表回滚或最终状态；最终结果以 `operations.get` / `getResult` 为准。
 - 分页必须使用稳定排序（含唯一 ID 作为 tie-breaker）和 cursor；事件包含单调 sequence / revision，迟到事件不得覆盖新事实。
