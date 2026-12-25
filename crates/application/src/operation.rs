@@ -86,7 +86,7 @@ impl<R: OperationRepository> OperationService<R> {
                 Ok(CancelDisposition::CancelledImmediately)
             }
             CancelRequestResult::CancellationRequested => {
-                self.repository.commit_transition(id, expected_revision, next, event)?;
+                self.repository.commit_transition(id, current.operation.revision(), next, event)?;
                 Ok(CancelDisposition::CancellationRequested)
             }
         }
