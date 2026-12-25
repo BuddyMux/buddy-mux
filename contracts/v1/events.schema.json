@@ -151,7 +151,8 @@
           ],
           "properties": {
             "type": {
-              "const": "credential"
+              "type": "string",
+              "minLength": 1
             },
             "id": {
               "$ref": "common.schema.json#/definitions/Id"
@@ -383,7 +384,8 @@
           ],
           "properties": {
             "type": {
-              "const": "route_policy"
+              "type": "string",
+              "minLength": 1
             },
             "id": {
               "$ref": "common.schema.json#/definitions/Id"
@@ -441,7 +443,8 @@
           ],
           "properties": {
             "type": {
-              "const": "gateway_runtime"
+              "type": "string",
+              "minLength": 1
             },
             "id": {
               "$ref": "common.schema.json#/definitions/Id"
@@ -557,7 +560,8 @@
           ],
           "properties": {
             "type": {
-              "const": "config_target"
+              "type": "string",
+              "minLength": 1
             },
             "id": {
               "$ref": "common.schema.json#/definitions/Id"
@@ -615,7 +619,8 @@
           ],
           "properties": {
             "type": {
-              "const": "operation"
+              "type": "string",
+              "minLength": 1
             },
             "id": {
               "$ref": "common.schema.json#/definitions/Id"
