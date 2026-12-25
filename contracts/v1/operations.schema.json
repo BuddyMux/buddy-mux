@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://buddymux.dev/contracts/v1/operations.schema.json",
   "title": "BuddyMux IPC v1 Operation command DTOs",
-  "description": "Command request/response shapes for the initial Operation read and cancellation surface. Error-code-to-detail mappings remain governed by Blueprint 05.",
+  "description": "Command request/response shapes for the initial Operation read and cancellation surface. Both responses use the shared closed AppError contract; Operation error mappings and safe messages are normative in Blueprint 05 §11.",
   "definitions": {
     "OperationGetRequest": {
       "type": "object",

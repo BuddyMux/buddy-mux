@@ -39,7 +39,10 @@ type AppErrorCode =
   | 'MODEL_ACCESS_EVIDENCE_STALE' | 'FIRST_USE_AUTH_REQUIRED'
   | 'FIRST_USE_AUTH_EXPIRED' | 'FIRST_USE_AUTH_CONSUMED'
   | 'SYNC_NEEDS_RECONCILIATION' | 'CREDENTIAL_DATA_UNAVAILABLE'
-  | 'REVISION_CONFLICT';
+  | 'REVISION_CONFLICT'
+  | 'OPERATION_NOT_FOUND' | 'OPERATION_ALREADY_EXISTS'
+  | 'OPERATION_DATA_CORRUPT' | 'OPERATION_STORE_UNAVAILABLE'
+  | 'OPERATION_INVALID_TRANSITION' | 'OPERATION_REVISION_EXHAUSTED';
 
 // Each AppErrorCode has a dedicated allowlisted detail shape. Dynamic JSON is
 // reserved for explicitly declared evidence fields and is bounded at runtime.
@@ -51,6 +54,8 @@ type AppErrorDetails =
 
 // Normative rule: each AppErrorCode maps to exactly one allowed detail shape
 // (or no details). This illustrative union is not permission to cross-use kinds.
+// Operation lifecycle and store errors use no details. They must never expose
+// raw persistence content, filesystem paths, or internal exception text.
 
 type Result<T> =
   | { ok: true; data: T }
@@ -279,6 +284,23 @@ type OperationView = {
 
 - `operations.list(filter, pagination)` / `operations.get(operationId)` / `operations.cancel(operationId)`
 - `operations.get` 返回 `OperationView | null`；不存在的 ID 返回 `null`，不作为传输异常。
+
+### Operation 错误映射（规范）
+
+Operation Application / Repository 当前可达的内部错误必须按下表映射为稳定 `AppErrorCode`。`message` 只能使用表内安全文案；`details` 均省略，除 `REVISION_CONFLICT` 外不得携带任何内部值。`subject` 可包含调用中的 Operation ID，但不得包含文件路径或持久化内容。
+
+| Internal Rust error | Stable code | Safe user-facing message | Retryable | Details | Current contract |
+|---|---|---|---|---|---|
+| `OperationStoreError::NotFound` when a command requires existence | `OPERATION_NOT_FOUND` | `Operation 不存在或已被删除。` | 否 | 无 | PR #27 新增 |
+| `OperationStoreError::AlreadyExists` | `OPERATION_ALREADY_EXISTS` | `Operation ID 已存在，无法重复创建。` | 否 | 无 | PR #27 新增 |
+| `OperationStoreError::CorruptRecord` | `OPERATION_DATA_CORRUPT` | `Operation 数据不可读，需要修复本地存储。` | 否 | 无 | PR #27 新增 |
+| `OperationStoreError::Persistence(String)` | `OPERATION_STORE_UNAVAILABLE` | `Operation 存储暂时不可用，请稍后重试。` | 是 | 无 | PR #27 新增 |
+| `OperationServiceError::RevisionConflict { current }` or `OperationStoreError::RevisionConflict { current }` | `REVISION_CONFLICT` | `Operation 已发生变化，请重新读取后再试。` | 是 | `{ kind: "revision_conflict", currentRevision }` | 已有；details 复用现有 allowlist |
+| `DomainError::InvalidOperationTransition { .. }` | `OPERATION_INVALID_TRANSITION` | `Operation 当前状态不允许此操作。` | 否 | 无 | PR #27 新增 |
+| `DomainError::RevisionOverflow` | `OPERATION_REVISION_EXHAUSTED` | `Operation 修订号无法继续递增，需要修复本地数据。` | 否 | 无 | PR #27 新增 |
+
+`OperationStoreError::NotFound` is intentionally not used for `operations.get`: that query returns `ok: true, data: null` as specified above. `OperationStoreError::Persistence(String)` is classified as unavailable regardless of the platform error text; the string is never serialized. `AlreadyExists` is a duplicate-create failure and is not mapped to a source, credential, or gateway code. `DomainError::EmptyIdentifier` cannot escape the current `OperationService` API because its methods accept an already-constructed `EntityId`; it is input validation at ID construction, not evidence of persisted-data corruption. `DomainError::ZeroRevision` is likewise not produced by the current service API. `OPERATION_CANCELLED` remains a shared public code for operations whose failure contract explicitly models cancellation as an error; the current Operation API represents cancellation as a successful `CancelDisposition` and lifecycle state, so it does not emit this error code. No other `OperationService` error variants currently exist; future variants require a reviewed v1 contract change before crossing IPC.
+
 - `operations.getResult(operationId)` — 页面重载/切换后查询最终结果
 - `operations.cancel` 返回请求处置结果：`cancelled_immediately`、`cancellation_requested`、`already_cancelling` 或 `already_terminal`。该响应只确认取消请求如何被处理，不代表回滚或最终状态；最终结果以 `operations.get` / `getResult` 为准。
 - 分页必须使用稳定排序（含唯一 ID 作为 tie-breaker）和 cursor；事件包含单调 sequence / revision，迟到事件不得覆盖新事实。
@@ -394,6 +416,12 @@ type AppEvent =
 | `SYNC_NEEDS_RECONCILIATION` | 文件状态与 Journal 指纹不一致，需要核对 | 否，先人工核对 |
 | `CREDENTIAL_DATA_UNAVAILABLE` | 本机 SQLite 中凭据字段不可用或损坏 | 修复数据库或重新录入凭据 |
 | `REVISION_CONFLICT` | 目标聚合版本已变化，拒绝覆盖 | 重新读取并由用户决定 |
+| `OPERATION_NOT_FOUND` | 指定 Operation 不存在；仅用于要求 Operation 必须存在的命令，`operations.get` 仍按 §9 返回 `null` | 否 |
+| `OPERATION_ALREADY_EXISTS` | 指定 Operation ID 已存在，无法重复创建 | 否；调用方应使用幂等键或查询已有 Operation |
+| `OPERATION_DATA_CORRUPT` | Operation 持久化记录或其一致性校验失败 | 否，需修复或恢复本地存储 |
+| `OPERATION_STORE_UNAVAILABLE` | Operation 存储无法读取或写入 | 是，修复存储可用性后重试 |
+| `OPERATION_INVALID_TRANSITION` | Operation 当前状态不允许请求的生命周期转换 | 否；先查询当前状态 |
+| `OPERATION_REVISION_EXHAUSTED` | Operation 修订号无法继续递增 | 否，需人工处理存储/数据问题 |
 
 ## 12. 契约治理
 
