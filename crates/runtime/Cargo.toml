@@ -6,3 +6,6 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+buddymux-application = { path = "../application" }
+buddymux-infrastructure = { path = "../infrastructure" }
+buddymux-ports = { path = "../ports" }
