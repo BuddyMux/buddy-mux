@@ -9,3 +9,5 @@ publish = false
 buddymux-application = { path = "../application" }
 buddymux-infrastructure = { path = "../infrastructure" }
 buddymux-ports = { path = "../ports" }
+
+serde = { workspace = true }
