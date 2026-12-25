@@ -26,8 +26,8 @@ for (const entry of files) {
   if (typeof schema.$id !== "string" || !schema.$id.includes("/contracts/v1/")) {
     throw new Error(`${entry.name} must have a versioned /contracts/v1/ $id`);
   }
-  if (!schema.definitions || typeof schema.definitions !== "object") {
-    throw new Error(`${entry.name} must expose named definitions`);
+  if (!schema.definitions && !Array.isArray(schema.oneOf)) {
+    throw new Error(`${entry.name} must expose named definitions or a closed oneOf union`);
   }
 }
 
@@ -66,3 +66,31 @@ for (const status of ["queued", "running", "cancelling", "succeeded", "failed", 
 }
 
 console.log(`Validated ${files.length} versioned contract schema file(s).`);
+
+const queries = JSON.parse(await readFile(join(root.pathname, "queries.schema.json"), "utf8"));
+for (const required of [
+  "SourceSummary", "CredentialSummary", "ProviderModelView", "CredentialAccessView",
+  "ClientRouteAssignmentView", "CapabilityEvidenceView", "UnifiedModelView",
+  "RoutePolicyView", "RouteCandidateView", "DiffPreview", "SyncReceipt",
+  "RestorePreview", "FirstUseAuthorizationRef"
+]) {
+  if (!queries.definitions?.[required]) {
+    throw new Error(`queries.schema.json is missing DTO: ${required}`);
+  }
+}
+
+const events = JSON.parse(await readFile(join(root.pathname, "events.schema.json"), "utf8"));
+if (!Array.isArray(events.oneOf) || events.oneOf.length !== 12) {
+  throw new Error("events.schema.json must define all 12 named event variants");
+}
+const eventTypes = events.oneOf.map((variant) => variant.properties?.eventType?.const);
+if (eventTypes.some((value) => typeof value !== "string") || new Set(eventTypes).size !== 12) {
+  throw new Error("Event variants must have unique literal eventType discriminators");
+}
+for (const variant of events.oneOf) {
+  for (const field of requiredEventFields) {
+    if (!variant.required?.includes(field)) {
+      throw new Error(`Event variant ${variant.properties?.eventType?.const ?? "unknown"} must require ${field}`);
+    }
+  }
+}
