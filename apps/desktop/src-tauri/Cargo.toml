@@ -8,6 +8,10 @@ build = "build.rs"
 
 [dependencies]
 buddymux-runtime = { path = "../../../crates/runtime" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+time = { version = "=0.3.55", features = ["formatting"] }
+uuid = { version = "=1.30.0", features = ["v4"] }
 tauri = { workspace = true }
 
 [build-dependencies]
