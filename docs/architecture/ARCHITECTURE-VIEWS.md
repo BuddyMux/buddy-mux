@@ -220,7 +220,7 @@ sequenceDiagram
     GW-->>Pub: Activation failed and old snapshot remains active
     Pub->>DB: Preserve previous active and last-good revisions
   else Gateway stopped
-    App-->>UI: Saved; not active until explicit start
+    App-->>UI: Saved and not active until explicit start
   end
   App-->>UI: Return desired, active and last-good state
 ```
