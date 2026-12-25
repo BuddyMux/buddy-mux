@@ -17,13 +17,13 @@ Generated DTOs are transport representations only. They do not replace runtime s
 ## Rules
 
 1. Every contract version is immutable once released; breaking semantics require a new version and migration plan.
-2. Event envelopes require `contractVersion`, `eventId`, `occurredAt`, `subject`, positive per-subject `sequence`, `eventType` and typed `payload`.
+2. Event envelopes require `contractVersion`, `eventId`, `occurredAt`, `subject`, positive per-subject `sequence`, `eventType` and a closed event-specific payload. Current event payloads are empty invalidation hints by design; query authoritative state.
 3. `subjectRevision` is included only for revisioned subjects; it is not interchangeable with `sequence`.
 4. `expectedRevision`, `idempotencyKey` and `operationId` are distinct.
-5. AppError details are closed and code-specific. Dynamic JSON is restricted to explicitly declared SafeJsonValue fields and must be bounded by runtime policy; numeric limits remain deferred.
+5. AppError details are a closed union of approved shapes. The exhaustive mapping from each error code to its permitted detail shape is not yet complete. Dynamic JSON is restricted to explicitly declared SafeJsonValue fields and must be bounded by runtime policy; numeric limits remain deferred.
 6. Do not put secrets, authorization headers, raw provider bodies, full prompts/responses or unredacted private paths in contracts.
 7. Unknown event versions/types must be safely ignored and cause authoritative re-query/resynchronization when the affected subject can be identified.
 
 ## Validation
 
-Run `node scripts/check-contract-schemas.mjs` from the repository root to parse and perform structural checks on the checked-in schema files. Full Rust/TypeScript generation and semantic conformance tests are introduced only after the production schema inventory is field-complete.
+Run `node scripts/check-contract-schemas.mjs` from the repository root to parse and perform structural checks on the checked-in schema files. Command-specific request/response schemas, exhaustive error-detail mapping, Rust/TypeScript bindings and semantic conformance tests remain follow-up gates before runtime adoption.
