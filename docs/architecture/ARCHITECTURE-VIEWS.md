@@ -200,29 +200,31 @@ This is a responsibility sequence, not a finalized IPC signature or transaction 
 
 ```mermaid
 sequenceDiagram
-  participant UI as Vue UI
-  participant App as Application
-  participant DB as SQLite
-  participant Publisher as Runtime publisher
-  participant GW as Gateway Runtime
+    participant UI as Vue UI
+    participant APP as Application
+    participant DB as SQLite
+    participant PUB as Runtime publisher
+    participant GW as Gateway Runtime
 
-  UI->>App: Save desired configuration
-  App->>DB: Validate and commit desired revision
-  DB-->>App: Commit successful
-  alt Gateway running
-    App->>Publisher: Build candidate runtime snapshot
-    Publisher->>GW: Atomically activate snapshot
-    alt Activation succeeds
-      GW-->>Publisher: New active revision
-      Publisher->>DB: Record active and last-good revision
-    else Activation fails
-      GW-->>Publisher: Failure; retain previous active snapshot
-      Publisher->>DB: Preserve previous active / last-good facts
+    UI->>APP: Save desired configuration
+    APP->>DB: Validate and commit desired revision
+    DB-->>APP: Commit successful
+
+    alt Gateway is running
+        APP->>PUB: Build candidate runtime snapshot
+        PUB->>GW: Activate snapshot atomically
+        alt Activation succeeds
+            GW-->>PUB: New active revision
+            PUB->>DB: Record active and last-good revision
+        else Activation fails
+            GW-->>PUB: Failure; keep previous active snapshot
+            PUB->>DB: Preserve previous active and last-good facts
+        end
+    else Gateway is stopped
+        APP-->>UI: Saved; activation waits for explicit start
     end
-  else Gateway stopped
-    App-->>UI: Saved; not active until explicit start
-  end
-  App-->>UI: Desired / Active / Last-good state
+
+    APP-->>UI: Return desired, active and last-good state
 ```
 
 Desired configuration, Active runtime revision, Last-good revision and Desired Gateway State are separate facts. “Saved” must not be presented as “active”. The Credential Revocation Gate takes precedence over an older runtime snapshot.
@@ -231,22 +233,27 @@ Desired configuration, Active runtime revision, Last-good revision and Desired G
 
 ```mermaid
 stateDiagram-v2
-  [*] --> queued
-  queued --> running
-  queued --> cancelled: cancel before execution
-  running --> cancelling: cancellation requested
-  running --> succeeded
-  running --> failed
-  running --> cancelled: cooperative cancellation completes
-  cancelling --> succeeded: work wins race
-  cancelling --> failed: failure wins race
-  cancelling --> cancelled: cancellation observed
-  cancelling --> needs_reconciliation: side effect uncertain
-  running --> needs_reconciliation: side effect uncertain
-  succeeded --> [*]
-  failed --> [*]
-  cancelled --> [*]
-  needs_reconciliation --> [*]
+    [*] --> queued
+    queued --> running
+    queued --> cancelled: cancel before execution
+
+    running --> cancelling: cancellation requested
+    running --> succeeded
+    running --> failed
+    running --> needsReconciliation: side effect uncertain
+
+    cancelling --> succeeded: work crossed completion boundary
+    cancelling --> failed: failure wins race
+    cancelling --> cancelled: cancellation observed
+    cancelling --> needsReconciliation: side effect uncertain
+
+    needsReconciliation --> succeeded: explicit reconciliation
+    needsReconciliation --> failed: explicit reconciliation
+    needsReconciliation --> cancelled: explicit reconciliation
+
+    succeeded --> [*]
+    failed --> [*]
+    cancelled --> [*]
 ```
 
 Cancellation is cooperative and is not a rollback guarantee. An uncertain external side effect requires reconciliation. The internal Domain state machine and public IPC OperationStatus are separate types; the public wire state must follow the approved contract decision, not a direct Rust enum export.
