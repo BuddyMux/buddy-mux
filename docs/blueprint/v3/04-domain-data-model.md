@@ -180,7 +180,9 @@ erDiagram
 | `model_bindings` | unique(provider_model_id)（首版） |
 | `credential_access` | unique(credential_id, provider_model_id)；evidence revision/status/last_access_tested_at/revalidation_suggested_at index |
 | `first_use_authorizations` | credential/provider_model/route/revision tuple + consumed_at index；单次消费不可复用 |
-| `capability_evidence` | unique(provider_model_id, capability_key, source, evidence_version) |
+| `model_profiles` | unique(normalized_model_name)；缓存外部资料来源、更新时间和获取时间 |
+| `provider_model_capability_declarations` | unique(provider_model_id, capability_key, declaration_revision)；保存 Provider 原始声明 |
+| `provider_model_capability_overrides` | unique(provider_model_id, capability_key)；保存用户字段级覆盖及更新时间 |
 | `route_policies` | unique(public_model_id) binary/case-sensitive；revision index |
 | `route_candidates` | unique(route_policy_id, priority)；Primary-only 强制一个 enabled primary |
 | `client_route_assignments` | unique(config_target_id, route_policy_id)；target/revision index |
