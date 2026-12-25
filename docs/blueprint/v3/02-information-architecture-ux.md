@@ -110,6 +110,8 @@ Source 创建流程采用渐进式表单：
 
 详情侧栏/详情页：
 - Unified Model identity / aliases。
+- 模型能力摘要与分类：主要模型类别单选；输入/输出模态、任务和特性分别展示。
+- 能力字段显示来源（Provider 声明 / 外部模型资料 / 用户修改 / 未知），允许用户逐字段编辑或撤销覆盖；自动补全无需逐条确认，刷新不得覆盖用户手工修改。
 - 关联 Provider Model 列表（Source + upstream model ID）。
 - Credential Access 矩阵：发现、验证、失败、未知、禁用。
 - 已引用 Route Policy 和客户端映射。
