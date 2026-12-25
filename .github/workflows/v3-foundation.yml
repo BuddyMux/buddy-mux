@@ -2,8 +2,6 @@ name: V3 Foundation
 
 on:
   pull_request:
-    branches:
-      - main
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -16,8 +14,8 @@ on:
       - "pnpm-lock.yaml"
       - ".npmrc"
       - "scripts/check-dependency-boundaries.mjs"
-      - "contracts/ipc/**"
-      - "contracts/schemas/**"
+      - "contracts/**"
+      - "scripts/check-contract-schemas.mjs"
       - ".github/workflows/v3-foundation.yml"
   push:
     branches:
@@ -111,6 +109,7 @@ jobs:
       - name: Verify the Vue / TypeScript project
         run: |
           pnpm check:architecture
+          pnpm check:contracts
           pnpm typecheck
           pnpm build
 
