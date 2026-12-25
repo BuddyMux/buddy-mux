@@ -302,9 +302,7 @@ mod tests {
             .start(&id(), Revision::initial(), event("evt-1"))
             .unwrap();
         assert_eq!(
-            service
-                .request_cancel(&id(), event("evt-2"))
-                .unwrap(),
+            service.request_cancel(&id(), event("evt-2")).unwrap(),
             CancelDisposition::CancellationRequested
         );
         let cancelling = service.get(&id()).unwrap().unwrap();
