@@ -201,12 +201,6 @@ dependencies = [
 [[package]]
 name = "buddymux-runtime"
 version = "0.1.0"
-dependencies = [
- "buddymux-application",
- "buddymux-infrastructure",
- "buddymux-ports",
- "serde",
-]
 
 [[package]]
 name = "bumpalo"
