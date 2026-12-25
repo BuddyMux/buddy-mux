@@ -73,7 +73,7 @@ impl<R: OperationRepository> OperationService<R> {
         let current = self
             .repository
             .get(id)?
-            .ok_or_else(|| OperationServiceError::Store(OperationStoreError::NotFound))?;
+            .ok_or(OperationServiceError::Store(OperationStoreError::NotFound))?;
 
         if current.operation.status().is_final() {
             return Ok(CancelDisposition::AlreadyTerminal);
@@ -164,7 +164,7 @@ impl<R: OperationRepository> OperationService<R> {
         let current = self
             .repository
             .get(id)?
-            .ok_or_else(|| OperationServiceError::Store(OperationStoreError::NotFound))?;
+            .ok_or(OperationServiceError::Store(OperationStoreError::NotFound))?;
 
         if current.operation.revision() != expected_revision {
             return Err(OperationServiceError::RevisionConflict {
