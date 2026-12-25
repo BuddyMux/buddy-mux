@@ -1,0 +1,166 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://buddymux.dev/contracts/v1/common.schema.json",
+  "title": "BuddyMux IPC v1 shared contract types",
+  "description": "Production shared DTO definitions derived from Blueprint 05. Event payloads and command-specific request schemas are maintained in their own versioned schema files before release.",
+  "type": "object",
+  "definitions": {
+    "Id": { "type": "string", "minLength": 1 },
+    "IsoDateTime": { "type": "string", "format": "date-time" },
+    "Revision": { "type": "integer", "minimum": 1 },
+    "OperationStatus": {
+      "type": "string",
+      "enum": ["queued", "running", "cancelling", "succeeded", "failed", "cancelled", "needs_reconciliation"]
+    },
+    "AppErrorCode": {
+      "type": "string",
+      "enum": [
+        "SOURCE_NOT_FOUND", "DRIVER_UNSUPPORTED", "CREDENTIAL_INVALID",
+        "CREDENTIAL_DISABLED", "MODEL_ACCESS_UNKNOWN", "MODEL_NOT_ACCESSIBLE",
+        "ROUTE_NOT_READY", "PROTOCOL_CAPABILITY_UNSUPPORTED", "GATEWAY_AUTH_FAILED",
+        "TARGET_AMBIGUOUS", "TARGET_CHANGED_SINCE_PREVIEW", "BACKUP_FAILED",
+        "ATOMIC_WRITE_FAILED", "RESTORE_FAILED", "OPERATION_CANCELLED",
+        "MODEL_BINDING_MISMATCH", "PUBLIC_MODEL_ID_CONFLICT",
+        "MODEL_ACCESS_EVIDENCE_STALE", "FIRST_USE_AUTH_REQUIRED",
+        "FIRST_USE_AUTH_EXPIRED", "FIRST_USE_AUTH_CONSUMED",
+        "SYNC_NEEDS_RECONCILIATION", "CREDENTIAL_DATA_UNAVAILABLE",
+        "REVISION_CONFLICT"
+      ]
+    },
+    "AppErrorSubject": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "$ref": "#/definitions/Id" }
+      }
+    },
+    "RevisionConflictDetails": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "currentRevision"],
+      "properties": {
+        "kind": { "const": "revision_conflict" },
+        "currentRevision": { "$ref": "#/definitions/Revision" }
+      }
+    },
+    "ValidationDetails": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "fieldErrors"],
+      "properties": {
+        "kind": { "const": "validation" },
+        "fieldErrors": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["field", "code"],
+            "properties": {
+              "field": { "type": "string", "minLength": 1 },
+              "code": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "ImpactDetails": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "affectedRouteIds", "affectedTargetIds"],
+      "properties": {
+        "kind": { "const": "impact" },
+        "affectedRouteIds": { "type": "array", "items": { "$ref": "#/definitions/Id" } },
+        "affectedTargetIds": { "type": "array", "items": { "$ref": "#/definitions/Id" } }
+      }
+    },
+    "CorrelationDetails": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "referenceId"],
+      "properties": {
+        "kind": { "const": "correlation" },
+        "referenceId": { "$ref": "#/definitions/Id" }
+      }
+    },
+    "AppErrorDetails": {
+      "oneOf": [
+        { "$ref": "#/definitions/RevisionConflictDetails" },
+        { "$ref": "#/definitions/ValidationDetails" },
+        { "$ref": "#/definitions/ImpactDetails" },
+        { "$ref": "#/definitions/CorrelationDetails" }
+      ]
+    },
+    "AppError": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": { "$ref": "#/definitions/AppErrorCode" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean" },
+        "subject": { "$ref": "#/definitions/AppErrorSubject" },
+        "details": { "$ref": "#/definitions/AppErrorDetails" },
+        "correlationId": { "$ref": "#/definitions/Id" }
+      }
+    },
+    "Result": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["ok", "data"],
+          "properties": { "ok": { "const": true }, "data": {} }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["ok", "error"],
+          "properties": { "ok": { "const": false }, "error": { "$ref": "#/definitions/AppError" } }
+        }
+      ]
+    },
+    "OperationRef": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operationId", "status"],
+      "properties": {
+        "operationId": { "$ref": "#/definitions/Id" },
+        "status": { "$ref": "#/definitions/OperationStatus" }
+      }
+    },
+    "CancelDisposition": {
+      "type": "string",
+      "enum": ["cancelled_immediately", "cancellation_requested", "already_cancelling", "already_terminal"]
+    },
+    "CancelOperationResult": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operationId", "disposition"],
+      "properties": {
+        "operationId": { "$ref": "#/definitions/Id" },
+        "disposition": { "$ref": "#/definitions/CancelDisposition" }
+      }
+    },
+    "SafeJsonValue": {
+      "oneOf": [
+        { "type": "null" }, { "type": "boolean" }, { "type": "number" }, { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/definitions/SafeJsonValue" } },
+        { "type": "object", "additionalProperties": { "$ref": "#/definitions/SafeJsonValue" } }
+      ]
+    },
+    "EventSubject": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "id": { "$ref": "#/definitions/Id" }
+      }
+    },
+    "EventEnvelopeBase": {
+      "type": "object", "additionalProperties": false,
+      "required": ["contractVersion", "eventId", "occurredAt", "subject", "sequence", "eventType", "payload"],
+      "properties": {
+        "contractVersion": { "const": "v1" },
+        "eventId": { "$ref": "#/definitions/Id" },
+        "occurredAt": { "$ref": "#/definitions/IsoDateTime" },
+        "subject": { "$ref": "#/definitions/EventSubject" },
+        "subjectRevision": { "$ref": "#/definitions/Revision" },
+        "sequence": { "type": "integer", "minimum": 1 },
+        "operationId": { "$ref": "#/definitions/Id" },
+        "eventType": { "type": "string", "minLength": 1 },
+        "payload": { "type": "object" }
+      }
+    }
+  }
+}

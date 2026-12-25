@@ -10,6 +10,7 @@
     "build": "pnpm --dir apps/desktop build",
     "typecheck": "pnpm --dir apps/desktop typecheck",
     "check:architecture": "node scripts/check-dependency-boundaries.mjs",
-    "test": "pnpm check:architecture && cargo test --workspace --locked"
+    "test": "pnpm check:architecture && pnpm check:contracts && cargo test --workspace --locked",
+    "check:contracts": "node scripts/check-contract-schemas.mjs"
   }
 }
