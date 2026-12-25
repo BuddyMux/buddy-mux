@@ -94,3 +94,33 @@ for (const variant of events.oneOf) {
     }
   }
 }
+
+const schemaDocuments = new Map();
+for (const entry of files) {
+  schemaDocuments.set(entry.name, JSON.parse(await readFile(join(root.pathname, entry.name), "utf8")));
+}
+
+function resolvePointer(document, pointer) {
+  if (pointer === "" || pointer === "#") return document;
+  const path = pointer.startsWith("#/") ? pointer.slice(2).split("/") : [];
+  if (path.length === 0 && pointer !== "#") return undefined;
+  return path.reduce((value, segment) => {
+    const key = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+    return value && Object.hasOwn(value, key) ? value[key] : undefined;
+  }, document);
+}
+
+function inspectRefs(value, owner) {
+  if (!value || typeof value !== "object") return;
+  if (typeof value.$ref === "string") {
+    const [file, pointer = "#"] = value.$ref.split("#");
+    const targetFile = file || owner;
+    const target = schemaDocuments.get(targetFile);
+    if (!target || resolvePointer(target, pointer === "" ? "#" : `#${pointer}`) === undefined) {
+      throw new Error(`Unresolved schema reference ${value.$ref} in ${owner}`);
+    }
+  }
+  for (const child of Object.values(value)) inspectRefs(child, owner);
+}
+
+for (const [file, document] of schemaDocuments) inspectRefs(document, file);
