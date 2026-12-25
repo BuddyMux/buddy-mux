@@ -1,0 +1,704 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://buddymux.dev/contracts/v1/events.schema.json",
+  "title": "BuddyMux IPC v1 closed event union",
+  "description": "Events are invalidation/progress hints. Payloads intentionally carry no duplicated aggregate snapshot; consumers query the subject or correlated Operation for authoritative state.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "operation.updated"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "credential"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "credential.connection_tested"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "credential"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "credential.discovery_progress"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "provider_model"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "catalog.provider_model_updated"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "unified_model"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "catalog.unified_model_updated"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "model_binding"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "catalog.model_binding_updated"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "route_policy"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "routing.revision_published"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "gateway_runtime"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "gateway.status_changed"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "gateway_request"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "gateway.request_completed"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "config_target"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "client.target_detected"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "client.sync_progress"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "eventId",
+        "occurredAt",
+        "subject",
+        "sequence",
+        "eventType",
+        "payload"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "v1"
+        },
+        "eventId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "occurredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "subject": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "properties": {
+            "type": {
+              "const": "operation"
+            },
+            "id": {
+              "$ref": "common.schema.json#/definitions/Id"
+            }
+          }
+        },
+        "subjectRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "eventType": {
+          "const": "client.sync_completed"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        }
+      }
+    }
+  ]
+}
