@@ -72,7 +72,7 @@ for (const required of [
   "SourceSummary", "CredentialSummary", "ProviderModelView", "CredentialAccessView",
   "ClientRouteAssignmentView", "CapabilityEvidenceView", "UnifiedModelView",
   "RoutePolicyView", "RouteCandidateView", "DiffPreview", "SyncReceipt",
-  "RestorePreview", "FirstUseAuthorizationRef"
+  "RestorePreview", "FirstUseAuthorizationRef", "OperationView"
 ]) {
   if (!queries.definitions?.[required]) {
     throw new Error(`queries.schema.json is missing DTO: ${required}`);
@@ -124,3 +124,10 @@ function inspectRefs(value, owner) {
 }
 
 for (const [file, document] of schemaDocuments) inspectRefs(document, file);
+
+const operations = JSON.parse(await readFile(join(root.pathname, "operations.schema.json"), "utf8"));
+for (const required of ["OperationGetRequest", "OperationGetResponse", "OperationCancelRequest", "OperationCancelResponse"]) {
+  if (!operations.definitions?.[required]) {
+    throw new Error(`operations.schema.json is missing command DTO: ${required}`);
+  }
+}
