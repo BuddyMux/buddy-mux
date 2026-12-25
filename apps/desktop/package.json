@@ -10,6 +10,7 @@
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
+    "test": "node --experimental-strip-types --test ui/src/ipc/*.test.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
