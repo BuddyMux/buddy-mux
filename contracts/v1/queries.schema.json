@@ -1,0 +1,776 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://buddymux.dev/contracts/v1/queries.schema.json",
+  "title": "BuddyMux IPC v1 Query and preview DTOs",
+  "type": "object",
+  "definitions": {
+    "SourceSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "driverId",
+        "baseUrlDisplay",
+        "status",
+        "revision",
+        "credentialCount",
+        "modelCount"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "driverId": {
+          "type": "string"
+        },
+        "baseUrlDisplay": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "disabled",
+            "needs_attention"
+          ]
+        },
+        "revision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "credentialCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modelCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastCheckedAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        }
+      }
+    },
+    "CredentialSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sourceId",
+        "displayName",
+        "maskedHint",
+        "authMode",
+        "enabled",
+        "credentialRevision",
+        "authHealth",
+        "discoveredModelCount"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "sourceId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "maskedHint": {
+          "type": "string"
+        },
+        "authMode": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "credentialRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "authHealth": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "healthy",
+            "invalid",
+            "transient_error"
+          ]
+        },
+        "discoveredModelCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastTestedAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "lastDiscoveredAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        }
+      }
+    },
+    "CredentialAccessSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "discoveredCredentials",
+        "verifiedCredentials",
+        "untestedCredentials",
+        "deniedCredentials"
+      ],
+      "properties": {
+        "discoveredCredentials": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "verifiedCredentials": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "untestedCredentials": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deniedCredentials": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "ProviderModelView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sourceId",
+        "upstreamModelId",
+        "origin",
+        "accessSummary"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "sourceId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "upstreamModelId": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "discovered",
+            "manual"
+          ]
+        },
+        "unifiedModelId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "accessSummary": {
+          "$ref": "#/definitions/CredentialAccessSummary"
+        }
+      }
+    },
+    "CredentialAccessView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "credentialId",
+        "providerModelId",
+        "discoveryState",
+        "invocationState",
+        "evidenceFreshness",
+        "evidenceCredentialRevision",
+        "evidenceSourceRevision"
+      ],
+      "properties": {
+        "credentialId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "providerModelId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "discoveryState": {
+          "type": "string",
+          "enum": [
+            "unknown",
+            "discovered",
+            "absent_from_latest_complete_run"
+          ]
+        },
+        "invocationState": {
+          "type": "string",
+          "enum": [
+            "untested",
+            "succeeded",
+            "denied",
+            "transient_failure"
+          ]
+        },
+        "evidenceFreshness": {
+          "type": "string",
+          "enum": [
+            "current",
+            "revalidation_suggested",
+            "invalidated_by_revision",
+            "revoked",
+            "disabled"
+          ]
+        },
+        "evidenceCredentialRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "evidenceSourceRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "evidenceValidUntil": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "lastCompleteDiscoveryAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "lastEvidenceAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "verificationMethod": {
+          "type": "string"
+        }
+      }
+    },
+    "ClientRouteAssignmentView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "configTargetId",
+        "routePolicyId",
+        "publicModelId",
+        "enabled",
+        "sortOrder",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "configTargetId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "routePolicyId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "publicModelId": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "clientModelIdOverride": {
+          "type": "string"
+        },
+        "revision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        }
+      }
+    },
+    "CapabilityEvidenceView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "value",
+        "provenance"
+      ],
+      "properties": {
+        "capability": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "common.schema.json#/definitions/SafeJsonValue"
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "provider_declared",
+            "probe_verified",
+            "user_asserted",
+            "unknown"
+          ]
+        },
+        "observedAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        }
+      }
+    },
+    "UnifiedModelView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "publicAliases",
+        "providerModelCount",
+        "usableCredentialCount",
+        "routeReadiness"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "publicAliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "providerModelCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "usableCredentialCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "routeReadiness": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "blocked",
+            "not_configured"
+          ]
+        }
+      }
+    },
+    "RouteCandidateView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "providerModelId",
+        "credentialId",
+        "sourceName",
+        "credentialName",
+        "upstreamModelId",
+        "priority",
+        "enabled",
+        "role",
+        "firstUsePolicy",
+        "access",
+        "readinessReasons"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "providerModelId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "credentialId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "sourceName": {
+          "type": "string"
+        },
+        "credentialName": {
+          "type": "string"
+        },
+        "upstreamModelId": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "fallback"
+          ]
+        },
+        "firstUsePolicy": {
+          "type": "string",
+          "enum": [
+            "deny",
+            "allow_unverified_once"
+          ]
+        },
+        "access": {
+          "$ref": "#/definitions/CredentialAccessView"
+        },
+        "readinessReasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RoutePolicyView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "publicModelId",
+        "unifiedModelId",
+        "strategy",
+        "status",
+        "candidates",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "publicModelId": {
+          "type": "string"
+        },
+        "unifiedModelId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "primary_only",
+            "ordered_fallback"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "ready",
+            "blocked",
+            "disabled"
+          ]
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RouteCandidateView"
+          }
+        },
+        "revision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "evidenceFreshnessNotice": {
+          "type": "string",
+          "enum": [
+            "current",
+            "revalidation_suggested"
+          ]
+        }
+      }
+    },
+    "ImpactPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "previewId",
+        "affectedRouteIds",
+        "affectedTargetIds"
+      ],
+      "properties": {
+        "previewId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "affectedRouteIds": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/definitions/Id"
+          }
+        },
+        "affectedTargetIds": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/definitions/Id"
+          }
+        }
+      }
+    },
+    "DiffChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "kind"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "add",
+            "remove",
+            "change"
+          ]
+        },
+        "before": {
+          "$ref": "common.schema.json#/definitions/SafeJsonValue"
+        },
+        "after": {
+          "$ref": "common.schema.json#/definitions/SafeJsonValue"
+        }
+      }
+    },
+    "PreviewRisk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "blocking"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "DiffPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "previewId",
+        "targetId",
+        "targetPathDisplay",
+        "generatedFingerprint",
+        "expiresAt",
+        "changes",
+        "risks",
+        "backupPlan"
+      ],
+      "properties": {
+        "previewId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "targetId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "targetPathDisplay": {
+          "type": "string"
+        },
+        "originalFingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generatedFingerprint": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DiffChange"
+          }
+        },
+        "risks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PreviewRisk"
+          }
+        },
+        "backupPlan": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "required",
+            "locationDisplay"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "locationDisplay": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "SyncReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "targetId",
+        "status",
+        "journalStage",
+        "beforeFingerprint",
+        "verificationLevel",
+        "warnings"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "targetId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "failed",
+            "restored",
+            "needs_reconciliation"
+          ]
+        },
+        "journalStage": {
+          "type": "string",
+          "enum": [
+            "intent_prepared",
+            "backup_verified",
+            "temp_written",
+            "replaced",
+            "post_write_verified",
+            "receipt_committed",
+            "needs_reconciliation"
+          ]
+        },
+        "backupId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "beforeFingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "afterFingerprint": {
+          "type": "string"
+        },
+        "writtenAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "verificationLevel": {
+          "type": "string",
+          "enum": [
+            "file_written",
+            "client_refresh_verified",
+            "runtime_verified",
+            "not_verified"
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RestorePreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "previewId",
+        "targetId",
+        "currentFingerprint",
+        "backupFingerprint",
+        "restoreWouldDeleteNewFile",
+        "risks",
+        "expiresAt"
+      ],
+      "properties": {
+        "previewId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "targetId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "currentFingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "backupFingerprint": {
+          "type": "string"
+        },
+        "restoreWouldDeleteNewFile": {
+          "type": "boolean"
+        },
+        "risks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PreviewRisk"
+          }
+        },
+        "expiresAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        }
+      }
+    },
+    "FirstUseAuthorizationRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorizationId",
+        "candidateId",
+        "routeRevision",
+        "sourceConnectionRevision",
+        "credentialRevision",
+        "expiresAt",
+        "status"
+      ],
+      "properties": {
+        "authorizationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "candidateId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "routeRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sourceConnectionRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "credentialRevision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "expiresAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "authorized",
+            "consumed",
+            "expired",
+            "revoked"
+          ]
+        }
+      }
+    }
+  }
+}
