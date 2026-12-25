@@ -70,9 +70,10 @@ impl<R: OperationRepository> OperationService<R> {
         id: &EntityId,
         event: EventDraft,
     ) -> Result<CancelDisposition, OperationServiceError> {
-        let current = self.repository.get(id)?.ok_or_else(|| {
-            OperationServiceError::Store(OperationStoreError::NotFound)
-        })?;
+        let current = self
+            .repository
+            .get(id)?
+            .ok_or(OperationServiceError::Store(OperationStoreError::NotFound))?;
 
         if current.operation.status().is_final() {
             return Ok(CancelDisposition::AlreadyTerminal);
@@ -82,11 +83,13 @@ impl<R: OperationRepository> OperationService<R> {
         match next.request_cancel()? {
             CancelRequestResult::AlreadyCancelling => Ok(CancelDisposition::AlreadyCancelling),
             CancelRequestResult::CancelledBeforeStart => {
-                self.repository.commit_transition(id, current.operation.revision(), next, event)?;
+                self.repository
+                    .commit_transition(id, current.operation.revision(), next, event)?;
                 Ok(CancelDisposition::CancelledImmediately)
             }
             CancelRequestResult::CancellationRequested => {
-                self.repository.commit_transition(id, current.operation.revision(), next, event)?;
+                self.repository
+                    .commit_transition(id, current.operation.revision(), next, event)?;
                 Ok(CancelDisposition::CancellationRequested)
             }
         }
@@ -158,9 +161,10 @@ impl<R: OperationRepository> OperationService<R> {
     where
         F: FnOnce(&mut Operation) -> Result<(), DomainError>,
     {
-        let current = self.repository.get(id)?.ok_or_else(|| {
-            OperationServiceError::Store(OperationStoreError::NotFound)
-        })?;
+        let current = self
+            .repository
+            .get(id)?
+            .ok_or(OperationServiceError::Store(OperationStoreError::NotFound))?;
 
         if current.operation.revision() != expected_revision {
             return Err(OperationServiceError::RevisionConflict {
@@ -170,7 +174,9 @@ impl<R: OperationRepository> OperationService<R> {
 
         let mut next = current.operation;
         apply(&mut next)?;
-        Ok(self.repository.commit_transition(id, expected_revision, next, event)?)
+        Ok(self
+            .repository
+            .commit_transition(id, expected_revision, next, event)?)
     }
 }
 
@@ -179,8 +185,7 @@ mod tests {
     use super::{CancelDisposition, OperationService};
     use buddymux_domain::{EntityId, Revision};
     use buddymux_ports::{
-        EventDraft, OperationRepository, OperationStoreError, StoredOperation,
-        StoredOperationEvent,
+        EventDraft, OperationRepository, OperationStoreError, StoredOperation, StoredOperationEvent,
     };
     use std::collections::BTreeMap;
     use std::sync::Mutex;
@@ -192,13 +197,19 @@ mod tests {
     }
 
     impl OperationRepository for MemoryOperationRepository {
-        fn create(&self, operation: buddymux_domain::Operation) -> Result<StoredOperation, OperationStoreError> {
+        fn create(
+            &self,
+            operation: buddymux_domain::Operation,
+        ) -> Result<StoredOperation, OperationStoreError> {
             let key = operation.id().as_str().to_owned();
             let mut operations = self.operations.lock().unwrap();
             if operations.contains_key(&key) {
                 return Err(OperationStoreError::AlreadyExists);
             }
-            let stored = StoredOperation { operation, last_sequence: 0 };
+            let stored = StoredOperation {
+                operation,
+                last_sequence: 0,
+            };
             operations.insert(key, stored.clone());
             Ok(stored)
         }
@@ -215,12 +226,19 @@ mod tests {
             event: EventDraft,
         ) -> Result<(StoredOperation, StoredOperationEvent), OperationStoreError> {
             let mut operations = self.operations.lock().unwrap();
-            let current = operations.get(id.as_str()).ok_or(OperationStoreError::NotFound)?;
+            let current = operations
+                .get(id.as_str())
+                .ok_or(OperationStoreError::NotFound)?;
             if current.operation.revision() != expected_revision {
-                return Err(OperationStoreError::RevisionConflict { current: current.operation.revision() });
+                return Err(OperationStoreError::RevisionConflict {
+                    current: current.operation.revision(),
+                });
             }
             let sequence = current.last_sequence + 1;
-            let stored = StoredOperation { operation: next.clone(), last_sequence: sequence };
+            let stored = StoredOperation {
+                operation: next.clone(),
+                last_sequence: sequence,
+            };
             let emitted = StoredOperationEvent {
                 event_id: event.event_id,
                 subject_id: id.clone(),
@@ -251,17 +269,28 @@ mod tests {
     fn lifecycle_transitions_commit_operation_scoped_sequence() {
         let service = OperationService::new(MemoryOperationRepository::default());
         let created = service.create(id()).unwrap();
-        assert_eq!(created.operation.status(), buddymux_domain::OperationStatus::Queued);
+        assert_eq!(
+            created.operation.status(),
+            buddymux_domain::OperationStatus::Queued
+        );
 
-        let (running, started) = service.start(&id(), Revision::initial(), event("evt-1")).unwrap();
-        assert_eq!(running.operation.status(), buddymux_domain::OperationStatus::Running);
+        let (running, started) = service
+            .start(&id(), Revision::initial(), event("evt-1"))
+            .unwrap();
+        assert_eq!(
+            running.operation.status(),
+            buddymux_domain::OperationStatus::Running
+        );
         assert_eq!(started.sequence, 1);
 
         let disposition = service.request_cancel(&id(), event("evt-2")).unwrap();
         assert_eq!(disposition, CancelDisposition::CancellationRequested);
 
         let cancelling = service.get(&id()).unwrap().unwrap();
-        assert_eq!(cancelling.operation.status(), buddymux_domain::OperationStatus::Cancelling);
+        assert_eq!(
+            cancelling.operation.status(),
+            buddymux_domain::OperationStatus::Cancelling
+        );
         assert_eq!(cancelling.last_sequence, 2);
     }
 
@@ -269,12 +298,13 @@ mod tests {
     fn repeated_cancel_is_idempotent_and_does_not_emit_another_event() {
         let service = OperationService::new(MemoryOperationRepository::default());
         service.create(id()).unwrap();
-        let (running, _) = service.start(&id(), Revision::initial(), event("evt-1")).unwrap();
+        service
+            .start(&id(), Revision::initial(), event("evt-1"))
+            .unwrap();
         assert_eq!(
-            service.request_cancel(&id(), running.operation.revision(), event("evt-2")).unwrap(),
+            service.request_cancel(&id(), event("evt-2")).unwrap(),
             CancelDisposition::CancellationRequested
         );
-        let cancelling = service.get(&id()).unwrap().unwrap();
         assert_eq!(
             service.request_cancel(&id(), event("evt-3")).unwrap(),
             CancelDisposition::AlreadyCancelling
@@ -286,7 +316,9 @@ mod tests {
     fn stale_revision_is_rejected_before_transition() {
         let service = OperationService::new(MemoryOperationRepository::default());
         service.create(id()).unwrap();
-        service.start(&id(), Revision::initial(), event("evt-1")).unwrap();
+        service
+            .start(&id(), Revision::initial(), event("evt-1"))
+            .unwrap();
         assert!(matches!(
             service.start(&id(), Revision::initial(), event("evt-2")),
             Err(super::OperationServiceError::RevisionConflict { .. })
