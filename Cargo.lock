@@ -187,6 +187,8 @@ version = "0.1.0"
 dependencies = [
  "buddymux-domain",
  "buddymux-ports",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
