@@ -83,7 +83,11 @@ impl Operation {
     /// Persistence adapters must validate the stored ID and one-based revision
     /// before calling this constructor. This does not expose a wire DTO.
     pub fn rehydrate(id: EntityId, status: OperationStatus, revision: Revision) -> Self {
-        Self { id, status, revision }
+        Self {
+            id,
+            status,
+            revision,
+        }
     }
 
     pub fn id(&self) -> &EntityId {
