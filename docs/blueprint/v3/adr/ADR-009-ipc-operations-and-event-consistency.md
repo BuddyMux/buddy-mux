@@ -23,7 +23,7 @@
 
 长任务返回 `operation_id`，由统一 Operation Service 管理状态：queued / running / cancelling / succeeded / failed / cancelled / needs_reconciliation。Operation 可查询、分页和协作式取消。
 
-页面切换不终止任务；页面重新进入时通过 Query 获取当前最终状态。取消不能承诺撤销已经发送给上游或已经完成的文件替换。
+公开 IPC OperationStatus 是独立 wire DTO，不得直接导出或序列化 Rust Domain Enum；公开状态包含 `cancelling`。页面切换不终止任务；页面重新进入时通过 Query 获取当前最终状态。`operations.cancel(operation_id)` 是幂等请求，其响应只说明请求处置（立即取消、已请求协作取消、已处于 cancelling、或已终态/不可取消），不代表最终状态，也不承诺 rollback。最终结果通过 Query / 事件获取。取消不能撤销已经发送给上游或已经完成的文件替换。
 
 ### 事件顺序
 
