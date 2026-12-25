@@ -200,63 +200,57 @@ This is a responsibility sequence, not a finalized IPC signature or transaction 
 
 ```mermaid
 sequenceDiagram
-    participant UI as Vue UI
-    participant APP as Application
-    participant DB as SQLite
-    participant PUB as Runtime publisher
-    participant GW as Gateway Runtime
+  participant UI as Vue UI
+  participant App as Application
+  participant DB as SQLite
+  participant Pub as Runtime publisher
+  participant GW as Gateway Runtime
 
-    UI->>APP: Save desired configuration
-    APP->>DB: Validate and commit desired revision
-    DB-->>APP: Commit successful
-
-    alt Gateway is running
-        APP->>PUB: Build candidate runtime snapshot
-        PUB->>GW: Activate snapshot atomically
-        alt Activation succeeds
-            GW-->>PUB: New active revision
-            PUB->>DB: Record active and last-good revision
-        else Activation fails
-            GW-->>PUB: Failure; keep previous active snapshot
-            PUB->>DB: Preserve previous active and last-good facts
-        end
-    else Gateway is stopped
-        APP-->>UI: Saved; activation waits for explicit start
-    end
-
-    APP-->>UI: Return desired, active and last-good state
+  UI->>App: Save desired configuration
+  App->>DB: Validate and commit desired revision
+  DB-->>App: Commit successful
+  alt Gateway running and activation succeeds
+    App->>Pub: Build candidate runtime snapshot
+    Pub->>GW: Atomically activate snapshot
+    GW-->>Pub: Activation successful with new revision
+    Pub->>DB: Record new active and last-good revision
+  else Gateway running and activation fails
+    App->>Pub: Build candidate runtime snapshot
+    Pub->>GW: Attempt atomic activation
+    GW-->>Pub: Activation failed; old snapshot remains active
+    Pub->>DB: Preserve previous active and last-good revisions
+  else Gateway stopped
+    App-->>UI: Saved; not active until explicit start
+  end
+  App-->>UI: Return desired, active and last-good state
 ```
 
 Desired configuration, Active runtime revision, Last-good revision and Desired Gateway State are separate facts. “Saved” must not be presented as “active”. The Credential Revocation Gate takes precedence over an older runtime snapshot.
 
+
 ### 6.3 Operation lifecycle — domain state view
 
 ```mermaid
-stateDiagram-v2
-    [*] --> queued
-    queued --> running
-    queued --> cancelled: cancel before execution
-
-    running --> cancelling: cancellation requested
-    running --> succeeded
-    running --> failed
-    running --> needsReconciliation: side effect uncertain
-
-    cancelling --> succeeded: work crossed completion boundary
-    cancelling --> failed: failure wins race
-    cancelling --> cancelled: cancellation observed
-    cancelling --> needsReconciliation: side effect uncertain
-
-    needsReconciliation --> succeeded: explicit reconciliation
-    needsReconciliation --> failed: explicit reconciliation
-    needsReconciliation --> cancelled: explicit reconciliation
-
-    succeeded --> [*]
-    failed --> [*]
-    cancelled --> [*]
+flowchart TD
+  START([Operation created]) --> QUEUED[queued]
+  QUEUED -->|worker starts| RUNNING[running]
+  QUEUED -->|cancel before execution| CANCELLED[cancelled]
+  RUNNING -->|cancellation requested| CANCELLING[cancelling]
+  RUNNING -->|work completes| SUCCEEDED[succeeded]
+  RUNNING -->|work fails| FAILED[failed]
+  RUNNING -->|external side effect uncertain| RECONCILE[needs reconciliation]
+  CANCELLING -->|work wins race| SUCCEEDED
+  CANCELLING -->|failure wins race| FAILED
+  CANCELLING -->|cancellation observed| CANCELLED
+  CANCELLING -->|external side effect uncertain| RECONCILE
+  SUCCEEDED --> FINISH([Terminal])
+  FAILED --> FINISH
+  CANCELLED --> FINISH
+  RECONCILE --> FINISH
 ```
 
 Cancellation is cooperative and is not a rollback guarantee. An uncertain external side effect requires reconciliation. The internal Domain state machine and public IPC OperationStatus are separate types; the public wire state must follow the approved contract decision, not a direct Rust enum export.
+
 
 ## 7. Physical / security view — local Preview target
 
