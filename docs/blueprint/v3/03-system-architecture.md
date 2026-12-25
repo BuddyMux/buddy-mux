@@ -138,7 +138,7 @@ flowchart TB
 ### 5.4 Model Catalog
 
 职责：Provider Model 原始实例、Unified Model、别名、模型能力元数据、Credential Access 关系、模型归一化建议。  
-不得根据名称字符串自动合并为已确认同一模型。
+能力元数据按 ADR-012 管理：Provider 缺少字段时按模型名称自动查询并缓存外部模型资料；相同名称可复用基础资料，Provider-specific 声明和用户字段级覆盖分别保留。能力资料复用不创建 Model Binding，不改变 Provider Model 身份。不得根据名称字符串自动合并为已确认同一模型。
 
 ### 5.5 Routing
 
