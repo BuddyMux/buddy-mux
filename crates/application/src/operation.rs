@@ -1,6 +1,5 @@
 use buddymux_domain::{
-    CancelRequestResult, DomainError, EntityId, Operation, OperationAction, OperationStatus,
-    ReconciliationOutcome, Revision,
+    CancelRequestResult, DomainError, EntityId, Operation, ReconciliationOutcome, Revision,
 };
 use buddymux_ports::{
     EventDraft, OperationRepository, OperationStoreError, StoredOperation, StoredOperationEvent,
