@@ -297,44 +297,36 @@ type RestorePreview = {
 
 ```ts
 type EventSubject = { type: EventSubjectType; id: Id };
-type AppEvent<T extends EventPayloadMap[KnownEventType] = EventPayloadMap[KnownEventType]> = {
+type EventEnvelopeBase = {
   contractVersion: 'v1';
-  eventId: Id; occurredAt: IsoDateTime; eventType: KnownEventType;
+  eventId: Id;
+  occurredAt: IsoDateTime;
   subject: EventSubject;             // required for every event
   subjectRevision?: number;          // only for revisioned subjects
   sequence: number;                  // positive, monotonic within this subject stream
   operationId?: Id;                  // correlation/reference; never substitutes for subject
-  payload: T;
 };
 
-// Closed discriminated union per contract version; each eventType maps to one
-// payload schema and one subject type. Unknown versions/types are ignored safely
-// and trigger authoritative re-query/resynchronization where possible.
-type KnownEventType =
-  | 'operation.updated' | 'credential.connection_tested'
-  | 'credential.discovery_progress' | 'catalog.provider_model_updated'
-  | 'catalog.unified_model_updated' | 'catalog.model_binding_updated'
-  | 'routing.revision_published' | 'gateway.status_changed'
-  | 'gateway.request_completed' | 'client.target_detected'
-  | 'client.sync_progress' | 'client.sync_completed';
+// Closed discriminated union per contract version. The production schema in
+// contracts/ is authoritative; this table is the normative event inventory.
+type AppEvent =
+  | (EventEnvelopeBase & { eventType: 'operation.updated'; payload: OperationUpdatedPayload })
+  | (EventEnvelopeBase & { eventType: 'credential.connection_tested'; payload: CredentialConnectionTestedPayload })
+  | (EventEnvelopeBase & { eventType: 'credential.discovery_progress'; payload: CredentialDiscoveryProgressPayload })
+  | (EventEnvelopeBase & { eventType: 'catalog.provider_model_updated'; payload: ProviderModelUpdatedPayload })
+  | (EventEnvelopeBase & { eventType: 'catalog.unified_model_updated'; payload: UnifiedModelUpdatedPayload })
+  | (EventEnvelopeBase & { eventType: 'catalog.model_binding_updated'; payload: ModelBindingUpdatedPayload })
+  | (EventEnvelopeBase & { eventType: 'routing.revision_published'; payload: RoutingRevisionPublishedPayload })
+  | (EventEnvelopeBase & { eventType: 'gateway.status_changed'; payload: GatewayStatusChangedPayload })
+  | (EventEnvelopeBase & { eventType: 'gateway.request_completed'; payload: GatewayRequestCompletedPayload })
+  | (EventEnvelopeBase & { eventType: 'client.target_detected'; payload: ClientTargetDetectedPayload })
+  | (EventEnvelopeBase & { eventType: 'client.sync_progress'; payload: ClientSyncProgressPayload })
+  | (EventEnvelopeBase & { eventType: 'client.sync_completed'; payload: ClientSyncCompletedPayload });
 
-// EventPayloadMap is the versioned source of truth: each key below must map
-// to one dedicated payload DTO; AppEvent variants are formed by iterating keys
-// and pairing each eventType with its exact payload and subject type.
-type EventPayloadMap = {
-  'operation.updated': OperationUpdatedPayload;
-  'credential.connection_tested': CredentialConnectionTestedPayload;
-  'credential.discovery_progress': CredentialDiscoveryProgressPayload;
-  'catalog.provider_model_updated': ProviderModelUpdatedPayload;
-  'catalog.unified_model_updated': UnifiedModelUpdatedPayload;
-  'catalog.model_binding_updated': ModelBindingUpdatedPayload;
-  'routing.revision_published': RoutingRevisionPublishedPayload;
-  'gateway.status_changed': GatewayStatusChangedPayload;
-  'gateway.request_completed': GatewayRequestCompletedPayload;
-  'client.target_detected': ClientTargetDetectedPayload;
-  'client.sync_progress': ClientSyncProgressPayload;
-  'client.sync_completed': ClientSyncCompletedPayload;
-};
+// EventSubjectType and the payload DTOs are defined by the production contract
+// source in contracts/; they are not left to consumer-specific interpretation.
+// Unknown contract versions/types are ignored safely and trigger authoritative
+// re-query/resynchronization where possible.
 
 // Subject mapping: operation.updated/client.sync_completed -> Operation;
 // credential.connection_tested -> Credential; catalog.* -> corresponding
