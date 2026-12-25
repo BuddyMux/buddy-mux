@@ -68,7 +68,6 @@ impl<R: OperationRepository> OperationService<R> {
     pub fn request_cancel(
         &self,
         id: &EntityId,
-        expected_revision: Revision,
         event: EventDraft,
     ) -> Result<CancelDisposition, OperationServiceError> {
         let current = self.repository.get(id)?.ok_or_else(|| {
@@ -83,7 +82,7 @@ impl<R: OperationRepository> OperationService<R> {
         match next.request_cancel()? {
             CancelRequestResult::AlreadyCancelling => Ok(CancelDisposition::AlreadyCancelling),
             CancelRequestResult::CancelledBeforeStart => {
-                self.repository.commit_transition(id, expected_revision, next, event)?;
+                self.repository.commit_transition(id, current.operation.revision(), next, event)?;
                 Ok(CancelDisposition::CancelledImmediately)
             }
             CancelRequestResult::CancellationRequested => {
@@ -258,7 +257,7 @@ mod tests {
         assert_eq!(running.operation.status(), buddymux_domain::OperationStatus::Running);
         assert_eq!(started.sequence, 1);
 
-        let disposition = service.request_cancel(&id(), running.operation.revision(), event("evt-2")).unwrap();
+        let disposition = service.request_cancel(&id(), event("evt-2")).unwrap();
         assert_eq!(disposition, CancelDisposition::CancellationRequested);
 
         let cancelling = service.get(&id()).unwrap().unwrap();
@@ -277,7 +276,7 @@ mod tests {
         );
         let cancelling = service.get(&id()).unwrap().unwrap();
         assert_eq!(
-            service.request_cancel(&id(), cancelling.operation.revision(), event("evt-3")).unwrap(),
+            service.request_cancel(&id(), event("evt-3")).unwrap(),
             CancelDisposition::AlreadyCancelling
         );
         assert_eq!(service.get(&id()).unwrap().unwrap().last_sequence, 2);
