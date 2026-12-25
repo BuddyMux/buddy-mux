@@ -298,12 +298,12 @@ mod tests {
     fn repeated_cancel_is_idempotent_and_does_not_emit_another_event() {
         let service = OperationService::new(MemoryOperationRepository::default());
         service.create(id()).unwrap();
-        let (running, _) = service
+        service
             .start(&id(), Revision::initial(), event("evt-1"))
             .unwrap();
         assert_eq!(
             service
-                .request_cancel(&id(), running.operation.revision(), event("evt-2"))
+                .request_cancel(&id(), event("evt-2"))
                 .unwrap(),
             CancelDisposition::CancellationRequested
         );
