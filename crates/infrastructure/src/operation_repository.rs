@@ -49,7 +49,10 @@ pub struct FileOperationRepository {
 
 impl FileOperationRepository {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), writer: Mutex::new(()) }
+        Self {
+            path: path.into(),
+            writer: Mutex::new(()),
+        }
     }
 
     fn read_state(&self) -> Result<DiskState, OperationStoreError> {
@@ -61,12 +64,14 @@ impl FileOperationRepository {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)
             .map_err(|error| OperationStoreError::Persistence(error.to_string()))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|_| OperationStoreError::CorruptRecord)
+        serde_json::from_slice(&bytes).map_err(|_| OperationStoreError::CorruptRecord)
     }
 
     fn write_state(&self, state: &DiskState) -> Result<(), OperationStoreError> {
-        let parent = self.path.parent().ok_or(OperationStoreError::CorruptRecord)?;
+        let parent = self
+            .path
+            .parent()
+            .ok_or(OperationStoreError::CorruptRecord)?;
         fs::create_dir_all(parent)
             .map_err(|error| OperationStoreError::Persistence(error.to_string()))?;
         let temporary = self.path.with_extension("snapshot.tmp");
@@ -91,7 +96,8 @@ impl FileOperationRepository {
 
     fn to_domain(id: &str, record: &DiskOperation) -> Result<Operation, OperationStoreError> {
         let entity_id = EntityId::new(id).map_err(|_| OperationStoreError::CorruptRecord)?;
-        let revision = Revision::new(record.revision).map_err(|_| OperationStoreError::CorruptRecord)?;
+        let revision =
+            Revision::new(record.revision).map_err(|_| OperationStoreError::CorruptRecord)?;
         let status = match record.status.as_str() {
             "queued" => OperationStatus::Queued,
             "running" => OperationStatus::Running,
@@ -115,10 +121,17 @@ impl FileOperationRepository {
             OperationStatus::Cancelled => "cancelled",
             OperationStatus::NeedsReconciliation => "needs_reconciliation",
         };
-        DiskOperation { status: status.to_owned(), revision: operation.revision().get() }
+        DiskOperation {
+            status: status.to_owned(),
+            revision: operation.revision().get(),
+        }
     }
 
-    fn stored(state: &DiskState, id: &str, record: &DiskOperation) -> Result<StoredOperation, OperationStoreError> {
+    fn stored(
+        state: &DiskState,
+        id: &str,
+        record: &DiskOperation,
+    ) -> Result<StoredOperation, OperationStoreError> {
         Ok(StoredOperation {
             operation: Self::to_domain(id, record)?,
             last_sequence: state.sequences.get(id).copied().unwrap_or(0),
@@ -127,18 +140,27 @@ impl FileOperationRepository {
 
     #[cfg(test)]
     pub fn outbox_snapshot(&self) -> Result<Vec<StoredOperationEvent>, OperationStoreError> {
-        let _guard = self.writer.lock().map_err(|_| OperationStoreError::CorruptRecord)?;
+        let _guard = self
+            .writer
+            .lock()
+            .map_err(|_| OperationStoreError::CorruptRecord)?;
         let state = self.read_state()?;
-        state.outbox.into_iter().map(|event| {
-            Ok(StoredOperationEvent {
-                event_id: event.event_id,
-                subject_id: EntityId::new(event.subject_id).map_err(|_| OperationStoreError::CorruptRecord)?,
-                subject_revision: Revision::new(event.subject_revision).map_err(|_| OperationStoreError::CorruptRecord)?,
-                sequence: event.sequence,
-                event_type: event.event_type,
-                occurred_at: event.occurred_at,
+        state
+            .outbox
+            .into_iter()
+            .map(|event| {
+                Ok(StoredOperationEvent {
+                    event_id: event.event_id,
+                    subject_id: EntityId::new(event.subject_id)
+                        .map_err(|_| OperationStoreError::CorruptRecord)?,
+                    subject_revision: Revision::new(event.subject_revision)
+                        .map_err(|_| OperationStoreError::CorruptRecord)?,
+                    sequence: event.sequence,
+                    event_type: event.event_type,
+                    occurred_at: event.occurred_at,
+                })
             })
-        }).collect()
+            .collect()
     }
 
     pub fn path(&self) -> &Path {
@@ -148,23 +170,40 @@ impl FileOperationRepository {
 
 impl OperationRepository for FileOperationRepository {
     fn create(&self, operation: Operation) -> Result<StoredOperation, OperationStoreError> {
-        let _guard = self.writer.lock().map_err(|_| OperationStoreError::CorruptRecord)?;
+        let _guard = self
+            .writer
+            .lock()
+            .map_err(|_| OperationStoreError::CorruptRecord)?;
         let id = operation.id().as_str().to_owned();
         let mut state = self.read_state()?;
         if state.operations.contains_key(&id) {
             return Err(OperationStoreError::AlreadyExists);
         }
-        state.operations.insert(id.clone(), Self::to_disk(&operation));
+        state
+            .operations
+            .insert(id.clone(), Self::to_disk(&operation));
         state.sequences.insert(id.clone(), 0);
-        let stored = Self::stored(&state, &id, state.operations.get(&id).ok_or(OperationStoreError::CorruptRecord)?)?;
+        let stored = Self::stored(
+            &state,
+            &id,
+            state
+                .operations
+                .get(&id)
+                .ok_or(OperationStoreError::CorruptRecord)?,
+        )?;
         self.write_state(&state)?;
         Ok(stored)
     }
 
     fn get(&self, id: &EntityId) -> Result<Option<StoredOperation>, OperationStoreError> {
-        let _guard = self.writer.lock().map_err(|_| OperationStoreError::CorruptRecord)?;
+        let _guard = self
+            .writer
+            .lock()
+            .map_err(|_| OperationStoreError::CorruptRecord)?;
         let state = self.read_state()?;
-        state.operations.get(id.as_str())
+        state
+            .operations
+            .get(id.as_str())
             .map(|record| Self::stored(&state, id.as_str(), record))
             .transpose()
     }
@@ -176,23 +215,37 @@ impl OperationRepository for FileOperationRepository {
         next: Operation,
         event: EventDraft,
     ) -> Result<(StoredOperation, StoredOperationEvent), OperationStoreError> {
-        let _guard = self.writer.lock().map_err(|_| OperationStoreError::CorruptRecord)?;
+        let _guard = self
+            .writer
+            .lock()
+            .map_err(|_| OperationStoreError::CorruptRecord)?;
         if next.id() != id {
             return Err(OperationStoreError::CorruptRecord);
         }
         let mut state = self.read_state()?;
-        let current = state.operations.get(id.as_str()).ok_or(OperationStoreError::NotFound)?;
+        let current = state
+            .operations
+            .get(id.as_str())
+            .ok_or(OperationStoreError::NotFound)?;
         if current.revision != expected_revision.get() {
             return Err(OperationStoreError::RevisionConflict {
-                current: Revision::new(current.revision).map_err(|_| OperationStoreError::CorruptRecord)?,
+                current: Revision::new(current.revision)
+                    .map_err(|_| OperationStoreError::CorruptRecord)?,
             });
         }
-        let expected_next = expected_revision.next().map_err(|_| OperationStoreError::CorruptRecord)?;
+        let expected_next = expected_revision
+            .next()
+            .map_err(|_| OperationStoreError::CorruptRecord)?;
         if next.revision() != expected_next {
             return Err(OperationStoreError::CorruptRecord);
         }
-        let sequence = state.sequences.get(id.as_str()).copied().unwrap_or(0)
-            .checked_add(1).ok_or(OperationStoreError::CorruptRecord)?;
+        let sequence = state
+            .sequences
+            .get(id.as_str())
+            .copied()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(OperationStoreError::CorruptRecord)?;
         let disk_event = DiskEvent {
             event_id: event.event_id.clone(),
             subject_id: id.as_str().to_owned(),
@@ -201,10 +254,19 @@ impl OperationRepository for FileOperationRepository {
             event_type: event.event_type.to_owned(),
             occurred_at: event.occurred_at.clone(),
         };
-        state.operations.insert(id.as_str().to_owned(), Self::to_disk(&next));
+        state
+            .operations
+            .insert(id.as_str().to_owned(), Self::to_disk(&next));
         state.sequences.insert(id.as_str().to_owned(), sequence);
         state.outbox.push(disk_event);
-        let stored = Self::stored(&state, id.as_str(), state.operations.get(id.as_str()).ok_or(OperationStoreError::CorruptRecord)?)?;
+        let stored = Self::stored(
+            &state,
+            id.as_str(),
+            state
+                .operations
+                .get(id.as_str())
+                .ok_or(OperationStoreError::CorruptRecord)?,
+        )?;
         let emitted = StoredOperationEvent {
             event_id: event.event_id,
             subject_id: id.clone(),
@@ -223,10 +285,16 @@ mod tests {
     use super::FileOperationRepository;
     use buddymux_domain::{EntityId, Operation, OperationStatus, Revision};
     use buddymux_ports::{EventDraft, OperationRepository};
-    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     fn path() -> std::path::PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("buddymux-operation-store-{nonce}.json"))
     }
 
@@ -237,20 +305,22 @@ mod tests {
         {
             let repository = FileOperationRepository::new(&path);
             repository.create(Operation::queued(id.clone())).unwrap();
-            repository.commit_transition(
-                &id,
-                Revision::initial(),
-                {
-                    let mut operation = Operation::queued(id.clone());
-                    operation.start().unwrap();
-                    operation
-                },
-                EventDraft {
-                    event_id: "evt-reopen-1".into(),
-                    event_type: "operation.updated",
-                    occurred_at: "2026-12-25T00:00:00Z".into(),
-                },
-            ).unwrap();
+            repository
+                .commit_transition(
+                    &id,
+                    Revision::initial(),
+                    {
+                        let mut operation = Operation::queued(id.clone());
+                        operation.start().unwrap();
+                        operation
+                    },
+                    EventDraft {
+                        event_id: "evt-reopen-1".into(),
+                        event_type: "operation.updated",
+                        occurred_at: "2026-12-25T00:00:00Z".into(),
+                    },
+                )
+                .unwrap();
         }
         {
             let repository = FileOperationRepository::new(&path);
