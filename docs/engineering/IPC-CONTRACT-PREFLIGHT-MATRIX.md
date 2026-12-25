@@ -16,7 +16,7 @@ Findings:
 - C-07 can be mapped provisionally from the Blueprint command inventory, but several aggregate ownership / collection-revision choices need domain-model confirmation.
 - C-02's durable per-subject sequence requirement is architecturally clear, but its feasibility is not yet demonstrated: no persistence/outbox implementation or transaction boundary exists in the current skeleton.
 - The ten named events do not yet all have an unambiguous subject under the accepted required-subject rule.
-- C-04 remains pending. C-08 numeric limits remain unapproved. No production schema should be authored from this preflight alone.
+- C-04 editorial deduplication was accepted by the owner; the normative drafting PR must apply it without changing command semantics. C-08 numeric limits remain unapproved. No production schema should be authored from this preflight alone.
 
 ## 2. Repository consumer and implementation scan
 
@@ -153,7 +153,7 @@ A restart test and failure-injection test are mandatory when the persistence ada
 
 | Item | Current state | Next required action |
 |---|---|---|
-| C-04 duplicate Credential entries | Pending | Owner explicitly accepts editorial deduplication or keeps the duplicate references with a cross-reference note. |
+| C-04 duplicate Credential entries | Accepted — editorial deduplication only | In the normative documentation revision, keep one authoritative Credential definition and replace duplicate text with a cross-reference; do not change command semantics, DTOs, events or runtime behavior. |
 | C-07 command matrix | Provisional matrix prepared; aggregate ownership / idempotency details remain open | Confirm aggregate boundaries and idempotency policy before final signatures. |
 | C-08 numeric limits | Not approved; repository has no representative provider capability payload corpus | Collect representative payload fixtures from intended drivers/providers; propose bounds with measured maxima and headroom, or explicitly defer numeric enforcement and keep production schema gate closed. |
 | C-02 event replay / cross-process delivery | Not decided | Keep outside this revision; no replay guarantee should be documented. |
@@ -165,7 +165,7 @@ A restart test and failure-injection test are mandatory when the persistence ada
 
 The repository is ready for a **normative drafting PR only after**:
 
-- Owner confirms C-04 disposition.
+- Apply the already accepted C-04 editorial deduplication in the normative documentation revision; no further owner decision is required.
 - Owner confirms external-consumer inventory scope.
 - Aggregate ownership is decided for the unresolved C-07 rows.
 - Event subjects are decided for the three ambiguous event families.
