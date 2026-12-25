@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { operationErrorCodes, operationErrorMappings } from "./operation-error-contract.mjs";
 
 const root = new URL("../contracts/v1/", import.meta.url);
 const entries = await readdir(root, { withFileTypes: true });
@@ -68,6 +69,47 @@ for (const status of ["queued", "running", "cancelling", "succeeded", "failed", 
   if (!statuses.includes(status)) {
     throw new Error(`OperationStatus is missing ${status}`);
   }
+}
+
+const appErrorCodes = definitions.AppErrorCode.enum ?? [];
+const requiredOperationCodes = [
+  "OPERATION_NOT_FOUND",
+  "OPERATION_ALREADY_EXISTS",
+  "OPERATION_DATA_CORRUPT",
+  "OPERATION_STORE_UNAVAILABLE",
+  "OPERATION_INVALID_TRANSITION",
+  "OPERATION_REVISION_EXHAUSTED",
+];
+for (const code of requiredOperationCodes) {
+  if (!appErrorCodes.includes(code)) {
+    throw new Error(`AppErrorCode is missing Operation code ${code}`);
+  }
+}
+for (const code of operationErrorCodes) {
+  if (!appErrorCodes.includes(code)) {
+    throw new Error(`Operation error mapping uses unknown AppErrorCode ${code}`);
+  }
+}
+const unknownOperationCodes = appErrorCodes.filter(
+  (code) => code.startsWith("OPERATION_") && !operationErrorCodes.includes(code) && code !== "OPERATION_CANCELLED",
+);
+if (unknownOperationCodes.length > 0) {
+  throw new Error(`Operation AppErrorCode has no mapping: ${unknownOperationCodes.join(", ")}`);
+}
+for (const mapping of operationErrorMappings) {
+  if (!mapping.message || /Debug|path|raw|exception/i.test(mapping.message)) {
+    throw new Error(`Operation mapping ${mapping.code} must have a safe user-facing message`);
+  }
+  if (mapping.details !== null && mapping.details !== "revision_conflict") {
+    throw new Error(`Operation mapping ${mapping.code} uses an unallowlisted detail shape`);
+  }
+}
+const revisionMappings = operationErrorMappings.filter((mapping) => mapping.code === "REVISION_CONFLICT");
+if (revisionMappings.length !== 2 || revisionMappings.some((mapping) => mapping.details !== "revision_conflict")) {
+  throw new Error("REVISION_CONFLICT must map both service and repository conflicts with revision details");
+}
+if (operationErrorMappings.some((mapping) => mapping.code !== "REVISION_CONFLICT" && mapping.details !== null)) {
+  throw new Error("Operation errors other than REVISION_CONFLICT must omit details");
 }
 
 console.log(`Validated ${files.length} versioned contract schema file(s).`);
