@@ -7,9 +7,12 @@
 
 use std::path::PathBuf;
 
-use buddymux_application::{OperationService, OperationServiceError};
+use buddymux_application::OperationService;
 use buddymux_infrastructure::FileOperationRepository;
-use buddymux_ports::OperationStoreError;
+
+pub use buddymux_application::{CancelDisposition, OperationServiceError};
+pub use buddymux_domain::{DomainError, EntityId, OperationAction, OperationStatus, Revision};
+pub use buddymux_ports::{EventDraft, OperationStoreError};
 
 /// Runtime composition root for the file-backed Operation service.
 pub struct RuntimeAssembly {

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+buddymux-domain = { path = "../domain" }
 buddymux-application = { path = "../application" }
 buddymux-infrastructure = { path = "../infrastructure" }
 buddymux-ports = { path = "../ports" }

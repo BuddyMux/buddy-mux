@@ -173,8 +173,12 @@ name = "buddymux-desktop"
 version = "0.1.0"
 dependencies = [
  "buddymux-runtime",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
+ "time",
+ "uuid",
 ]
 
 [[package]]
@@ -203,6 +207,7 @@ name = "buddymux-runtime"
 version = "0.1.0"
 dependencies = [
  "buddymux-application",
+ "buddymux-domain",
  "buddymux-infrastructure",
  "buddymux-ports",
 ]

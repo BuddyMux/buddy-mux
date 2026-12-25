@@ -42,7 +42,8 @@ type AppErrorCode =
   | 'REVISION_CONFLICT'
   | 'OPERATION_NOT_FOUND' | 'OPERATION_ALREADY_EXISTS'
   | 'OPERATION_DATA_CORRUPT' | 'OPERATION_STORE_UNAVAILABLE'
-  | 'OPERATION_INVALID_TRANSITION' | 'OPERATION_REVISION_EXHAUSTED';
+  | 'OPERATION_INVALID_TRANSITION' | 'OPERATION_REVISION_EXHAUSTED'
+  | 'OPERATION_ID_INVALID';
 
 // Each AppErrorCode has a dedicated allowlisted detail shape. Dynamic JSON is
 // reserved for explicitly declared evidence fields and is bounded at runtime.
@@ -298,8 +299,9 @@ Operation Application / Repository 当前可达的内部错误必须按下表映
 | `OperationServiceError::RevisionConflict { current }` or `OperationStoreError::RevisionConflict { current }` | `REVISION_CONFLICT` | `Operation 已发生变化，请重新读取后再试。` | 是 | `{ kind: "revision_conflict", currentRevision }` | 已有；details 复用现有 allowlist |
 | `DomainError::InvalidOperationTransition { .. }` | `OPERATION_INVALID_TRANSITION` | `Operation 当前状态不允许此操作。` | 否 | 无 | PR #27 新增 |
 | `DomainError::RevisionOverflow` | `OPERATION_REVISION_EXHAUSTED` | `Operation 修订号无法继续递增，需要修复本地数据。` | 否 | 无 | PR #27 新增 |
+| `IPC operationId rejected by EntityId::new (DomainError::EmptyIdentifier)` | `OPERATION_ID_INVALID` | `Operation ID 无效。` | 否 | 无 | PR #28 新增 |
 
-`OperationStoreError::NotFound` is intentionally not used for `operations.get`: that query returns `ok: true, data: null` as specified above. `OperationStoreError::Persistence(String)` is classified as unavailable regardless of the platform error text; the string is never serialized. `AlreadyExists` is a duplicate-create failure and is not mapped to a source, credential, or gateway code. `DomainError::EmptyIdentifier` cannot escape the current `OperationService` API because its methods accept an already-constructed `EntityId`; it is input validation at ID construction, not evidence of persisted-data corruption. `DomainError::ZeroRevision` is likewise not produced by the current service API. `OPERATION_CANCELLED` remains a shared public code for operations whose failure contract explicitly models cancellation as an error; the current Operation API represents cancellation as a successful `CancelDisposition` and lifecycle state, so it does not emit this error code. No other `OperationService` error variants currently exist; future variants require a reviewed v1 contract change before crossing IPC.
+`OperationStoreError::NotFound` is intentionally not used for `operations.get`: that query returns `ok: true, data: null` as specified above. `OperationStoreError::Persistence(String)` is classified as unavailable regardless of the platform error text; the string is never serialized. `AlreadyExists` is a duplicate-create failure and is not mapped to a source, credential, or gateway code. `DomainError::EmptyIdentifier` is mapped to `OPERATION_ID_INVALID` only when validating the raw IPC `operationId`; it cannot escape the current `OperationService` API because its methods accept an already-constructed `EntityId`, and it is not evidence of persisted-data corruption. `DomainError::ZeroRevision` is likewise not produced by the current service API. `OPERATION_CANCELLED` remains a shared public code for operations whose failure contract explicitly models cancellation as an error; the current Operation API represents cancellation as a successful `CancelDisposition` and lifecycle state, so it does not emit this error code. No other `OperationService` error variants currently exist; future variants require a reviewed v1 contract change before crossing IPC.
 
 - `operations.getResult(operationId)` — 页面重载/切换后查询最终结果
 - `operations.cancel` 返回请求处置结果：`cancelled_immediately`、`cancellation_requested`、`already_cancelling` 或 `already_terminal`。该响应只确认取消请求如何被处理，不代表回滚或最终状态；最终结果以 `operations.get` / `getResult` 为准。

@@ -8,7 +8,7 @@ const allowedInternalDependencies = new Map([
   ["crates/ports/Cargo.toml", ["buddymux-domain"]],
   ["crates/application/Cargo.toml", ["buddymux-domain", "buddymux-ports"]],
   ["crates/infrastructure/Cargo.toml", ["buddymux-domain", "buddymux-ports"]],
-  ["crates/runtime/Cargo.toml", ["buddymux-application", "buddymux-infrastructure", "buddymux-ports"]],
+  ["crates/runtime/Cargo.toml", ["buddymux-application", "buddymux-domain", "buddymux-infrastructure", "buddymux-ports"]],
   ["apps/desktop/src-tauri/Cargo.toml", ["buddymux-runtime"]]
 ]);
 

@@ -56,6 +56,7 @@ for (const code of [
   "OPERATION_STORE_UNAVAILABLE",
   "OPERATION_INVALID_TRANSITION",
   "OPERATION_REVISION_EXHAUSTED",
+  "OPERATION_ID_INVALID",
 ]) {
   assert.ok(codeMappings.has(code), `normative table is missing Operation mapping for ${code}`);
 }
