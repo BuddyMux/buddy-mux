@@ -18,16 +18,36 @@
 type Id = string;
 type IsoDateTime = string;
 type OperationStatus =
-  | 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'needs_reconciliation';
+  | 'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled' | 'needs_reconciliation';
 
 type AppError = {
-  code: string;
-  message: string;          // safe, user-facing
+  code: AppErrorCode;
+  message: string;          // safe, user-facing and localizable
   retryable: boolean;
   subject?: { type: string; id: Id };
-  details?: Record<string, unknown>; // must be redacted
+  details?: AppErrorDetails; // closed, code-specific allowlist; never arbitrary provider data
   correlationId?: string;
 };
+
+type AppErrorCode =
+  | 'SOURCE_NOT_FOUND' | 'DRIVER_UNSUPPORTED' | 'CREDENTIAL_INVALID'
+  | 'CREDENTIAL_DISABLED' | 'MODEL_ACCESS_UNKNOWN' | 'MODEL_NOT_ACCESSIBLE'
+  | 'ROUTE_NOT_READY' | 'PROTOCOL_CAPABILITY_UNSUPPORTED' | 'GATEWAY_AUTH_FAILED'
+  | 'TARGET_AMBIGUOUS' | 'TARGET_CHANGED_SINCE_PREVIEW' | 'BACKUP_FAILED'
+  | 'ATOMIC_WRITE_FAILED' | 'RESTORE_FAILED' | 'OPERATION_CANCELLED'
+  | 'MODEL_BINDING_MISMATCH' | 'PUBLIC_MODEL_ID_CONFLICT'
+  | 'MODEL_ACCESS_EVIDENCE_STALE' | 'FIRST_USE_AUTH_REQUIRED'
+  | 'FIRST_USE_AUTH_EXPIRED' | 'FIRST_USE_AUTH_CONSUMED'
+  | 'SYNC_NEEDS_RECONCILIATION' | 'CREDENTIAL_DATA_UNAVAILABLE'
+  | 'REVISION_CONFLICT';
+
+// Each AppErrorCode has a dedicated allowlisted detail shape. Dynamic JSON is
+// reserved for explicitly declared evidence fields and is bounded at runtime.
+type AppErrorDetails =
+  | { kind: 'revision_conflict'; currentRevision: number }
+  | { kind: 'validation'; fieldErrors: Array<{ field: string; code: string }> }
+  | { kind: 'impact'; affectedRouteIds: Id[]; affectedTargetIds: Id[] }
+  | { kind: 'correlation'; referenceId: Id };
 
 type Result<T> =
   | { ok: true; data: T }
@@ -117,7 +137,7 @@ interface RouteCandidateView {
 | `source.create` | name, driverId, baseUrl, protocolProfile | SourceSummary | 创建 Source，不自动探测 |
 | `source.update` | sourceId, patch, expectedRevision | SourceSummary | 乐观并发更新 |
 | `source.list` | filter, pagination | SourceSummary[] | 只读 |
-| `source.testConnection` | sourceId, credentialId | OperationRef | 异步连接测试 |
+| `source.testConnection` | sourceId, credentialId | OperationRef | 使用指定 Credential 对 Source 执行认证/访问测试；不承诺仅测试 endpoint 可达性 |
 | `credential.create` | sourceId, displayName?, authMode, secretInput? | CredentialSummary | Secret 写入本机 SQLite 凭据表；事务失败不得产生部分成功状态 |
 | `credential.update` | credentialId, metadataPatch, expectedRevision | CredentialSummary | 不通过普通更新修改 Secret |
 | `credential.rotateSecret` | credentialId, secretInput, expectedRevision | CredentialSummary | 轮换 Secret，返回掩码 |
@@ -141,8 +161,8 @@ interface RouteCandidateView {
 - `catalog.getCredentialAccess(providerModelId)`
 - `catalog.getCapabilityEvidence(providerModelId)`
 - `catalog.suggestNormalization(providerModelIds)`
-- `catalog.confirmBinding(providerModelId, unifiedModelId, expectedRevision)`
-- `catalog.splitBinding(providerModelId, expectedRevision)`
+- `catalog.bindProviderModel(providerModelId, unifiedModelId, expectedRevision)`
+- `catalog.unbindProviderModel(providerModelId, expectedRevision)`
 - `catalog.updateUnifiedModel(modelId, patch, expectedRevision)`
 
 归一化建议返回原因与置信度，但不得隐式执行绑定。模型能力元数据需附带来源/证据标记，例如 provider 声明、探测得到、用户手工确认。
@@ -245,7 +265,8 @@ type RestorePreview = {
 
 - `operations.list(filter, pagination)` / `operations.get(operationId)` / `operations.cancel(operationId)`
 - `operations.getResult(operationId)` — 页面重载/切换后查询最终结果
-- 分页必须使用稳定排序（含唯一 ID 作为 tie-breaker）和 cursor；事件包含单调 sequence / revision，迟到事件不得覆盖新事实。取消响应必须返回是否已到不可取消边界。
+- `operations.cancel` 返回请求处置结果：`cancelled_immediately`、`cancellation_requested`、`already_cancelling` 或 `already_terminal`。该响应只确认取消请求如何被处理，不代表回滚或最终状态；最终结果以 `operations.get` / `getResult` 为准。
+- 分页必须使用稳定排序（含唯一 ID 作为 tie-breaker）和 cursor；事件包含单调 sequence / revision，迟到事件不得覆盖新事实。
 - `activity.list(filter, page)`
 - `activity.getRequestTrace(traceId)`
 - `activity.exportDiagnostics(filter, redactionProfile)` → OperationRef
@@ -270,14 +291,53 @@ type RestorePreview = {
 通用事件封套：
 
 ```ts
+type EventSubject = { type: EventSubjectType; id: Id };
 type AppEvent<T> = {
-  eventId: Id; occurredAt: IsoDateTime; eventType: string;
-  subject?: { type: string; id: Id };
-  operationId?: Id; payload: T;
+  contractVersion: 'v1';
+  eventId: Id; occurredAt: IsoDateTime; eventType: KnownEventType;
+  subject: EventSubject;             // required for every event
+  subjectRevision?: number;          // only for revisioned subjects
+  sequence: number;                  // positive, monotonic within this subject stream
+  operationId?: Id;                  // correlation/reference; never substitutes for subject
+  payload: T;
 };
+
+// Closed discriminated union per contract version; each eventType maps to one
+// payload schema and one subject type. Unknown versions/types are ignored safely
+// and trigger authoritative re-query/resynchronization where possible.
+type KnownEventType =
+  | 'operation.updated' | 'credential.connection_tested'
+  | 'credential.discovery_progress' | 'catalog.provider_model_updated'
+  | 'catalog.unified_model_updated' | 'catalog.model_binding_updated'
+  | 'routing.revision_published' | 'gateway.status_changed'
+  | 'gateway.request_completed' | 'client.target_detected'
+  | 'client.sync_progress' | 'client.sync_completed';
+
+// Subject mapping: operation.updated/client.sync_completed -> Operation;
+// credential.connection_tested -> Credential; catalog.* -> corresponding
+// ProviderModel / UnifiedModel / ModelBinding; gateway.request_completed ->
+// GatewayRequest. Other event subjects are their owning domain identity.
 ```
 
 事件不能包含 Secret、完整 Header、完整 Prompt / Response 或未脱敏路径信息。
+
+事件约束：`sequence` 必须为正整数，并在同一 subject 的事件流内单调递增；不同 subject 的 sequence 不可互相比较。`subjectRevision` 仅用于拥有 Revision 的 subject，不能由 sequence 推导。`eventId` 用于去重，时间戳不用于排序。发现序号缺口、重复冲突或 revision 不一致时，消费者必须重新 Query 权威快照。事件序列分配必须可跨进程重启持久化，并与导致事件的状态变更及 Outbox 记录在同一事务中原子提交；该要求不构成事件 replay 或跨进程投递保证。
+
+| Event | Subject | Context / correlation |
+|---|---|---|
+| `operation.updated` | Operation | — |
+| `credential.connection_tested` | Credential | Source、operationId |
+| `credential.discovery_progress` | Credential | operationId |
+| `catalog.provider_model_updated` | ProviderModel | Source / UnifiedModel |
+| `catalog.unified_model_updated` | UnifiedModel | ProviderModel |
+| `catalog.model_binding_updated` | ModelBinding | ProviderModel、UnifiedModel |
+| `routing.revision_published` | RoutePolicy | Runtime revision / operationId |
+| `gateway.status_changed` | Gateway state identity | operationId |
+| `gateway.request_completed` | GatewayRequest | Route / Candidate / Operation |
+| `client.target_detected` | ConfigTarget | Installation / detection Operation |
+| `client.sync_progress` | Operation | Target |
+| `client.sync_completed` | Operation | Target、SyncReceipt |
+
 
 ## 11. 错误码初始目录
 
@@ -306,12 +366,15 @@ type AppEvent<T> = {
 | `FIRST_USE_AUTH_CONSUMED` | 一次性授权已被消费 | 用户重新确认或完成验证 |
 | `SYNC_NEEDS_RECONCILIATION` | 文件状态与 Journal 指纹不一致，需要核对 | 否，先人工核对 |
 | `CREDENTIAL_DATA_UNAVAILABLE` | 本机 SQLite 中凭据字段不可用或损坏 | 修复数据库或重新录入凭据 |
+| `REVISION_CONFLICT` | 目标聚合版本已变化，拒绝覆盖 | 重新读取并由用户决定 |
 
 ## 12. 契约治理
 
-- 契约有版本；破坏性字段变化需迁移期。
+- 契约有明确版本；破坏性字段变化需迁移期。`contractVersion` 标识事件封套版本；语义破坏变更必须升级版本并制定迁移策略。
+- 每个版本的事件集合是封闭的判别联合。消费者不得把未知事件强转为已知类型；应安全忽略，并在可确定受影响上下文时触发 Query 重新同步。
 - 从单一契约源生成 Rust/TypeScript 类型，或用兼容测试验证手工 DTO 一致。
-- 所有 Command 都有权限/输入校验/错误测试。
+- 所有 Command 都有权限/输入校验/错误测试；AppError details 必须按错误码 allowlist 定义，不接受任意 `Record<string, unknown>`。
+- 动态 Capability Evidence 使用专门的递归 JSON 值类型，实施深度、编码大小、对象属性数、数组项数和字符串长度限制；数值阈值在真实 Provider fixtures / 资源预算采样后另行批准。超限必须拒绝，不得静默截断。
 - 对 Secret 输入和配置写入操作进行专项安全测试。
 
 
@@ -336,14 +399,14 @@ type FirstUseAuthorizationRef = {
 
 ### 13.2 Source 与 Credential 补充 Query / Command
 
-- `source.get(sourceId)`、`source.archive(sourceId, expectedRevision)`、`source.previewDelete(sourceId)`；不得在有依赖时级联删除。
-- `credential.list(sourceId, pagination)`、`credential.previewDisable(credentialId)`、`credential.previewDelete(credentialId)`。
-- 每个异步 Discovery Run 返回捕获的 Source / Credential 修订号；完成事件必须包含 `operationId`、`sequence`、批次完整性和最终结果引用。
+- `source.get(sourceId)`、`source.archive(sourceId, expectedRevision)`、`source.previewArchive(sourceId)`；本范围不提供 Source hard-delete，归档不得级联删除 Credential、模型、绑定或历史记录。
+- Credential 的 `list`、`previewDisable`、`previewDelete` 仅在 §4 定义一次；本节不重复声明。
+- 每个异步 Discovery Run 返回捕获的 Source / Credential 修订号；完成事件必须包含 `operationId`、`sequence`、批次完整性和最终结果引用，并遵守 §10 统一事件封套。
 
 ### 13.3 路由与模型首次创建
 
 - `catalog.createUnifiedModel` 与 `catalog.createManualProviderModel` 必须支持空库接入。
-- `catalog.bindProviderModel` 和 `catalog.unbindProviderModel` 必须校验绑定影响，并返回引用该模型的 Route / Assignment 清单。
+- `catalog.bindProviderModel` 和 `catalog.unbindProviderModel` 必须校验绑定影响，并返回引用该模型的 Route / Assignment 清单；这也是 §5 唯一规范命令名。
 - `routing.addCandidate / removeCandidate / reorderCandidates` 都必须带 `expectedRevision`。
 - `public_model_id` 采用精确、区分大小写的唯一规则。模型显示名称不能作为请求解析身份。
 - `credential.testModelAccess` 是用户主动触发的潜在付费风险操作；输入必须包含费用提示确认版本，Operation 记录其范围与确认事实。没有确认不得发送测试请求。打开页面、保存、添加凭据和普通刷新不得调用。
