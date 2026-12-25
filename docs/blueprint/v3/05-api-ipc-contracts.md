@@ -49,6 +49,9 @@ type AppErrorDetails =
   | { kind: 'impact'; affectedRouteIds: Id[]; affectedTargetIds: Id[] }
   | { kind: 'correlation'; referenceId: Id };
 
+// Normative rule: each AppErrorCode maps to exactly one allowed detail shape
+// (or no details). This illustrative union is not permission to cross-use kinds.
+
 type Result<T> =
   | { ok: true; data: T }
   | { ok: false; error: AppError };
@@ -280,7 +283,9 @@ type RestorePreview = {
 - `operation.updated`
 - `credential.connection_tested`
 - `credential.discovery_progress`
-- `catalog.updated`
+- `catalog.provider_model_updated`
+- `catalog.unified_model_updated`
+- `catalog.model_binding_updated`
 - `routing.revision_published`
 - `gateway.status_changed`
 - `gateway.request_completed`
@@ -292,7 +297,7 @@ type RestorePreview = {
 
 ```ts
 type EventSubject = { type: EventSubjectType; id: Id };
-type AppEvent<T> = {
+type AppEvent<T extends EventPayloadMap[KnownEventType] = EventPayloadMap[KnownEventType]> = {
   contractVersion: 'v1';
   eventId: Id; occurredAt: IsoDateTime; eventType: KnownEventType;
   subject: EventSubject;             // required for every event
@@ -312,6 +317,24 @@ type KnownEventType =
   | 'routing.revision_published' | 'gateway.status_changed'
   | 'gateway.request_completed' | 'client.target_detected'
   | 'client.sync_progress' | 'client.sync_completed';
+
+// EventPayloadMap is the versioned source of truth: each key below must map
+// to one dedicated payload DTO; AppEvent variants are formed by iterating keys
+// and pairing each eventType with its exact payload and subject type.
+type EventPayloadMap = {
+  'operation.updated': OperationUpdatedPayload;
+  'credential.connection_tested': CredentialConnectionTestedPayload;
+  'credential.discovery_progress': CredentialDiscoveryProgressPayload;
+  'catalog.provider_model_updated': ProviderModelUpdatedPayload;
+  'catalog.unified_model_updated': UnifiedModelUpdatedPayload;
+  'catalog.model_binding_updated': ModelBindingUpdatedPayload;
+  'routing.revision_published': RoutingRevisionPublishedPayload;
+  'gateway.status_changed': GatewayStatusChangedPayload;
+  'gateway.request_completed': GatewayRequestCompletedPayload;
+  'client.target_detected': ClientTargetDetectedPayload;
+  'client.sync_progress': ClientSyncProgressPayload;
+  'client.sync_completed': ClientSyncCompletedPayload;
+};
 
 // Subject mapping: operation.updated/client.sync_completed -> Operation;
 // credential.connection_tested -> Credential; catalog.* -> corresponding
