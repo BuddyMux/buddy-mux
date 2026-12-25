@@ -125,6 +125,7 @@ impl FileOperationRepository {
         })
     }
 
+    #[cfg(test)]
     pub fn outbox_snapshot(&self) -> Result<Vec<StoredOperationEvent>, OperationStoreError> {
         let _guard = self.writer.lock().map_err(|_| OperationStoreError::CorruptRecord)?;
         let state = self.read_state()?;
