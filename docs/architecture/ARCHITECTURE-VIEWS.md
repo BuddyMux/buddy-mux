@@ -217,7 +217,7 @@ sequenceDiagram
   else Gateway running and activation fails
     App->>Pub: Build candidate runtime snapshot
     Pub->>GW: Attempt atomic activation
-    GW-->>Pub: Activation failed; old snapshot remains active
+    GW-->>Pub: Activation failed and old snapshot remains active
     Pub->>DB: Preserve previous active and last-good revisions
   else Gateway stopped
     App-->>UI: Saved; not active until explicit start
