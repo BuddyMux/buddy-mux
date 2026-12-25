@@ -155,7 +155,7 @@ A restart test and failure-injection test are mandatory when the persistence ada
 |---|---|---|
 | C-04 duplicate Credential entries | Accepted — editorial deduplication only | In the normative documentation revision, keep one authoritative Credential definition and replace duplicate text with a cross-reference; do not change command semantics, DTOs, events or runtime behavior. |
 | C-07 command matrix | Provisional matrix prepared; aggregate ownership / idempotency details remain open | Confirm aggregate boundaries and idempotency policy before final signatures. |
-| C-08 numeric limits | Not approved; repository has no representative provider capability payload corpus | Collect representative payload fixtures from intended drivers/providers; propose bounds with measured maxima and headroom, or explicitly defer numeric enforcement and keep production schema gate closed. |
+| C-08 numeric limits | Explicitly deferred from the first production contract; no numeric values approved | Keep bounded dynamic JSON, closed per-error detail allowlists and reject-over-limit semantics. Collect sanitized provider fixtures and measure payload sizes / nesting during implementation; propose numeric limits only when evidence and resource budgets exist. |
 | C-02 event replay / cross-process delivery | Not decided | Keep outside this revision; no replay guarantee should be documented. |
 | C-05 permanent purge / retention / erasure | Not decided | Keep outside this revision; archive-only scope does not define legal erasure or purge. |
 | External consumers | No in-repository production consumer found | Owner confirms whether external consumers exist; if yes, list and plan migration. |
@@ -169,7 +169,7 @@ The repository is ready for a **normative drafting PR only after**:
 - Owner confirms external-consumer inventory scope.
 - Aggregate ownership is decided for the unresolved C-07 rows.
 - Event subjects are decided for the three ambiguous event families.
-- C-08 numeric limits are either evidence-backed and approved, or explicitly deferred from the first production contract with a safe interim rule.
+- C-08 numeric enforcement is explicitly deferred from the first production contract; retain the accepted structural safety rules and gather sanitized evidence during implementation.
 - ADR-009 sequence atomicity remains a normative requirement, while implementation feasibility stays an engineering test gate for the persistence slice.
 
 This document is an engineering preflight, not a new source of normative truth. Blueprint 05 and ADR-009 remain authoritative until a separately reviewed normative revision is merged.
