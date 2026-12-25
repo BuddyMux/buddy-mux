@@ -305,7 +305,6 @@ mod tests {
             service.request_cancel(&id(), event("evt-2")).unwrap(),
             CancelDisposition::CancellationRequested
         );
-        let cancelling = service.get(&id()).unwrap().unwrap();
         assert_eq!(
             service.request_cancel(&id(), event("evt-3")).unwrap(),
             CancelDisposition::AlreadyCancelling
