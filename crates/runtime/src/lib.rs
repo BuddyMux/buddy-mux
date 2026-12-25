@@ -7,9 +7,9 @@
 
 use std::path::PathBuf;
 
-use buddymux_application::OperationService;
+use buddymux_application::{OperationService, OperationServiceError};
 use buddymux_infrastructure::FileOperationRepository;
-use buddymux_ports::OperationServiceError;
+use buddymux_ports::OperationStoreError;
 
 /// Runtime composition root for the file-backed Operation service.
 pub struct RuntimeAssembly {
@@ -36,3 +36,6 @@ impl RuntimeAssembly {
 
 /// Re-export the stable application error type used by runtime command adapters.
 pub type RuntimeOperationError = OperationServiceError;
+
+/// Stable persistence error exposed by the runtime boundary.
+pub type RuntimeOperationStoreError = OperationStoreError;
