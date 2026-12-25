@@ -72,7 +72,11 @@ BuddyMux 的逻辑模型条目，字段：`id`、可变 `display_name`、可选�
 
 ### 2.8 Capability Evidence
 
-能力元数据按 ADR-012 拆分为 `model_kind`（单选主要类别）、`input_modalities`、`output_modalities`、`tasks` 和 `features`；上下文长度、最大输出 Token 等数值限制独立维护。Provider 缺少字段时按规范化模型名称自动查询外部资料并缓存；同名模型可复用共享基础资料，但该名称复用不改变 Provider Model 身份、不创建 Model Binding。\n\n有效能力按字段计算，优先级为：用户手工覆盖 > Provider-specific 声明 > 外部模型基础资料 > unknown。每个字段保留来源和原始值；用户只覆盖所编辑字段，自动刷新不得覆盖该字段，撤销覆盖后恢复自动计算。能力补全不触发推理请求、不改变 Credential Access 或调用验证状态。\n\nUnified Model 不取不同 Provider Model 能力的并集；Route Candidate 投影其 Provider Model 的有效能力。Primary-only 首期直接按 Primary 事实投影；未来多候选策略使用所有可选候选的共同支持能力（交集）。能力仅用于分类、搜索、筛选、标签和兼容性提示，不用于 BuddyMux 智能选型或自动改写路由。
+能力元数据按 ADR-012 拆分为 `model_kind`（单选主要类别）、`input_modalities`、`output_modalities`、`tasks` 和 `features`；上下文长度、最大输出 Token 等数值限制独立维护。Provider 缺少字段时按规范化模型名称自动查询外部资料并缓存；同名模型可复用共享基础资料，但该名称复用不改变 Provider Model 身份、不创建 Model Binding。
+
+有效能力按字段计算，优先级为：用户手工覆盖 > Provider-specific 声明 > 外部模型基础资料 > unknown。每个字段保留来源和原始值；用户只覆盖所编辑字段，自动刷新不得覆盖该字段，撤销覆盖后恢复自动计算。能力补全不触发推理请求、不改变 Credential Access 或调用验证状态。
+
+Unified Model 不取不同 Provider Model 能力的并集；Route Candidate 投影其 Provider Model 的有效能力。Primary-only 首期直接按 Primary 事实投影；未来多候选策略使用所有可选候选的共同支持能力（交集）。能力仅用于分类、搜索、筛选、标签和兼容性提示，不用于 BuddyMux 智能选型或自动改写路由。
 
 ### 2.9 Route Policy — 对外模型身份
 
