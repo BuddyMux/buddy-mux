@@ -31,7 +31,12 @@ for (const entry of files) {
   }
 }
 
-const common = JSON.parse(await readFile(join(root.pathname, "common.schema.json"), "utf8"));
+const schemaDocuments = new Map();
+for (const entry of files) {
+  schemaDocuments.set(entry.name, JSON.parse(await readFile(join(root.pathname, entry.name), "utf8")));
+}
+
+const common = schemaDocuments.get("common.schema.json");
 const definitions = common.definitions ?? {};
 for (const required of [
   "OperationStatus",
@@ -67,19 +72,19 @@ for (const status of ["queued", "running", "cancelling", "succeeded", "failed", 
 
 console.log(`Validated ${files.length} versioned contract schema file(s).`);
 
-const queries = JSON.parse(await readFile(join(root.pathname, "queries.schema.json"), "utf8"));
+const queries = schemaDocuments.get("queries.schema.json");
 for (const required of [
   "SourceSummary", "CredentialSummary", "ProviderModelView", "CredentialAccessView",
   "ClientRouteAssignmentView", "CapabilityEvidenceView", "UnifiedModelView",
   "RoutePolicyView", "RouteCandidateView", "DiffPreview", "SyncReceipt",
-  "RestorePreview", "FirstUseAuthorizationRef"
+  "RestorePreview", "FirstUseAuthorizationRef", "OperationView"
 ]) {
   if (!queries.definitions?.[required]) {
     throw new Error(`queries.schema.json is missing DTO: ${required}`);
   }
 }
 
-const events = JSON.parse(await readFile(join(root.pathname, "events.schema.json"), "utf8"));
+const events = schemaDocuments.get("events.schema.json");
 if (!Array.isArray(events.oneOf) || events.oneOf.length !== 12) {
   throw new Error("events.schema.json must define all 12 named event variants");
 }
@@ -93,11 +98,6 @@ for (const variant of events.oneOf) {
       throw new Error(`Event variant ${variant.properties?.eventType?.const ?? "unknown"} must require ${field}`);
     }
   }
-}
-
-const schemaDocuments = new Map();
-for (const entry of files) {
-  schemaDocuments.set(entry.name, JSON.parse(await readFile(join(root.pathname, entry.name), "utf8")));
 }
 
 function resolvePointer(document, pointer) {
@@ -124,3 +124,35 @@ function inspectRefs(value, owner) {
 }
 
 for (const [file, document] of schemaDocuments) inspectRefs(document, file);
+
+const operations = schemaDocuments.get("operations.schema.json");
+for (const required of ["OperationGetRequest", "OperationGetResponse", "OperationCancelRequest", "OperationCancelResponse"]) {
+  if (!operations.definitions?.[required]) {
+    throw new Error(`operations.schema.json is missing command DTO: ${required}`);
+  }
+}
+
+for (const name of ["OperationGetResponse", "OperationCancelResponse"]) {
+  const variants = operations.definitions[name].oneOf;
+  if (!Array.isArray(variants) || variants.length < 2) {
+    throw new Error(`${name} must define a closed oneOf response union`);
+  }
+  const seen = new Set();
+  for (const variant of variants) {
+    const ok = variant.properties?.ok?.const;
+    const field = ok ? "data" : "error";
+    if (
+      typeof ok !== "boolean" ||
+      variant.additionalProperties !== false ||
+      !variant.required?.includes("ok") ||
+      !variant.required?.includes(field)
+    ) {
+      throw new Error(`${name} variants must be closed objects requiring ok and ${field}`);
+    }
+    const discriminator = `${ok}:${ok ? (variant.properties.data.type ?? variant.properties.data.$ref ?? "untyped") : "error"}`;
+    if (seen.has(discriminator)) {
+      throw new Error(`${name} has overlapping response variants`);
+    }
+    seen.add(discriminator);
+  }
+}

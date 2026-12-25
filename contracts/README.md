@@ -5,7 +5,7 @@ The production contract source lives under `contracts/v1/`. Versioned JSON Schem
 ## Current status
 
 - `v1/common.schema.json` establishes shared primitives and envelope building blocks: IDs, revisions, public OperationStatus, AppError codes/details, Result, OperationRef, cancellation disposition, SafeJsonValue and the required event envelope base.
-- This is an incremental contract foundation, **not yet a complete releasable IPC contract**. Command-specific request/response schemas, every query DTO, the complete discriminated event union and all payload DTOs still need to be added before production IPC handlers consume it.
+- This remains an incremental contract foundation, **not yet a complete releasable IPC contract**. OperationView and the initial operations.get / operations.cancel request-response shapes are now defined; other command schemas, pagination/filter semantics, exhaustive AppErrorCode-to-details mapping, generated Rust/TypeScript bindings and semantic conformance tests remain open.
 - The normative inventory and field semantics remain in Blueprint 05. If a field cannot be grounded there or in an owner-accepted decision, leave it unresolved rather than inventing a wire shape.
 
 ## Source and tooling policy

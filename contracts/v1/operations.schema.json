@@ -1,0 +1,120 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://buddymux.dev/contracts/v1/operations.schema.json",
+  "title": "BuddyMux IPC v1 Operation command DTOs",
+  "description": "Command request/response shapes for the initial Operation read and cancellation surface. Error-code-to-detail mappings remain governed by Blueprint 05.",
+  "definitions": {
+    "OperationGetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operationId"
+      ],
+      "properties": {
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        }
+      }
+    },
+    "OperationGetResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok",
+            "data"
+          ],
+          "properties": {
+            "ok": {
+              "const": true
+            },
+            "data": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok",
+            "data"
+          ],
+          "properties": {
+            "ok": {
+              "const": true
+            },
+            "data": {
+              "$ref": "queries.schema.json#/definitions/OperationView"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok",
+            "error"
+          ],
+          "properties": {
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "$ref": "common.schema.json#/definitions/AppError"
+            }
+          }
+        }
+      ]
+    },
+    "OperationCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operationId"
+      ],
+      "properties": {
+        "operationId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        }
+      }
+    },
+    "OperationCancelResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok",
+            "data"
+          ],
+          "properties": {
+            "ok": {
+              "const": true
+            },
+            "data": {
+              "$ref": "common.schema.json#/definitions/CancelOperationResult"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ok",
+            "error"
+          ],
+          "properties": {
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "$ref": "common.schema.json#/definitions/AppError"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
