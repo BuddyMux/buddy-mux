@@ -14,22 +14,33 @@
 
 - Query 只读，不包含 Secret，不隐式触发网络请求或文件写入。
 - Command 表示明确用户意图；危险操作采用 Preview / Confirm / Apply 分步契约。
-- 所有可变业务实体支持 `expected_revision`；并发冲突返回稳定 `REVISION_CONFLICT`，UI 重新读取后再让用户决定。
-- 对可能重复提交的危险 Command 使用 idempotency key / operation ID，重复调用不得重复写文件或重复消费一次性授权。
+- 所有现有可变聚合的变更使用 `expected_revision`；并发冲突返回稳定 `REVISION_CONFLICT`，UI 重新读取后再让用户决定。
+- `expected_revision`、`idempotency_key` 与 `operation_id` 是三个不同概念：前者防止丢失更新；idempotency key 防止超时/断连重试造成重复副作用；operation ID 标识长任务并用于查询、取消和结果关联。
+- 多聚合变更必须校验每个受影响的 Revision，或使用绑定全部相关 Revision / fingerprint 的服务端 Preview/Confirmation Token。创建新聚合不要求该新对象的 Revision。
+- 对可能重复提交的副作用 Command 使用 idempotency key；同 key + 同语义请求返回原结果，同 key + 不同语义请求必须拒绝。具体 key retention / storage / command matrix 不在本 ADR 中臆定。
 
 ### 长任务
 
 长任务返回 `operation_id`，由统一 Operation Service 管理状态：queued / running / cancelling / succeeded / failed / cancelled / needs_reconciliation。Operation 可查询、分页和协作式取消。
 
-页面切换不终止任务；页面重新进入时通过 Query 获取当前最终状态。取消不能承诺撤销已经发送给上游或已经完成的文件替换。
+公开 IPC OperationStatus 是独立 wire DTO，不得直接导出或序列化 Rust Domain Enum；公开状态包含 `cancelling`。页面切换不终止任务；页面重新进入时通过 Query 获取当前最终状态。`operations.cancel(operation_id)` 是幂等请求，其响应只说明请求处置（立即取消、已请求协作取消、已处于 cancelling、或已终态/不可取消），不代表最终状态，也不承诺 rollback。最终结果通过 Query / 事件获取。取消不能撤销已经发送给上游或已经完成的文件替换。
 
 ### 事件顺序
 
-事件是 UI 更新提示，不替代 Query 的最终事实。每个事件携带 `event_id`、`operation_id`（如适用）、`subject_revision`、单调 `sequence` 和时间戳。UI 只接受不旧于当前 subject revision / operation sequence 的更新；出现序号缺口或不一致时重新 Query。
+事件是 UI 更新提示，不替代 Query 的最终事实。每个事件携带唯一 `event_id`、必需的 `subject { type, id }`、正整数 `sequence`、时间戳，以及适用时的 `subject_revision` 和 `operation_id`。
 
-### 契约源
+- `sequence` 在每个 subject 自己的事件流内单调递增；不是全局计数器，不得跨 subject 比较，也不等同于 Domain Revision。
+- `subject_revision` 仅对具有 Revision 的 subject 提供；它表达聚合状态版本，sequence 表达事件顺序，两者不可互相替代。
+- `operation.updated` 的 subject 必须是 Operation。其他事件即使关联 Operation，也必须保留实际业务 subject，`operation_id` 仅作关联。
+- 消费者按 `event_id` 去重，拒绝不新于已接受 sequence 的事件；出现序号缺口或 revision 冲突时重新 Query 权威快照。时间戳仅用于诊断，不用于排序。
+- 对持久化 subject，sequence 分配必须跨进程重启持久化，并与状态变更及 Outbox 记录原子提交。若任一步失败，状态、sequence 和 Outbox 不得部分提交。
+- 该原子性约束不自动承诺 durable replay、跨进程投递、delivery guarantee 或 retention window；这些属于独立决策。
 
-逻辑契约保存在独立 `contracts/` 定义中，Rust 与 TypeScript 的 DTO 从同一契约生成或通过自动化契约测试验证。具体 schema/代码生成工具在实现前通过技术 Spike 决定，不在 ADR 中绑定某个 crate。
+### 契约源与事件版本
+
+逻辑契约保存在独立 `contracts/` 定义中，Rust 与 TypeScript 的 DTO 从同一契约生成或通过自动化契约测试验证。每个契约版本定义封闭的事件判别联合及其 payload / subject 映射。未知 event type 或不支持的版本不得强转为已知 DTO；消费者应安全忽略，并在可识别受影响上下文时触发 Query 重新同步。语义破坏变更必须提升契约版本并制定迁移策略。
+
+具体 schema/代码生成工具在实现前通过技术 Spike 决定，不在 ADR 中绑定某个 crate；当前工具选型继续 Deferred。
 
 ### 技术 Spike 记录（2026-12-24）
 
@@ -55,7 +66,7 @@ PR #6 的 ADR-009 Spike 已对一个代表性 IPC 事件契约完成 GitHub Acti
 
 ### 错误
 
-所有跨 IPC 错误采用稳定机器码、可安全展示的文案、可重试标记、subject、correlation ID。不得向 UI 透出 Rust Debug、完整 HTTP Header、Secret 或未脱敏系统路径。
+所有跨 IPC 错误采用稳定机器码、可安全展示的文案、可重试标记、subject、correlation ID。错误 details 按错误码使用封闭 allowlist，不得接受任意 provider payload。确需动态表达的 Capability Evidence 使用专门的受限 JSON 类型；具体数值边界需基于真实 payload 与资源预算另行确定，超限拒绝而非截断。不得向 UI 透出 Rust Debug、完整 HTTP Header、Secret、完整 Prompt/Response 或未脱敏系统路径。
 
 ## 后果与权衡
 
