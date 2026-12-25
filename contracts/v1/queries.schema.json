@@ -771,6 +771,31 @@
           ]
         }
       }
+    },
+    "OperationView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "revision",
+        "sequence"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "status": {
+          "$ref": "common.schema.json#/definitions/OperationStatus"
+        },
+        "revision": {
+          "$ref": "common.schema.json#/definitions/Revision"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }
