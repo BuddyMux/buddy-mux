@@ -12,10 +12,10 @@ This preflight turns the accepted cross-cutting rules into a command-level revie
 Findings:
 
 - The repository currently contains the pure Domain Kernel and empty Application / Ports / Infrastructure / Runtime skeletons, a Tauri shell, and the ADR-009 representative spike. It does not yet contain production IPC handlers, production contract schemas, event dispatchers, persistence adapters, or frontend event consumers.
-- Therefore, no deployed in-repository IPC consumer was found in the current tree. This is a bounded repository finding, not proof that no external consumer exists.
-- C-07 can be mapped provisionally from the Blueprint command inventory, but several aggregate ownership / collection-revision choices need domain-model confirmation.
+- The repository scan found no deployed in-repository production IPC consumer. The owner has explicitly confirmed that the only IPC consumer in scope is the desktop UI developed with this application; no separately shipped external IPC consumer requires a compatibility migration. This is an owner-confirmed scope statement, not a claim that production handlers or UI event consumers already exist.
+- C-07 can be mapped provisionally from the Blueprint command inventory. The owner accepted the recommended high-level aggregate-boundary model in this preflight; detailed ownership, collection revision, and idempotency mechanics remain proposals pending domain-model and implementation evidence.
 - C-02's durable per-subject sequence requirement is architecturally clear, but its feasibility is not yet demonstrated: no persistence/outbox implementation or transaction boundary exists in the current skeleton.
-- The ten named events do not yet all have an unambiguous subject under the accepted required-subject rule.
+- The owner has resolved the three previously ambiguous event families: Catalog events are split by concrete subject type; Gateway request completion is request-scoped; Client sync completion is Operation-scoped. Other event mappings retain their prior status.
 - C-04 editorial deduplication was accepted by the owner; the normative drafting PR must apply it without changing command semantics. C-08 numeric limits remain unapproved. No production schema should be authored from this preflight alone.
 
 ## 2. Repository consumer and implementation scan
@@ -94,36 +94,66 @@ This matrix applies the accepted rules; it is not yet a final wire signature. �
 
 ### C-07 unresolved before final normative signatures
 
-- Confirm aggregate ownership for Catalog binding and collection-level uniqueness.
+- The accepted high-level aggregate boundaries below still need validation against the eventual domain model and persistence implementation; do not treat every row as a finalized aggregate-root or wire-revision decision.
 - Define whether Gateway run state/settings/key generation share one or multiple revisions.
-- Define Target / Assignment / Journal revision ownership.
+- Define Target / Assignment / Journal revision ownership and collection-level uniqueness guards.
 - Define idempotency key scope, semantic request fingerprint, conflict behavior, and retention horizon.
 - Decide which commands are naturally idempotent and which must reject key reuse with a different semantic request.
-- Complete the exact field matrix only after the aggregate boundaries above are accepted.
+- Complete the exact field matrix only after domain ownership and persistence boundaries are evidenced.
+
+## 3A. C-07 — Accepted high-level aggregate-boundary model (non-normative)
+
+The owner accepted the recommended boundary model as the working architecture baseline. This acceptance settles the high-level modeling direction for preflight purposes; it does **not** freeze every aggregate-root implementation choice, revision field, collection guard, or transaction boundary.
+
+| Domain concept | Working boundary | Revision guidance | Status / qualification |
+|---|---|---|---|
+| Source | Independent aggregate | Own revision for mutable Source state | Accepted high-level boundary; detailed child/collection ownership remains evidence-driven. |
+| Credential | Independent aggregate | Own revision for mutable Credential metadata/state | Accepted high-level boundary; Secret material remains separately protected. |
+| ProviderModel | Distinct from UnifiedModel; independently addressable model entity | Revision if independently mutable | Working boundary; whether implemented as a formal aggregate root is not frozen. |
+| UnifiedModel | Independent aggregate | Own revision | Accepted high-level boundary. |
+| ModelBinding | Explicitly separate binding boundary between ProviderModel and UnifiedModel | Own revision if independently changed | Accepted modeling boundary; cross-aggregate atomicity and exact ownership remain to be specified. |
+| RoutePolicy | Independent aggregate | Own content revision | Accepted high-level boundary; publication/runtime revision remains separate. |
+| GatewaySettings | Desired configuration boundary | Own revision for mutable settings | Keep separate from runtime-observed state. |
+| GatewayRuntime | Runtime state distinct from desired GatewaySettings | Track Active revision separately | Active / last-good / desired are distinct facts; no single shared revision is assumed. |
+| ConfigTarget | Target identity/configuration boundary | Revision where persisted mutable target state exists | Working boundary; exact confirmation and fingerprint ownership remains open. |
+| Client Route Assignment | Independently addressable assignment, or explicitly owned by a Target configuration aggregate | Revision at its actual owning boundary | Do not assume a separate aggregate root before the domain model proves it. |
+| Operation | Independent lifecycle aggregate | Operation revision and per-subject sequence | Accepted lifecycle boundary; persistence/outbox feasibility remains unverified. |
+| GatewayRequest | Request trace/record identity, not necessarily a mutable aggregate root | No domain revision required by default | Aligns with owner-confirmed request-scoped event subject. |
+
+**Cross-cutting rules retained for later normative drafting**
+
+- Distinct concepts stay distinct: ProviderModel, UnifiedModel and ModelBinding are not collapsed into a generic Catalog aggregate.
+- Independently mutable persisted aggregates own their own revision; a mutation validates the revision of its actual owner.
+- Multi-aggregate changes must validate every affected revision or use a server-issued preview/confirmation token bound to all relevant resources and fingerprints.
+- expectedRevision, idempotencyKey, and operationId remain separate concepts.
+- GatewaySettings revision is not GatewayRuntime Active revision. A request trace identity is not automatically a revisioned aggregate.
+- This table is an accepted working model, not authorization to invent production DTOs or alter Frozen Blueprint / ADR text.
 
 ## 4. C-02 / C-10 — Named event subject mapping
 
-The accepted rule requires every event to have a subject. The following mapping is provisional; rows marked “decision required” must be settled before normative event DTOs are written.
+The accepted rule requires every event to have a subject. The following table records owner-confirmed subject decisions where marked Owner-confirmed. It remains a non-normative mapping; exact event names, payload fields, envelope details, and delivery behavior still require normative review.
 
 | Event | Proposed subject | Other references | Status / issue |
 |---|---|---|---|
 | `operation.updated` | Operation | Optional correlation context | Settled by accepted decision: Operation is subject; subjectRevision and sequence belong to Operation. |
 | `credential.connection_tested` | Credential | Source as contextual reference; Operation ID as correlation | Settled by C-06: one Credential-scoped event. |
 | `credential.discovery_progress` | Credential | Discovery Operation ID | Strong candidate; confirm that all progress payloads are attributable to one Credential. |
-| `catalog.updated` | Decision required: concrete aggregate (ProviderModel or UnifiedModel) | Related aggregate IDs as context | Current event name may cover multiple aggregate types. Either use a discriminated subject mapping or split into typed events; do not invent a generic Catalog aggregate without a domain model. |
+| `catalog.provider_model_updated` | ProviderModel | Related UnifiedModel / Source IDs as contextual references | Owner-confirmed split; concrete event name and subject are ProviderModel-scoped. |
+| `catalog.unified_model_updated` | UnifiedModel | Related ProviderModel IDs as contextual references | Owner-confirmed split; concrete event name and subject are UnifiedModel-scoped. |
+| `catalog.model_binding_updated` | ModelBinding | ProviderModel and UnifiedModel IDs as contextual references | Owner-confirmed split; binding changes have their own subject. |
 | `routing.revision_published` | RoutePolicy | Runtime revision / publication Operation ID if applicable | Strong candidate; confirm RoutePolicy is the revisioned publication subject. |
 | `gateway.status_changed` | Gateway singleton / Gateway state aggregate | Operation ID if start/stop is async | Requires an explicit stable subject identity for the singleton. |
-| `gateway.request_completed` | Decision required: request trace / request record | RoutePolicy, Candidate and Operation IDs as context | Request completion is not necessarily a Gateway aggregate mutation; define a stable request subject or revise the event model. |
+| `gateway.request_completed` | GatewayRequest | RoutePolicy, Candidate, ProviderModel and Operation IDs as contextual references | Owner-confirmed request subject; request identity is the subject, not the Gateway singleton. It need not be a mutable aggregate root. |
 | `client.target_detected` | Target / ConfigTarget | Installation ID and detection Operation ID | Strong candidate; confirm Target identity lifecycle and whether it is revisioned. |
 | `client.sync_progress` | Operation (sync Operation) | Target ID as context | Recommended if progress is scoped to one Apply Operation; sequence then belongs to Operation. |
-| `client.sync_completed` | Decision required: Operation or SyncReceipt | Target ID and receipt ID as references | Choose one authoritative subject; do not publish duplicate aliases for the same completion. |
+| `client.sync_completed` | Operation | Target ID and SyncReceipt ID as contextual references | Owner-confirmed Operation subject; completion belongs to the sync Operation lifecycle. |
 
 ### Event model implications
 
 - Subject identity and subject revision are different: some subjects (for example a request trace or ephemeral detection result) may not be revisioned.
 - Per-subject sequence still orders events for non-revisioned subjects; do not synthesize a domain Revision.
 - Events with an Operation ID but a different subject must keep the actual subject and use Operation ID only for correlation.
-- `catalog.updated`, `gateway.request_completed`, and `client.sync_completed` are not ready for closed-union payload definitions until their subject and payload ownership are resolved.
+- The three previously ambiguous event subjects are now owner-confirmed as shown above. Their closed-union payload definitions, exact naming compatibility, and field ownership remain for normative drafting.
 
 ## 5. C-02 — Sequence persistence feasibility
 
@@ -154,11 +184,11 @@ A restart test and failure-injection test are mandatory when the persistence ada
 | Item | Current state | Next required action |
 |---|---|---|
 | C-04 duplicate Credential entries | Accepted — editorial deduplication only | In the normative documentation revision, keep one authoritative Credential definition and replace duplicate text with a cross-reference; do not change command semantics, DTOs, events or runtime behavior. |
-| C-07 command matrix | Provisional matrix prepared; aggregate ownership / idempotency details remain open | Confirm aggregate boundaries and idempotency policy before final signatures. |
+| C-07 aggregate boundaries | Owner accepted the recommended high-level boundary model; detailed ownership mechanics remain provisional | Validate per-aggregate revisions, collection guards and idempotency against the implemented domain/persistence model before final signatures. |
 | C-08 numeric limits | Explicitly deferred from the first production contract; no numeric values approved | Keep bounded dynamic JSON, closed per-error detail allowlists and reject-over-limit semantics. Collect sanitized provider fixtures and measure payload sizes / nesting during implementation; propose numeric limits only when evidence and resource budgets exist. |
 | C-02 event replay / cross-process delivery | Not decided | Keep outside this revision; no replay guarantee should be documented. |
 | C-05 permanent purge / retention / erasure | Not decided | Keep outside this revision; archive-only scope does not define legal erasure or purge. |
-| External consumers | No in-repository production consumer found | Owner confirms whether external consumers exist; if yes, list and plan migration. |
+| External IPC consumers | Owner-confirmed: only the desktop UI developed with this application consumes IPC | Re-open only if a separately shipped consumer is introduced; keep UI/Rust contract-version consistency in implementation tests. |
 | ADR-009 tool selection | Deferred | Remains Deferred; this preflight does not promote the Spike toolchain. |
 
 ## 7. Gate recommendation
@@ -166,9 +196,8 @@ A restart test and failure-injection test are mandatory when the persistence ada
 The repository is ready for a **normative drafting PR only after**:
 
 - Apply the already accepted C-04 editorial deduplication in the normative documentation revision; no further owner decision is required.
-- Owner confirms external-consumer inventory scope.
-- Aggregate ownership is decided for the unresolved C-07 rows.
-- Event subjects are decided for the three ambiguous event families.
+- The owner-confirmed IPC consumer scope and the three event-subject decisions are recorded in this preflight.
+- The accepted high-level aggregate-boundary model is validated against the eventual domain and persistence design; remaining detailed mechanics are resolved before final signatures.
 - C-08 numeric enforcement is explicitly deferred from the first production contract; retain the accepted structural safety rules and gather sanitized evidence during implementation.
 - ADR-009 sequence atomicity remains a normative requirement, while implementation feasibility stays an engineering test gate for the persistence slice.
 

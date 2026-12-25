@@ -3,7 +3,7 @@
 > Status: **Engineering architecture view baseline — descriptive, non-normative.**
 >
 > Authority: Frozen Blueprint Baseline 1.2.2, Accepted ADRs, `AGENTS.md`.
-> This document visualizes the approved target and the repository's verified implementation state. It does not create new product behavior, resolve open IPC decisions, or supersede Blueprint / ADR text.
+> This document visualizes the approved target and the repository's verified implementation state. It records owner-confirmed IPC subject and aggregate-boundary decisions at a descriptive level only; it does not create wire contracts or supersede Blueprint / ADR text.
 >
 > **Reading rule:** diagrams marked *target* describe the approved architecture direction; they are not evidence that the corresponding feature or adapter is implemented. The implementation snapshot is recorded separately in §8.
 
@@ -162,7 +162,7 @@ flowchart LR
 - Client Route Assignment is persisted user intent; it is not the same thing as observed client configuration or last-applied state.
 - Operation is the identity/lifecycle of asynchronous work. Gateway Request Trace is a record of a request, not an Operation by default.
 
-This view does not settle the still-open aggregate ownership of Catalog binding or ambiguous IPC event subjects.
+The owner-confirmed event-subject decisions are recorded in `docs/engineering/IPC-CONTRACT-PREFLIGHT-MATRIX.md`: Catalog changes are split into ProviderModel, UnifiedModel and ModelBinding event subjects; Gateway request completion is GatewayRequest-scoped; Client sync completion is Operation-scoped. The accepted aggregate-boundary model keeps ProviderModel, UnifiedModel and ModelBinding distinct, while detailed aggregate-root, revision and transaction mechanics remain provisional. This relationship view remains non-normative.
 
 ## 6. Runtime interaction views
 
@@ -318,7 +318,7 @@ These should be added as scenario-specific sequence/activity diagrams, not compr
 
 ## 10. Change control
 
-- This document is non-normative and may explain existing approved decisions; it must not decide unresolved questions.
+- This document is non-normative and may explain owner-confirmed decisions; it must not turn provisional aggregate mechanics, event payloads or delivery details into normative requirements.
 - Do not use this document to revise Frozen Blueprint 1.2.2, ADR-009, ADR-010 or production contracts implicitly.
 - If an implementation reveals a normative gap or conflict, stop at the boundary, record evidence and propose a scoped Design Change Proposal / ADR revision.
 - Keep diagrams and prose traceable to the source sections they visualize.
