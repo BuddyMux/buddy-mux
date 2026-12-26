@@ -70,6 +70,14 @@
     }
   },
   {
+    "name": "unsafe integer in dynamic JSON",
+    "target": "common.schema.json#/definitions/SafeJsonValue",
+    "valid": false,
+    "value": {
+      "n": 9007199254740992
+    }
+  },
+  {
     "name": "relative reference",
     "target": "operations.schema.json#/definitions/OperationCancelResponse",
     "valid": true,
