@@ -527,7 +527,8 @@ mod tests {
         let target = path("restore-target");
         {
             let conn = rusqlite::Connection::open(&invalid).unwrap();
-            conn.execute_batch("CREATE TABLE unrelated(value TEXT);").unwrap();
+            conn.execute_batch("CREATE TABLE unrelated(value TEXT);")
+                .unwrap();
         }
         {
             let repo = SqliteOperationRepository::new(&target);
@@ -540,10 +541,11 @@ mod tests {
             Err(buddymux_ports::OperationStoreError::CorruptRecord)
         ));
         let repo = SqliteOperationRepository::new(&target);
-        assert!(repo
-            .get(&EntityId::new("operation-preserved").unwrap())
-            .unwrap()
-            .is_some());
+        assert!(
+            repo.get(&EntityId::new("operation-preserved").unwrap())
+                .unwrap()
+                .is_some()
+        );
         drop(repo);
         cleanup(invalid);
         cleanup(target);
@@ -561,5 +563,32 @@ mod tests {
             Err(buddymux_ports::OperationStoreError::CorruptRecord)
         ));
         cleanup(db);
+    }
+    #[test]
+    fn restore_from_rejects_current_version_without_tables_and_keeps_rollback_absent() {
+        let invalid = path("invalid-version-one-backup");
+        let target = path("version-one-restore-target");
+        let id = EntityId::new("operation-version-one-preserved").unwrap();
+        {
+            let conn = rusqlite::Connection::open(&invalid).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+        }
+        {
+            let repo = SqliteOperationRepository::new(&target);
+            repo.create(Operation::queued(id.clone())).unwrap();
+        }
+        assert!(matches!(
+            SqliteOperationRepository::restore_from(&invalid, &target),
+            Err(buddymux_ports::OperationStoreError::CorruptRecord)
+        ));
+        let repo = SqliteOperationRepository::new(&target);
+        assert_eq!(
+            repo.get(&id).unwrap().unwrap().operation.status(),
+            OperationStatus::Queued
+        );
+        drop(repo);
+        assert!(!target.with_extension("pre-restore").exists());
+        cleanup(invalid);
+        cleanup(target);
     }
 }

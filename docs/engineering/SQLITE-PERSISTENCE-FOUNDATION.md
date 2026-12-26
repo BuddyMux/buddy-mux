@@ -27,11 +27,13 @@ legacy/test adapter; it is no longer selected by the desktop composition root.
 - `backup_to` uses rusqlite's SQLite Online Backup API, not a raw copy of the
   main database file. It verifies the resulting copy with
   `PRAGMA integrity_check`.
-- `restore_from` validates the source, restores to a temporary database,
-  validates the temporary database, then replaces the target. Stale `-wal` and
-  `-shm` sidecars are removed around the swap so an old WAL cannot be picked up
-  by the restored database. The previous target is retained as `.pre-restore`;
-  callers must close all target connections before restoring.
+- `restore_from` validates the source and the temporary copy with
+  `PRAGMA integrity_check`, `user_version == 1` and the required BuddyMux table
+  set before replacing the target, so an intact but unrelated SQLite file
+  cannot overwrite the database. Stale `-wal` and `-shm` sidecars are removed
+  around the swap so an old WAL cannot be picked up by the restored database.
+  The previous target is retained as `.pre-restore`; callers must close all
+  target connections before restoring.
 - A backup includes every table in the SQLite database, including credentials
   added by future migrations. Treat it as sensitive even when the current
   Operation-only schema contains no Secret values.
