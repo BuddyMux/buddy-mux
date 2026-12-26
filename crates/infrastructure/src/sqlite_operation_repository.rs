@@ -1,0 +1,147 @@
+use std::{fs, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}, time::Duration};
+use buddymux_domain::{EntityId, Operation, OperationStatus, Revision};
+use buddymux_ports::{EventDraft, OperationRepository, OperationStoreError, StoredOperation, StoredOperationEvent};
+use rusqlite::{backup::Backup, Connection, OptionalExtension, TransactionBehavior};
+
+pub struct SqliteOperationRepository { path: PathBuf, connection: Mutex<Option<Connection>> }
+
+impl SqliteOperationRepository {
+    pub fn new(path: impl Into<PathBuf>) -> Self { Self { path: path.into(), connection: Mutex::new(None) } }
+    pub fn path(&self) -> &Path { &self.path }
+    fn parent(path: &Path) -> &Path { path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new(".")) }
+    fn map_error(error: rusqlite::Error) -> OperationStoreError {
+        match &error {
+            rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ffi::ErrorCode::DatabaseCorrupt || code.code == rusqlite::ffi::ErrorCode::NotADatabase => OperationStoreError::CorruptRecord,
+            _ => OperationStoreError::Persistence(error.to_string()),
+        }
+    }
+    fn open(path: &Path) -> Result<Connection, OperationStoreError> {
+        fs::create_dir_all(Self::parent(path)).map_err(|e| OperationStoreError::Persistence(e.to_string()))?;
+        let connection = Connection::open(path).map_err(Self::map_error)?;
+        connection.busy_timeout(Duration::from_secs(5)).map_err(Self::map_error)?;
+        connection.pragma_update(None, "journal_mode", "WAL").map_err(Self::map_error)?;
+        connection.pragma_update(None, "synchronous", "FULL").map_err(Self::map_error)?;
+        connection.pragma_update(None, "foreign_keys", "ON").map_err(Self::map_error)?;
+        let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(Self::map_error)?;
+        if version > 1 { return Err(OperationStoreError::CorruptRecord); }
+        if version == 0 {
+            connection.execute_batch(
+                "BEGIN IMMEDIATE;
+                 CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY NOT NULL,status TEXT NOT NULL CHECK(status IN ('queued','running','cancelling','succeeded','failed','cancelled','needs_reconciliation')),revision INTEGER NOT NULL CHECK(revision>0));
+                 CREATE TABLE IF NOT EXISTS subject_sequences(subject_id TEXT PRIMARY KEY NOT NULL REFERENCES operations(id) ON DELETE CASCADE,sequence INTEGER NOT NULL CHECK(sequence>=0));
+                 CREATE TABLE IF NOT EXISTS operation_outbox(event_id TEXT PRIMARY KEY NOT NULL,subject_id TEXT NOT NULL REFERENCES operations(id) ON DELETE CASCADE,subject_revision INTEGER NOT NULL CHECK(subject_revision>0),sequence INTEGER NOT NULL CHECK(sequence>0),event_type TEXT NOT NULL,occurred_at TEXT NOT NULL,UNIQUE(subject_id,sequence));
+                 CREATE INDEX IF NOT EXISTS operation_outbox_subject_sequence ON operation_outbox(subject_id,sequence);
+                 PRAGMA user_version=1; COMMIT;"
+            ).map_err(Self::map_error)?;
+        }
+        Ok(connection)
+    }
+    fn conn(&self) -> Result<MutexGuard<'_, Option<Connection>>, OperationStoreError> {
+        let mut guard = self.connection.lock().map_err(|_| OperationStoreError::Persistence("connection mutex poisoned".into()))?;
+        if guard.is_none() { *guard = Some(Self::open(&self.path)?); }
+        Ok(guard)
+    }
+    fn status_name(status: OperationStatus) -> &'static str {
+        match status { OperationStatus::Queued=>"queued",OperationStatus::Running=>"running",OperationStatus::Cancelling=>"cancelling",OperationStatus::Succeeded=>"succeeded",OperationStatus::Failed=>"failed",OperationStatus::Cancelled=>"cancelled",OperationStatus::NeedsReconciliation=>"needs_reconciliation" }
+    }
+    fn status(value: &str) -> Result<OperationStatus, OperationStoreError> {
+        match value { "queued"=>Ok(OperationStatus::Queued),"running"=>Ok(OperationStatus::Running),"cancelling"=>Ok(OperationStatus::Cancelling),"succeeded"=>Ok(OperationStatus::Succeeded),"failed"=>Ok(OperationStatus::Failed),"cancelled"=>Ok(OperationStatus::Cancelled),"needs_reconciliation"=>Ok(OperationStatus::NeedsReconciliation),_=>Err(OperationStoreError::CorruptRecord) }
+    }
+    fn stored(conn: &Connection, id: &str, status: &str, revision: i64) -> Result<StoredOperation, OperationStoreError> {
+        let id = EntityId::new(id).map_err(|_| OperationStoreError::CorruptRecord)?;
+        let revision = Revision::new(u64::try_from(revision).map_err(|_| OperationStoreError::CorruptRecord)?).map_err(|_| OperationStoreError::CorruptRecord)?;
+        let sequence: i64 = conn.query_row("SELECT sequence FROM subject_sequences WHERE subject_id=?1",[id.as_str()],|r|r.get(0)).optional().map_err(Self::map_error)?.unwrap_or(0);
+        Ok(StoredOperation { operation: Operation::rehydrate(id,Self::status(status)?,revision),last_sequence:u64::try_from(sequence).map_err(|_|OperationStoreError::CorruptRecord)? })
+    }
+    fn integrity(conn: &Connection) -> Result<(), OperationStoreError> {
+        let result: String = conn.query_row("PRAGMA integrity_check",[],|r|r.get(0)).map_err(Self::map_error)?;
+        if result=="ok" { Ok(()) } else { Err(OperationStoreError::CorruptRecord) }
+    }
+    pub fn backup_to(&self, destination: impl AsRef<Path>) -> Result<(), OperationStoreError> {
+        let destination=destination.as_ref();
+        fs::create_dir_all(Self::parent(destination)).map_err(|e|OperationStoreError::Persistence(e.to_string()))?;
+        let guard=self.conn()?;
+        let source=guard.as_ref().ok_or(OperationStoreError::CorruptRecord)?;
+        let mut target=Connection::open(destination).map_err(Self::map_error)?;
+        { let backup=Backup::new(source,&mut target).map_err(Self::map_error)?; backup.run_to_completion(16,Duration::from_millis(10),None).map_err(Self::map_error)?; }
+        Self::integrity(&target)
+    }
+    pub fn restore_from(backup_path: impl AsRef<Path>, target_path: impl AsRef<Path>) -> Result<(), OperationStoreError> {
+        let backup_path=backup_path.as_ref(); let target_path=target_path.as_ref();
+        fs::create_dir_all(Self::parent(target_path)).map_err(|e|OperationStoreError::Persistence(e.to_string()))?;
+        let source=Connection::open(backup_path).map_err(Self::map_error)?; Self::integrity(&source)?;
+        let temporary=target_path.with_extension("restore.tmp"); let rollback=target_path.with_extension("pre-restore");
+        let _=fs::remove_file(&temporary);
+        let mut target=Connection::open(&temporary).map_err(Self::map_error)?;
+        { let backup=Backup::new(&source,&mut target).map_err(Self::map_error)?; backup.run_to_completion(16,Duration::from_millis(10),None).map_err(Self::map_error)?; }
+        Self::integrity(&target)?; drop(target); drop(source);
+        let had_target=target_path.exists();
+        if had_target { let _=fs::remove_file(&rollback); fs::rename(target_path,&rollback).map_err(|e|OperationStoreError::Persistence(e.to_string()))?; }
+        if let Err(error)=fs::rename(&temporary,target_path) { if had_target { let _=fs::rename(&rollback,target_path); } let _=fs::remove_file(&temporary); return Err(OperationStoreError::Persistence(error.to_string())); }
+        Ok(())
+    }
+    #[cfg(test)]
+    pub fn outbox_snapshot(&self) -> Result<Vec<StoredOperationEvent>, OperationStoreError> {
+        let guard=self.conn()?; let conn=guard.as_ref().ok_or(OperationStoreError::CorruptRecord)?;
+        let mut stmt=conn.prepare("SELECT event_id,subject_id,subject_revision,sequence,event_type,occurred_at FROM operation_outbox ORDER BY subject_id,sequence").map_err(Self::map_error)?;
+        let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).map_err(Self::map_error)?;
+        rows.map(|row| { let (event_id,subject_id,revision,sequence,event_type,occurred_at)=row.map_err(Self::map_error)?; Ok(StoredOperationEvent { event_id,subject_id:EntityId::new(subject_id).map_err(|_|OperationStoreError::CorruptRecord)?,subject_revision:Revision::new(u64::try_from(revision).map_err(|_|OperationStoreError::CorruptRecord)?).map_err(|_|OperationStoreError::CorruptRecord)?,sequence:u64::try_from(sequence).map_err(|_|OperationStoreError::CorruptRecord)?,event_type,occurred_at }) }).collect()
+    }
+}
+impl OperationRepository for SqliteOperationRepository {
+    fn create(&self, operation: Operation) -> Result<StoredOperation, OperationStoreError> {
+        let guard=self.conn()?; let conn=guard.as_ref().ok_or(OperationStoreError::CorruptRecord)?;
+        let tx=conn.unchecked_transaction().map_err(Self::map_error)?; let id=operation.id().as_str();
+        let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM operations WHERE id=?1)",[id],|r|r.get(0)).map_err(Self::map_error)?;
+        if exists { return Err(OperationStoreError::AlreadyExists); }
+        tx.execute("INSERT INTO operations(id,status,revision) VALUES(?1,?2,?3)",rusqlite::params![id,Self::status_name(operation.status()),operation.revision().get()]).map_err(Self::map_error)?;
+        tx.execute("INSERT INTO subject_sequences(subject_id,sequence) VALUES(?1,0)",[id]).map_err(Self::map_error)?;
+        let stored=Self::stored(&tx,id,Self::status_name(operation.status()),i64::try_from(operation.revision().get()).map_err(|_|OperationStoreError::CorruptRecord)?)?;
+        tx.commit().map_err(Self::map_error)?; Ok(stored)
+    }
+    fn get(&self,id:&EntityId)->Result<Option<StoredOperation>,OperationStoreError>{
+        let guard=self.conn()?; let conn=guard.as_ref().ok_or(OperationStoreError::CorruptRecord)?;
+        let row=conn.query_row("SELECT status,revision FROM operations WHERE id=?1",[id.as_str()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?))).optional().map_err(Self::map_error)?;
+        row.map(|(s,r)|Self::stored(conn,id.as_str(),&s,r)).transpose()
+    }
+    fn commit_transition(&self,id:&EntityId,expected_revision:Revision,next:Operation,event:EventDraft)->Result<(StoredOperation,StoredOperationEvent),OperationStoreError>{
+        if next.id()!=id { return Err(OperationStoreError::CorruptRecord); }
+        let guard=self.conn()?; let conn=guard.as_ref().ok_or(OperationStoreError::CorruptRecord)?;
+        let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(Self::map_error)?;
+        let current:Option<i64>=tx.query_row("SELECT revision FROM operations WHERE id=?1",[id.as_str()],|r|r.get(0)).optional().map_err(Self::map_error)?;
+        let current=current.ok_or(OperationStoreError::NotFound)?;
+        if current!=i64::try_from(expected_revision.get()).map_err(|_|OperationStoreError::CorruptRecord)? { return Err(OperationStoreError::RevisionConflict { current:Revision::new(u64::try_from(current).map_err(|_|OperationStoreError::CorruptRecord)?).map_err(|_|OperationStoreError::CorruptRecord)? }); }
+        if next.revision()!=expected_revision.next().map_err(|_|OperationStoreError::CorruptRecord)? { return Err(OperationStoreError::CorruptRecord); }
+        let seq:i64=tx.query_row("SELECT sequence FROM subject_sequences WHERE subject_id=?1",[id.as_str()],|r|r.get(0)).map_err(Self::map_error)?;
+        let seq=seq.checked_add(1).ok_or(OperationStoreError::CorruptRecord)?;
+        let rev=i64::try_from(next.revision().get()).map_err(|_|OperationStoreError::CorruptRecord)?;
+        tx.execute("UPDATE operations SET status=?1,revision=?2 WHERE id=?3 AND revision=?4",rusqlite::params![Self::status_name(next.status()),rev,id.as_str(),current]).map_err(Self::map_error)?;
+        tx.execute("UPDATE subject_sequences SET sequence=?1 WHERE subject_id=?2",rusqlite::params![seq,id.as_str()]).map_err(Self::map_error)?;
+        tx.execute("INSERT INTO operation_outbox(event_id,subject_id,subject_revision,sequence,event_type,occurred_at) VALUES(?1,?2,?3,?4,?5,?6)",rusqlite::params![event.event_id,id.as_str(),rev,seq,event.event_type,event.occurred_at]).map_err(Self::map_error)?;
+        let stored=Self::stored(&tx,id.as_str(),Self::status_name(next.status()),rev)?;
+        let emitted=StoredOperationEvent { event_id:event.event_id,subject_id:id.clone(),subject_revision:next.revision(),sequence:u64::try_from(seq).map_err(|_|OperationStoreError::CorruptRecord)?,event_type:event.event_type.to_owned(),occurred_at:event.occurred_at };
+        tx.commit().map_err(Self::map_error)?; Ok((stored,emitted))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::SqliteOperationRepository;
+    use buddymux_domain::{EntityId,Operation,OperationStatus,Revision};
+    use buddymux_ports::{EventDraft,OperationRepository};
+    use std::{fs,path::PathBuf,time::{SystemTime,UNIX_EPOCH}};
+    fn path(label:&str)->PathBuf { let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(); std::env::temp_dir().join(format!("buddymux-{label}-{n}.db")) }
+    fn event(id:&str)->EventDraft { EventDraft { event_id:id.into(),event_type:"operation.updated",occurred_at:"2026-12-26T00:00:00Z".into() } }
+    fn cleanup(path:PathBuf) { let _=fs::remove_file(&path); let _=fs::remove_file(path.with_extension("db-wal")); let _=fs::remove_file(path.with_extension("db-shm")); }
+    #[test] fn transaction_reopen_and_backup_restore_preserve_state_sequence_and_outbox() {
+        let db=path("source"); let backup=path("backup"); let restored=path("restored"); let id=EntityId::new("operation-sqlite").unwrap();
+        { let repo=SqliteOperationRepository::new(&db); repo.create(Operation::queued(id.clone())).unwrap(); let mut next=Operation::queued(id.clone()); next.start().unwrap(); let (stored,event)=repo.commit_transition(&id,Revision::initial(),next,event("evt-1")).unwrap(); assert_eq!(stored.last_sequence,1); assert_eq!(event.sequence,1); repo.backup_to(&backup).unwrap(); }
+        SqliteOperationRepository::restore_from(&backup,&restored).unwrap();
+        let repo=SqliteOperationRepository::new(&restored); let recovered=repo.get(&id).unwrap().unwrap(); assert_eq!(recovered.operation.status(),OperationStatus::Running); assert_eq!(recovered.last_sequence,1); assert_eq!(repo.outbox_snapshot().unwrap().len(),1);
+        drop(repo); cleanup(db); cleanup(backup); cleanup(restored);
+    }
+    #[test] fn revision_conflict_does_not_change_operation_sequence_or_outbox() {
+        let db=path("conflict"); let id=EntityId::new("operation-conflict").unwrap(); let repo=SqliteOperationRepository::new(&db); repo.create(Operation::queued(id.clone())).unwrap(); let mut next=Operation::queued(id.clone()); next.start().unwrap();
+        assert!(matches!(repo.commit_transition(&id,Revision::new(9).unwrap(),next,event("evt-conflict")),Err(buddymux_ports::OperationStoreError::RevisionConflict{..})));
+        let stored=repo.get(&id).unwrap().unwrap(); assert_eq!(stored.operation.status(),OperationStatus::Queued); assert_eq!(stored.last_sequence,0); assert!(repo.outbox_snapshot().unwrap().is_empty()); drop(repo); cleanup(db);
+    }
+}

@@ -8,6 +8,6 @@ publish = false
 [dependencies]
 buddymux-domain = { path = "../domain" }
 buddymux-ports = { path = "../ports" }
-
+rusqlite = { version = "=0.38.0", features = ["bundled", "backup"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
