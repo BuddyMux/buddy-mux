@@ -109,10 +109,40 @@ interface ClientRouteAssignmentView {
   revision: number;
 }
 
-interface CapabilityEvidenceView {
-  capability: string; value: unknown;
-  provenance: 'provider_declared' | 'probe_verified' | 'user_asserted' | 'unknown';
+type ModelKind =
+  | 'chat' | 'image_generation' | 'audio' | 'video_generation'
+  | 'embedding' | 'rerank' | 'other' | 'unknown';
+type Modality = 'text' | 'image' | 'audio' | 'video';
+type ModelTask =
+  | 'chat' | 'image_understanding' | 'image_generation'
+  | 'audio_transcription' | 'text_to_speech'
+  | 'video_understanding' | 'video_generation'
+  | 'embeddings' | 'rerank';
+type ModelFeature = 'tool_call' | 'structured_output' | 'streaming' | 'reasoning';
+type CapabilityProvenance =
+  | 'provider_declared' | 'external_catalog' | 'user_override' | 'unknown';
+
+interface CapabilityFieldView<T> {
+  value: T;
+  provenance: CapabilityProvenance;
+  manuallyOverridden: boolean;
   observedAt?: IsoDateTime;
+  sourceLabel?: string; sourceReference?: string; // canonical public HTTPS reference; strip query and fragment, never expose lookup URLs
+}
+interface ModelCapabilitiesView {
+  modelKind: CapabilityFieldView<ModelKind>;
+  inputModalities: CapabilityFieldView<Modality[]>;
+  outputModalities: CapabilityFieldView<Modality[]>;
+  tasks: CapabilityFieldView<ModelTask[]>;
+  features: CapabilityFieldView<ModelFeature[]>;
+  contextLength?: CapabilityFieldView<number>;
+  maxOutputTokens?: CapabilityFieldView<number>;
+}
+interface CapabilityEvidenceView {
+  providerModelId: Id;
+  modelName: string;
+  capabilities: ModelCapabilitiesView; // effective field-level projection
+  profileUpdatedAt?: IsoDateTime;
 }
 
 interface UnifiedModelView {
@@ -168,13 +198,23 @@ interface RouteCandidateView {
 - `catalog.getModel(modelId)`
 - `catalog.listProviderModels(sourceId, filter)`
 - `catalog.getCredentialAccess(providerModelId)`
-- `catalog.getCapabilityEvidence(providerModelId)`
+- `catalog.getCapabilities(providerModelId)` → `ModelCapabilitiesView`；返回有效能力及每字段来源/手工覆盖状态。旧 `catalog.getCapabilityEvidence` 仅作为迁移期兼容别名，不再返回单一 capability/value 结构。
+- `catalog.updateCapabilityOverrides(providerModelId, patch, expectedRevision)` → `ModelCapabilitiesView`；只更新明确提交的字段，字段值支持显式清除覆盖。
+- `catalog.clearCapabilityOverrides(providerModelId, fields, expectedRevision)` → `ModelCapabilitiesView`；撤销指定字段覆盖并重新计算有效值。
+- `catalog.getCapabilityEnrichmentSettings()` → `CapabilityEnrichmentSettingsView`。
+- `catalog.updateCapabilityEnrichmentSettings({ enabled, sourceOverrides? }, expectedRevision)` → `CapabilityEnrichmentSettingsView`；用户可全局关闭或按 Source 禁用外部资料查询。
 - `catalog.suggestNormalization(providerModelIds)`
 - `catalog.bindProviderModel(providerModelId, unifiedModelId, expectedRevision)`
 - `catalog.unbindProviderModel(providerModelId, expectedRevision)`
 - `catalog.updateUnifiedModel(modelId, patch, expectedRevision)`
 
-归一化建议返回原因与置信度，但不得隐式执行绑定。模型能力元数据需附带来源/证据标记，例如 provider 声明、探测得到、用户手工确认。
+归一化建议返回原因与置信度，但不得隐式执行绑定。模型能力元数据按字段附带来源标记（provider_declared / external_catalog / user_override / unknown）、手工覆盖状态及可选的公开来源引用；本能力资料来源标记不代表模型调用验证状态。
+
+interface CapabilityEnrichmentSettingsView {
+  enabled: boolean;
+  sourceOverrides: Array<{ sourceId: Id; enabled: boolean }>;
+  revision: number;
+}
 
 ## 6. Routing Commands / Queries
 

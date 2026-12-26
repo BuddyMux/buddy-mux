@@ -75,7 +75,8 @@ console.log(`Validated ${files.length} versioned contract schema file(s).`);
 const queries = schemaDocuments.get("queries.schema.json");
 for (const required of [
   "SourceSummary", "CredentialSummary", "ProviderModelView", "CredentialAccessView",
-  "ClientRouteAssignmentView", "CapabilityEvidenceView", "UnifiedModelView",
+  "ClientRouteAssignmentView", "CapabilityEvidenceView", "CapabilityFieldView", "ModelCapabilitiesView",
+  "CapabilityEnrichmentSettingsView", "UnifiedModelView",
   "RoutePolicyView", "RouteCandidateView", "DiffPreview", "SyncReceipt",
   "RestorePreview", "FirstUseAuthorizationRef", "OperationView"
 ]) {

@@ -24,6 +24,7 @@
 | [009](adr/ADR-009-ipc-operations-and-event-consistency.md) | IPC、长任务与事件一致性 | Accepted（工具选型 Deferred） |
 | [010](adr/ADR-010-privacy-and-retention.md) | 活动诊断、隐私与保留策略 | Accepted（默认值） |
 | [011](adr/ADR-011-technical-preview-scope-and-release-gates.md) | 技术预览范围与正式替代门槛 | Accepted（Preview Scope） |
+| [012](adr/ADR-012-model-capability-auto-enrichment.md) | 模型能力元数据自动补全与用户修正 | Accepted |
 
 ## 跨 ADR 不变量
 
