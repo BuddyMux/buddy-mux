@@ -42,18 +42,20 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   foundation:
     name: Workspace, Vue and Tauri host checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       lockfiles_missing: ${{ steps.lockfile-state.outputs.missing }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref_name }}
           persist-credentials: false
 
       - name: Check whether workspace lockfiles already exist
@@ -127,8 +129,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Resolve and generate the workspace Cargo lockfile
-        run: cargo generate-lockfile
+      - name: Resolve workspace Cargo lockfile without unrelated upgrades
+        run: cargo check --workspace
 
       - name: Commit the generated Cargo lockfile to this PR branch
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
