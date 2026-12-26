@@ -1,7 +1,7 @@
 # V3 IPC Contract Inventory & Gap Register
 
 > Status: **Engineering analysis and gap register — not a replacement for Blueprint 05 or ADR-009.**
-> Baseline checked: `main` at `c840262`, the `docs(engineering): calibrate implementation state baseline` commit; PRs #21–#30 implementation baseline is included.
+> Baseline checked: `main` at `62637d6` (`docs(ipc): close normative contract gaps`; PRs #21–#31 implementation baseline is included).
 > Normative sources: `docs/blueprint/v3/05-api-ipc-contracts.md` and Accepted ADRs.
 > Purpose: distinguish current normative/schema/runtime coverage and retain the remaining implementation gaps.
 
