@@ -821,6 +821,11 @@
         },
         "sourceLabel": {
           "type": "string"
+        },
+        "sourceReference": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
         }
       }
     },
