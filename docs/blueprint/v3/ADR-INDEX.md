@@ -21,7 +21,7 @@
 | [006](adr/ADR-006-openai-chat-completions-protocol-profile.md) | 首发 Chat Completions 协议与流式语义 | Accepted（Preview） |
 | [007](adr/ADR-007-client-assignment-and-ownership.md) | 客户端分配与配置归属 | Accepted |
 | [008](adr/ADR-008-config-file-transaction-and-recovery.md) | 配置文件事务与恢复 | Accepted（macOS Preview） |
-| [009](adr/ADR-009-ipc-operations-and-event-consistency.md) | IPC、长任务与事件一致性 | Accepted（工具选型 Deferred） |
+| [009](adr/ADR-009-ipc-operations-and-event-consistency.md) | IPC、长任务与事件一致性 | Accepted（契约原则和受限工具链，生产采用须满足 Blueprint 05 §18） |
 | [010](adr/ADR-010-privacy-and-retention.md) | 活动诊断、隐私与保留策略 | Accepted（默认值） |
 | [011](adr/ADR-011-technical-preview-scope-and-release-gates.md) | 技术预览范围与正式替代门槛 | Accepted（Preview Scope） |
 | [012](adr/ADR-012-model-capability-auto-enrichment.md) | 模型能力元数据自动补全与用户修正 | Accepted |

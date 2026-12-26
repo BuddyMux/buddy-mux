@@ -376,7 +376,7 @@ All 21 definitions below are **schema Complete** at the field level. For every t
 |---|---|---|---|---|---|---|---|
 | Request | `operationId` | `Id` | `Req` | `No` | `None` | Omission rejected; `""` rejected; explicit `null` rejected; unknown fields rejected (`additionalProperties: false`) | B05 §9; `operations.schema.json` `OperationGetRequest` |
 | Response | `data` | `OperationView` or `null` | `Req` branch | `Yes` (null branch) | `None` | Missing ID returns `ok: true, data: null`, not a transport error; `OperationView` has 4 `Req` non-nullable fields (`id`, `status`, `revision`, `sequence`) and `additionalProperties: false` | B05 §9; `operations.schema.json` `OperationGetResponse`; `queries.schema.json` `OperationView` |
-| Error | `AppError` | Closed `Result` error branch | Conditional | `No` | `None` | `OPERATION_ID_INVALID` when raw IPC `operationId` fails `EntityId::new`; `OPERATION_NOT_FOUND` is intentionally **not** emitted by this query. No other Operation error is reachable from this read path in the current service. | B05 §9 error mapping table; ADR-009 |
+| Error | `AppError` | Closed `Result` error branch | Conditional | `No` | `None` | `OPERATION_ID_INVALID` when raw IPC `operationId` fails `EntityId::new`; `OPERATION_NOT_FOUND` is intentionally **not** emitted by this query. Repository read failures map to `OPERATION_DATA_CORRUPT` or `OPERATION_STORE_UNAVAILABLE`. | B05 §9 error mapping table; ADR-009 |
 
 #### `operations.cancel` (Complete; schema + handler present)
 
@@ -394,9 +394,9 @@ Operation error mapping (normative and checked by `scripts/check-operation-error
 | `OPERATION_ALREADY_EXISTS` | No | None | Duplicate-create failure, not reachable by `get`/`cancel` |
 | `OPERATION_DATA_CORRUPT` | No | None | Both if persisted record is unreadable |
 | `OPERATION_STORE_UNAVAILABLE` | Yes | None | Both on store read/write unavailability |
-| `REVISION_CONFLICT` | Yes | `{ kind: 'revision_conflict', currentRevision }` | Both on service/store revision conflict |
+| `REVISION_CONFLICT` | Yes | `{ kind: 'revision_conflict', currentRevision }` | Cancellation transition on a stale revision |
 | `OPERATION_INVALID_TRANSITION` | No | None | `cancel` on disallowed lifecycle transition |
-| `OPERATION_REVISION_EXHAUSTED` | No | None | Both on revision overflow |
+| `OPERATION_REVISION_EXHAUSTED` | No | None | Cancellation transition when the revision cannot advance |
 | `OPERATION_ID_INVALID` | No | None | `get` and `cancel` on invalid raw IPC `operationId` |
 
 `OPERATION_CANCELLED` is excluded: the current Operation API represents cancellation as `CancelDisposition` and lifecycle state, not an error code. `DomainError::EmptyIdentifier` maps to `OPERATION_ID_INVALID` only at raw IPC `operationId` validation.
@@ -570,3 +570,8 @@ Consistency verification against authoritative sources:
 No residual migration-alias status discrepancy is asserted here: the `catalog.getCapabilities` row is treated as **Pending** in the PR #32 matrix and therefore **Blocked** for field-level DTO completeness. The migration alias `catalog.getCapabilityEvidence` inherits that command's eventual contract and is not counted as a separate canonical command.
 
 Normative references: [05-api-ipc-contracts.md](../blueprint/v3/05-api-ipc-contracts.md), [ADR-009](../blueprint/v3/adr/ADR-009-ipc-operations-and-event-consistency.md), [ADR-012](../blueprint/v3/adr/ADR-012-model-capability-auto-enrichment.md), [04-domain-data-model.md](../blueprint/v3/04-domain-data-model.md), [06-sequences-state-machines.md](../blueprint/v3/06-sequences-state-machines.md), [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md), [IPC-COMMAND-MUTATION-MATRIX.md](IPC-COMMAND-MUTATION-MATRIX.md), [IPC-CONTRACT-DECISIONS.md](IPC-CONTRACT-DECISIONS.md).
+
+
+## 7. Coverage checker limits
+
+`scripts/check-ipc-dto-coverage.mjs` is a structural completeness gate. It verifies the canonical command inventory, matrix/ledger row correspondence, recorded Request/Response/Error field evidence, status totals, and the reviewed schema-generation allowlist. It does **not** independently prove that each recorded field semantic matches Blueprint 05, nor does it infer business meaning from prose. Field-level correctness remains a normative-source review responsibility; generated-schema parity tests only prove agreement with the schema that was authored. Do not describe a green coverage check as a semantic audit of all 76 commands.

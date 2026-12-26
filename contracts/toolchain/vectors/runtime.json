@@ -1,0 +1,755 @@
+[
+  {
+    "name": "success",
+    "target": "common.schema.json#/definitions/Result",
+    "valid": true,
+    "value": {
+      "ok": true,
+      "data": null
+    }
+  },
+  {
+    "name": "failure",
+    "target": "common.schema.json#/definitions/Result",
+    "valid": true,
+    "value": {
+      "ok": false,
+      "error": {
+        "code": "OPERATION_NOT_FOUND",
+        "message": "absent",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "mixed branches",
+    "target": "common.schema.json#/definitions/Result",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": null,
+      "error": {
+        "code": "OPERATION_NOT_FOUND",
+        "message": "absent",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "wrong discriminant",
+    "target": "common.schema.json#/definitions/Result",
+    "valid": false,
+    "value": {
+      "ok": 1,
+      "data": null
+    }
+  },
+  {
+    "name": "missing data",
+    "target": "common.schema.json#/definitions/Result",
+    "valid": false,
+    "value": {
+      "ok": true
+    }
+  },
+  {
+    "name": "recursive JSON",
+    "target": "common.schema.json#/definitions/SafeJsonValue",
+    "valid": true,
+    "value": {
+      "nested": [
+        null,
+        {
+          "items": [
+            false,
+            2.5,
+            "x"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unsafe integer in exponent notation inside dynamic JSON",
+    "target": "common.schema.json#/definitions/SafeJsonValue",
+    "valid": false,
+    "value": { "n": -1e20 }
+  },
+  {
+    "name": "unsafe integer in dynamic JSON",
+    "target": "common.schema.json#/definitions/SafeJsonValue",
+    "valid": false,
+    "value": {
+      "n": 9007199254740992
+    }
+  },
+  {
+    "name": "relative reference",
+    "target": "operations.schema.json#/definitions/OperationCancelResponse",
+    "valid": true,
+    "value": {
+      "ok": true,
+      "data": {
+        "operationId": "op",
+        "disposition": "already_terminal"
+      }
+    }
+  },
+  {
+    "name": "closed referenced DTO",
+    "target": "operations.schema.json#/definitions/OperationCancelResponse",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": {
+        "operationId": "op",
+        "disposition": "already_terminal",
+        "internal": 0
+      }
+    }
+  },
+  {
+    "name": "event",
+    "target": "events.schema.json",
+    "valid": true,
+    "value": {
+      "contractVersion": "v1",
+      "eventId": "e",
+      "occurredAt": "2026-12-25T12:30:00Z",
+      "subject": {
+        "type": "operation",
+        "id": "op"
+      },
+      "sequence": 1,
+      "eventType": "operation.updated",
+      "payload": {}
+    }
+  },
+  {
+    "name": "invalid date",
+    "target": "events.schema.json",
+    "valid": false,
+    "value": {
+      "contractVersion": "v1",
+      "eventId": "e",
+      "occurredAt": "2026-02-30T00:00:00Z",
+      "subject": {
+        "type": "operation",
+        "id": "op"
+      },
+      "sequence": 1,
+      "eventType": "operation.updated",
+      "payload": {}
+    }
+  },
+  {
+    "name": "unknown event field",
+    "target": "events.schema.json",
+    "valid": false,
+    "value": {
+      "contractVersion": "v1",
+      "eventId": "e",
+      "occurredAt": "2026-12-25T12:30:00Z",
+      "subject": {
+        "type": "operation",
+        "id": "op"
+      },
+      "sequence": 1,
+      "eventType": "operation.updated",
+      "payload": {},
+      "extra": true
+    }
+  },
+  {
+    "name": "fractional sequence",
+    "target": "events.schema.json",
+    "valid": false,
+    "value": {
+      "contractVersion": "v1",
+      "eventId": "e",
+      "occurredAt": "2026-12-25T12:30:00Z",
+      "subject": {
+        "type": "operation",
+        "id": "op"
+      },
+      "sequence": 1.25,
+      "eventType": "operation.updated",
+      "payload": {}
+    }
+  },
+  {
+    "name": "diff missing",
+    "target": "queries.schema.json#/definitions/DiffChange",
+    "value": {
+      "path": "/name",
+      "kind": "change"
+    },
+    "valid": true
+  },
+  {
+    "name": "diff null",
+    "target": "queries.schema.json#/definitions/DiffChange",
+    "value": {
+      "path": "/name",
+      "kind": "change",
+      "before": null
+    },
+    "valid": true
+  },
+  {
+    "name": "diff value",
+    "target": "queries.schema.json#/definitions/DiffChange",
+    "value": {
+      "path": "/name",
+      "kind": "change",
+      "before": {
+        "inner": [
+          false,
+          null,
+          3
+        ]
+      }
+    },
+    "valid": true
+  },
+  {
+    "name": "diff bad path",
+    "target": "queries.schema.json#/definitions/DiffChange",
+    "value": {
+      "path": null,
+      "kind": "change"
+    },
+    "valid": false,
+    "dtoRejects": true
+  },
+  {
+    "name": "diff unknown field",
+    "target": "queries.schema.json#/definitions/DiffChange",
+    "value": {
+      "path": "/name",
+      "kind": "change",
+      "befor": 4
+    },
+    "valid": false,
+    "dtoRejects": true
+  },
+  {
+    "name": "original fingerprint missing",
+    "target": "queries.schema.json#/definitions/DiffPreview",
+    "value": {
+      "previewId": "p",
+      "targetId": "t",
+      "targetPathDisplay": "sample",
+      "generatedFingerprint": "f",
+      "expiresAt": "2026-12-25T00:00:00Z",
+      "changes": [],
+      "risks": [],
+      "backupPlan": {
+        "required": false,
+        "locationDisplay": "sample"
+      }
+    },
+    "valid": true
+  },
+  {
+    "name": "original fingerprint null",
+    "target": "queries.schema.json#/definitions/DiffPreview",
+    "value": {
+      "previewId": "p",
+      "targetId": "t",
+      "targetPathDisplay": "sample",
+      "generatedFingerprint": "f",
+      "expiresAt": "2026-12-25T00:00:00Z",
+      "changes": [],
+      "risks": [],
+      "backupPlan": {
+        "required": false,
+        "locationDisplay": "sample"
+      },
+      "originalFingerprint": null
+    },
+    "valid": true
+  },
+  {
+    "name": "original fingerprint value",
+    "target": "queries.schema.json#/definitions/DiffPreview",
+    "value": {
+      "previewId": "p",
+      "targetId": "t",
+      "targetPathDisplay": "sample",
+      "generatedFingerprint": "f",
+      "expiresAt": "2026-12-25T00:00:00Z",
+      "changes": [],
+      "risks": [],
+      "backupPlan": {
+        "required": false,
+        "locationDisplay": "sample"
+      },
+      "originalFingerprint": "f0"
+    },
+    "valid": true
+  },
+  {
+    "name": "original fingerprint invalid type",
+    "target": "queries.schema.json#/definitions/DiffPreview",
+    "value": {
+      "previewId": "p",
+      "targetId": "t",
+      "targetPathDisplay": "sample",
+      "generatedFingerprint": "f",
+      "expiresAt": "2026-12-25T00:00:00Z",
+      "changes": [],
+      "risks": [],
+      "backupPlan": {
+        "required": false,
+        "locationDisplay": "sample"
+      },
+      "originalFingerprint": 17
+    },
+    "valid": false,
+    "dtoRejects": true
+  },
+  {
+    "name": "OperationGetRequest valid",
+    "target": "operations.schema.json#/definitions/OperationGetRequest",
+    "valid": true,
+    "value": {
+      "operationId": "op-1"
+    }
+  },
+  {
+    "name": "OperationGetRequest empty id",
+    "target": "operations.schema.json#/definitions/OperationGetRequest",
+    "valid": false,
+    "value": {
+      "operationId": ""
+    }
+  },
+  {
+    "name": "OperationGetRequest null id",
+    "target": "operations.schema.json#/definitions/OperationGetRequest",
+    "valid": false,
+    "value": {
+      "operationId": null
+    },
+    "dtoRejects": true
+  },
+  {
+    "name": "OperationGetRequest unknown property",
+    "target": "operations.schema.json#/definitions/OperationGetRequest",
+    "valid": false,
+    "value": {
+      "operationId": "op-1",
+      "extra": true
+    }
+  },
+  {
+    "name": "OperationGetRequest missing id",
+    "target": "operations.schema.json#/definitions/OperationGetRequest",
+    "valid": false,
+    "value": {}
+  },
+  {
+    "name": "OperationCancelRequest valid",
+    "target": "operations.schema.json#/definitions/OperationCancelRequest",
+    "valid": true,
+    "value": {
+      "operationId": "op-1"
+    }
+  },
+  {
+    "name": "OperationCancelRequest empty id",
+    "target": "operations.schema.json#/definitions/OperationCancelRequest",
+    "valid": false,
+    "value": {
+      "operationId": ""
+    }
+  },
+  {
+    "name": "OperationCancelRequest null id",
+    "target": "operations.schema.json#/definitions/OperationCancelRequest",
+    "valid": false,
+    "value": {
+      "operationId": null
+    }
+  },
+  {
+    "name": "OperationCancelRequest unknown property",
+    "target": "operations.schema.json#/definitions/OperationCancelRequest",
+    "valid": false,
+    "value": {
+      "operationId": "op-1",
+      "extra": true
+    },
+    "dtoRejects": true
+  },
+  {
+    "name": "OperationCancelRequest missing id",
+    "target": "operations.schema.json#/definitions/OperationCancelRequest",
+    "valid": false,
+    "value": {}
+  },
+  {
+    "name": "get null result",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": true,
+    "value": {
+      "ok": true,
+      "data": null
+    }
+  },
+  {
+    "name": "get view",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": true,
+    "value": {
+      "ok": true,
+      "data": {
+        "id": "op-1",
+        "status": "running",
+        "sequence": 0,
+        "revision": 1
+      }
+    }
+  },
+  {
+    "name": "get error",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": true,
+    "value": {
+      "ok": false,
+      "error": {
+        "code": "OPERATION_NOT_FOUND",
+        "message": "absent",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "get missing data",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": false,
+    "value": {
+      "ok": true
+    }
+  },
+  {
+    "name": "get zero revision",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": {
+        "id": "op-1",
+        "status": "running",
+        "sequence": 0,
+        "revision": 0
+      }
+    }
+  },
+  {
+    "name": "get unknown nested field",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": {
+        "id": "op-1",
+        "status": "running",
+        "sequence": 0,
+        "revision": 1,
+        "extra": null
+      }
+    },
+    "dtoRejects": true
+  },
+  {
+    "name": "get mixed result",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": null,
+      "error": {
+        "code": "OPERATION_NOT_FOUND",
+        "message": "absent",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "get non-nullable error subject",
+    "target": "operations.schema.json#/definitions/OperationGetResponse",
+    "valid": false,
+    "value": {
+      "ok": false,
+      "error": {
+        "code": "OPERATION_NOT_FOUND",
+        "message": "absent",
+        "retryable": false,
+        "subject": null
+      }
+    },
+    "dtoRejects": true
+  },
+  {
+    "name": "cancel error",
+    "target": "operations.schema.json#/definitions/OperationCancelResponse",
+    "valid": true,
+    "value": {
+      "ok": false,
+      "error": {
+        "code": "OPERATION_NOT_FOUND",
+        "message": "absent",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "cancel null result",
+    "target": "operations.schema.json#/definitions/OperationCancelResponse",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": null
+    },
+    "dtoRejects": true
+  },
+  {
+    "name": "cancel unknown disposition",
+    "target": "operations.schema.json#/definitions/OperationCancelResponse",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": {
+        "operationId": "op-1",
+        "disposition": "bad"
+      }
+    }
+  },
+  {
+    "name": "cancel wrong branch",
+    "target": "operations.schema.json#/definitions/OperationCancelResponse",
+    "valid": false,
+    "value": {
+      "ok": false,
+      "data": null
+    }
+  },
+  {
+    "name": "patch omission",
+    "target": "patch.schema.json",
+    "valid": true,
+    "value": {},
+    "original": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    },
+    "expected": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    }
+  },
+  {
+    "name": "patch explicit null",
+    "target": "patch.schema.json",
+    "valid": true,
+    "value": {
+      "label": null
+    },
+    "original": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    },
+    "expected": {
+      "label": null,
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    }
+  },
+  {
+    "name": "patch concrete replacement",
+    "target": "patch.schema.json",
+    "valid": true,
+    "value": {
+      "label": "new",
+      "tags": [
+        "a"
+      ],
+      "metadata": {
+        "source": "local"
+      }
+    },
+    "original": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    },
+    "expected": {
+      "label": "new",
+      "tags": [
+        "a"
+      ],
+      "metadata": {
+        "source": "local"
+      }
+    }
+  },
+  {
+    "name": "patch explicit empty string",
+    "target": "patch.schema.json",
+    "valid": true,
+    "value": {
+      "label": ""
+    },
+    "original": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    },
+    "expected": {
+      "label": "",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    }
+  },
+  {
+    "name": "patch explicit empty array",
+    "target": "patch.schema.json",
+    "valid": true,
+    "value": {
+      "tags": []
+    },
+    "original": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    },
+    "expected": {
+      "label": "old",
+      "tags": [],
+      "metadata": {
+        "source": "keep"
+      }
+    }
+  },
+  {
+    "name": "patch explicit empty object",
+    "target": "patch.schema.json",
+    "valid": true,
+    "value": {
+      "metadata": {}
+    },
+    "original": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {
+        "source": "keep"
+      }
+    },
+    "expected": {
+      "label": "old",
+      "tags": [
+        "keep"
+      ],
+      "metadata": {}
+    }
+  },
+  {
+    "name": "patch non-string label",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "label": false
+    }
+  },
+  {
+    "name": "patch null tags",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "tags": null
+    }
+  },
+  {
+    "name": "patch invalid array item",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "tags": [
+        5
+      ]
+    }
+  },
+  {
+    "name": "patch null metadata",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "metadata": null
+    }
+  },
+  {
+    "name": "patch array metadata",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "metadata": []
+    }
+  },
+  {
+    "name": "patch unknown field",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "unknown": 0
+    }
+  },
+  {
+    "name": "patch unknown nested field",
+    "target": "patch.schema.json",
+    "valid": false,
+    "value": {
+      "metadata": {
+        "unknown": "x"
+      }
+    }
+  }
+]

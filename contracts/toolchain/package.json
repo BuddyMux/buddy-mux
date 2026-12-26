@@ -1,0 +1,15 @@
+{
+  "name": "@buddymux/contract-toolchain",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc --noEmit -p validators && node validators/check.ts",
+    "test:generated": "node validators/generated.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.0",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "typescript": "5.9.3"
+  }
+}

@@ -47,7 +47,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -105,7 +105,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -164,7 +164,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -222,7 +222,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -280,7 +280,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -338,7 +338,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -397,7 +397,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -456,7 +456,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -514,7 +514,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -573,7 +573,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -632,7 +632,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"
@@ -690,7 +690,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1, "maximum": 9007199254740991
         },
         "operationId": {
           "$ref": "common.schema.json#/definitions/Id"

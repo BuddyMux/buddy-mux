@@ -7,7 +7,7 @@
   "definitions": {
     "Id": { "type": "string", "minLength": 1 },
     "IsoDateTime": { "type": "string", "format": "date-time" },
-    "Revision": { "type": "integer", "minimum": 1 },
+    "Revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
     "OperationStatus": {
       "type": "string",
       "enum": ["queued", "running", "cancelling", "succeeded", "failed", "cancelled", "needs_reconciliation"]
@@ -160,7 +160,7 @@
         "occurredAt": { "$ref": "#/definitions/IsoDateTime" },
         "subject": { "$ref": "#/definitions/EventSubject" },
         "subjectRevision": { "$ref": "#/definitions/Revision" },
-        "sequence": { "type": "integer", "minimum": 1 },
+        "sequence": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "operationId": { "$ref": "#/definitions/Id" },
         "eventType": { "type": "string", "minLength": 1 },
         "payload": { "type": "object" }

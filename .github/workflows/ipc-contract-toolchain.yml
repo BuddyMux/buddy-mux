@@ -1,0 +1,44 @@
+name: IPC contract toolchain
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "contracts/toolchain/**"
+      - "contracts/v1/**"
+      - "docs/engineering/IPC-*.md"
+      - "docs/blueprint/v3/05-api-ipc-contracts.md"
+      - "docs/blueprint/v3/adr/ADR-009-*.md"
+      - "scripts/check-ipc-dto-coverage.mjs"
+      - "scripts/check-contract-schemas.mjs"
+      - "scripts/check-operation-error-contract.mjs"
+      - "rust-toolchain.toml"
+      - ".github/workflows/ipc-contract-toolchain.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+          cache-dependency-path: contracts/toolchain/package-lock.json
+      - name: Check command coverage and existing contract rules
+        run: |
+          node scripts/check-ipc-dto-coverage.mjs --check-generation operations.get operations.cancel
+          node scripts/check-contract-schemas.mjs
+          node scripts/check-operation-error-contract.mjs
+      - name: Install locked validation dependencies
+        run: npm --prefix contracts/toolchain ci --ignore-scripts --no-audit --no-fund
+      - name: Verify generation policy and reproducibility
+        run: node --test contracts/toolchain/test-generator.mjs
+      - name: Verify runtime agreement and generated DTO round trips
+        run: |
+          npm --prefix contracts/toolchain test
+          npm --prefix contracts/toolchain run test:generated

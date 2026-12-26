@@ -43,11 +43,11 @@
         },
         "credentialCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "modelCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "lastCheckedAt": {
           "$ref": "common.schema.json#/definitions/IsoDateTime"
@@ -101,7 +101,7 @@
         },
         "discoveredModelCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "lastTestedAt": {
           "$ref": "common.schema.json#/definitions/IsoDateTime"
@@ -123,19 +123,19 @@
       "properties": {
         "discoveredCredentials": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "verifiedCredentials": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "untestedCredentials": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "deniedCredentials": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         }
       }
     },
@@ -269,7 +269,9 @@
           "type": "boolean"
         },
         "sortOrder": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "clientModelIdOverride": {
           "type": "string"
@@ -328,11 +330,11 @@
         },
         "providerModelCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "usableCredentialCount": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         },
         "routeReadiness": {
           "type": "string",
@@ -381,7 +383,9 @@
           "type": "string"
         },
         "priority": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "enabled": {
           "type": "boolean"
@@ -787,7 +791,7 @@
         },
         "sequence": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0, "maximum": 9007199254740991
         }
       }
     },
@@ -1091,7 +1095,7 @@
           "properties": {
             "value": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1, "maximum": 9007199254740991
             },
             "provenance": {
               "type": "string",
@@ -1129,7 +1133,7 @@
           "properties": {
             "value": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1, "maximum": 9007199254740991
             },
             "provenance": {
               "type": "string",
