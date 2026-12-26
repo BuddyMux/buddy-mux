@@ -57,7 +57,7 @@ The `OperationStatus` enum remains an internal Domain type. The Tauri layer defi
 - **Partial:** `operations.get` and `operations.cancel` are wired; `operations.list`, pagination/filter, `getResult`, Operation UI, polling and event subscriptions are absent.
 - **Not implemented:** cancellation is modeled and acknowledged, but there is no background executor consuming cancellation requests or driving normal work to completion.
 - **Not implemented:** the Blueprint-wide Source/Credential/Model/Route/Gateway/Client/Activity domain and IPC workflows.
-- **Decision pending:** event replay, cross-process delivery and retention; exact general mutation idempotency matrix; ADR-009 schema/tool selection remains Deferred. Numeric SafeJsonValue bounds remain deferred as recorded in the contract decisions/preflight.
+- **Decision pending:** event replay, cross-process delivery and retention; exact general mutation idempotency matrix. Numeric SafeJsonValue bounds remain deferred as recorded in the contract decisions/preflight.
 
 ## Tests
 

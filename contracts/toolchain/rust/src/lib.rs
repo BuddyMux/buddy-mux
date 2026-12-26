@@ -1,0 +1,151 @@
+use jsonschema::{Draft, Registry, Validator};
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, fs, path::PathBuf};
+
+/// Compile all named roots and definitions in the local Draft-07 schema directories.
+/// Malformed contract sources fail the toolchain check immediately.
+pub fn compile_contracts(sources: &[PathBuf]) -> BTreeMap<String, Validator> {
+    let mut registry = Registry::new();
+    let mut targets = BTreeMap::new();
+    for dir in sources {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if !name.ends_with(".schema.json") {
+                continue;
+            }
+            let schema: Value = serde_json::from_slice(&fs::read(path.as_path()).unwrap()).unwrap();
+            assert_eq!(schema["$schema"], "http://json-schema.org/draft-07/schema#");
+            let id = schema["$id"].as_str().unwrap().to_owned();
+            let mut suffixes = vec![String::new()];
+            if let Some(defs) = schema["definitions"].as_object() {
+                suffixes.extend(defs.keys().map(|key| format!("#/definitions/{key}")));
+            }
+            for suffix in suffixes {
+                assert!(targets
+                    .insert(format!("{name}{suffix}"), format!("{id}{suffix}"))
+                    .is_none());
+            }
+            registry = registry.add(id, schema).unwrap();
+        }
+    }
+
+    let registry = registry.prepare().unwrap();
+    targets
+        .into_iter()
+        .map(|(target, uri)| {
+            let validator = jsonschema::options()
+                .with_draft(Draft::Draft7)
+                .with_registry(&registry)
+                .should_validate_formats(true)
+                .build(&json!({"$ref": uri}))
+                .unwrap();
+            (target, validator)
+        })
+        .collect()
+}
+
+#[cfg(all(feature = "generated", test))]
+#[allow(dead_code)]
+mod generated {
+    include!(env!("CONTRACTS_RS"));
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+    use serde_json::Value;
+    use std::path::Path;
+
+    #[derive(Deserialize)]
+    struct Vector {
+        name: String,
+        target: String,
+        valid: bool,
+        value: Value,
+        #[serde(default, rename = "dtoRejects")]
+        dto_rejects: bool,
+        original: Option<serde_json::Map<String, Value>>,
+        expected: Option<serde_json::Map<String, Value>>,
+    }
+
+    fn vectors() -> Vec<Vector> {
+        serde_json::from_str(include_str!("../../vectors/runtime.json")).unwrap()
+    }
+
+    #[test]
+    fn shared_contract_vectors() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let sources = [base.join("../v1"), base.join("fixtures")];
+        let validators = super::compile_contracts(&sources);
+        let cases = vectors();
+        for case in &cases {
+            assert_eq!(
+                validators[&case.target].is_valid(&case.value),
+                case.valid,
+                "{}",
+                case.name
+            );
+            if case.dto_rejects {
+                assert!(!case.valid, "{}", case.name);
+            }
+            if case.valid && case.target == "patch.schema.json" {
+                let mut applied = case.original.clone().expect("patch baseline");
+                applied.extend(case.value.as_object().unwrap().clone());
+                assert_eq!(Some(applied), case.expected, "{}", case.name);
+            }
+        }
+        println!(
+            "jsonschema: {} vectors, {} compiled schema targets",
+            cases.len(),
+            validators.len()
+        );
+    }
+
+    #[cfg(feature = "generated")]
+    #[test]
+    fn generated_dtos_preserve_wire_shape() {
+        fn check_dto<T: serde::de::DeserializeOwned + serde::Serialize>(case: &Vector) {
+            let parsed = serde_json::from_value::<T>(case.value.clone());
+            if case.dto_rejects {
+                assert!(!case.valid && parsed.is_err(), "{}", case.name);
+                return;
+            }
+            let parsed = parsed.unwrap();
+            assert_eq!(
+                serde_json::to_value(parsed).unwrap(),
+                case.value,
+                "{}",
+                case.name
+            );
+        }
+        use super::generated::*;
+        let mut count = 0;
+        let mut rejected = 0;
+        for case in vectors().into_iter().filter(|v| v.valid || v.dto_rejects) {
+            match case.target.as_str() {
+                "operations.schema.json#/definitions/OperationGetRequest" => {
+                    check_dto::<OperationGetRequest>(&case)
+                }
+                "operations.schema.json#/definitions/OperationGetResponse" => {
+                    check_dto::<OperationGetResponse>(&case)
+                }
+                "operations.schema.json#/definitions/OperationCancelRequest" => {
+                    check_dto::<OperationCancelRequest>(&case)
+                }
+                "operations.schema.json#/definitions/OperationCancelResponse" => {
+                    check_dto::<OperationCancelResponse>(&case)
+                }
+                "queries.schema.json#/definitions/DiffChange" => check_dto::<DiffChange>(&case),
+                "queries.schema.json#/definitions/DiffPreview" => check_dto::<DiffPreview>(&case),
+                _ => continue,
+            }
+            if case.valid {
+                count += 1;
+            } else {
+                rejected += 1;
+            }
+        }
+        println!("Rust: {count} generated DTO round trips, {rejected} structural rejections");
+    }
+}

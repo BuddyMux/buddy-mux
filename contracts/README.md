@@ -11,7 +11,7 @@ The production contract source lives under `contracts/v1/`. Versioned JSON Schem
 
 ## Source and tooling policy
 
-ADR-009's schema/toolchain selection remains Deferred. The isolated `spikes/adr-009/` experiment is evidence, not an adopted production dependency policy. Before generating bindings, the implementation PR must record the selected supported JSON Schema subset, runtime validation requirements, generated-code reproducibility, dependency/lockfile policy and CI checks.
+Run the [contract toolchain](toolchain/GENERATOR.md) to check the approved subset, compile both bindings and compare the generated snapshots. The [ADR decision](../docs/blueprint/v3/adr/ADR-009-ipc-operations-and-event-consistency.md) sets the release gate.
 
 Generated DTOs are transport representations only. They do not replace runtime schema validation for constraints that the Rust generator cannot encode in Serde types.
 

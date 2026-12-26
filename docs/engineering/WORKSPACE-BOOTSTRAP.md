@@ -56,7 +56,7 @@ The UI is built and type-checked independently of product feature work.
 
 ## Deliberately deferred
 
-- Production-wide generated DTOs and runtime validation: ADR-009 tool selection remains Deferred; current JSON Schemas and the Operation slice do not amount to full contract adoption.
+- Production-wide generated DTOs and runtime validation: the ADR-009 toolchain has conformance coverage, with product adoption gated by Blueprint 05 §18; current JSON Schemas and the Operation slice do not amount to full contract adoption.
 - SQLite, migrations, secret storage, HTTP/Gateway runtime, Provider Drivers and Client Adapters.
 - Operation worker/executor, `operations.list` / `getResult`, event delivery/subscription and UI event consumers.
 - UI routing, state management, component systems and product screens.

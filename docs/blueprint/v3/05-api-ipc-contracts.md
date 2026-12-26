@@ -578,6 +578,6 @@ The following remain explicitly unresolved:
 - **C-08 numeric bounds:** candidate SafeJsonValue resource limits are not accepted; approve them only after representative payload and resource-budget evidence.
 - **C-02 delivery:** durable replay, cross-process delivery, failure handling and retention/replay windows are separate decisions; atomic state/sequence/outbox commit is not delivery.
 - **Source purge/retention:** archive is the supported lifecycle action in this scope; permanent purge and retention duration remain Deferred.
-- **ADR-009 tooling:** generation/validation tool selection remains Deferred; the representative Spike is evidence only.
+- **ADR-009 tooling:** the versioned toolchain decision is recorded in [ADR-009](adr/ADR-009-ipc-operations-and-event-consistency.md). Production DTO release still requires the field-completeness gate above.
 
 These unresolved items are gates, not hidden defaults. They must be carried into the engineering inventory and the production contract implementation plan.

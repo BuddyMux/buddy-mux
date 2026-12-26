@@ -9,7 +9,7 @@
 
 Blueprint 05 and ADR-009 contain the accepted cross-cutting C-01–C-10 directions, with explicitly unresolved sub-decisions still marked Pending/Deferred. Blueprint 05 now states the mutation, patch/null, pagination and Gateway-boundary rules, but it does not make the per-command field matrix complete. `contracts/v1/` has common, query, event and Operation schemas, and the checker covers structural/cross-file references plus the Operation error mapping. This is an incremental contract foundation, not a complete executable IPC contract: only Operation get/cancel have command DTO schemas and handlers; most Blueprint commands, field-complete request/response pairs, pagination/filter contracts and all runtime event delivery remain absent.
 
-PR #30 adds capability-enrichment queries, settings and DTO shapes to Blueprint 05 and `queries.schema.json`; it does **not** implement external lookup, caching, persistence, Provider ingestion or handlers. The ADR-009 tool selection remains Deferred, production-wide Rust/TypeScript DTO generation is absent, and current UI Operation types are manually maintained with schema consistency tests.
+PR #30 adds capability-enrichment queries, settings and DTO shapes to Blueprint 05 and `queries.schema.json`; it does **not** implement external lookup, caching, persistence, Provider ingestion or handlers. The ADR-009 toolchain generates conformance fixtures for the two complete commands. The current UI uses hand-maintained Operation types with schema consistency tests. Blueprint 05 §18 governs production adoption.
 
 The command-by-command C-07 mutation matrix is recorded in [IPC-COMMAND-MUTATION-MATRIX.md](IPC-COMMAND-MUTATION-MATRIX.md). It classifies all 76 Desktop IPC commands named in Blueprint 05, separates normative contract decisions from command-specific Pending items, runtime coverage and missing DTO/schema coverage, and leaves idempotency-key scope/storage/retention, C-04, C-08 numeric bounds, Source purge/retention and ADR-009 tooling unchanged.
 
@@ -213,7 +213,7 @@ These decisions are normative in the Blueprint/ADR; this document records eviden
 5. Implement Operation list/result and a worker/execution path only when the executor lifecycle and persistence requirements are defined.
 6. Add event delivery/subscription and UI recovery only after delivery topology, replay/retention and failure behavior are decided. Existing persisted outbox is not a publisher.
 7. Complete AppError mapping and evidence-based SafeJsonValue runtime bounds; do not promote candidate limits to accepted values without review.
-8. Decide ADR-009 schema/tooling and production-wide generation/runtime validation strategy; until then, do not claim generated DTOs or full boundary validation.
+8. Run the ADR-009 toolchain checks for schema changes. Track production adoption separately against Blueprint 05 §18.
 9. Expand security and contract conformance tests to the runtime surface as it is added.
 
 `contracts/v1/` is the existing production schema directory. Keep the ADR-009 representative Spike isolated under `contracts/spikes/adr-009/`; it is not the production schema source.

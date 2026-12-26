@@ -28,7 +28,7 @@ Status words distinguish code from contract work: **Implemented** means the name
 | #29 Vue adapter | **Partial — implemented** | Typed adapter and tests wrap get/cancel. No Operation screen, polling or event subscription. |
 | #30 capability enrichment | **Decision + contract/schema implemented; runtime not implemented** | ADR-012, Blueprint 05 and capability query/settings DTOs define the behavior. No external lookup/cache, Provider ingestion integration, persistence, settings handlers or capability editing runtime exists. |
 
-Also implemented on the current baseline: `contracts/v1/` has common, query, event and Operation schemas; locked Cargo/pnpm lockfiles are present. Production-wide DTO generation and runtime validation at both IPC boundaries are **not implemented**; ADR-009 tool choice remains **Deferred**.
+Also implemented on the current baseline: `contracts/v1/` has common, query, event and Operation schemas; locked Cargo/pnpm lockfiles are present. Production-wide DTO generation and runtime validation at both IPC boundaries are **not implemented**; the ADR-009 toolchain has conformance coverage, with product adoption gated by Blueprint 05 §18.
 
 The old audit prompt remains in `docs/migration/archive/` solely as historical evidence, not a current task instruction.
 
@@ -48,9 +48,9 @@ The old audit prompt remains in `docs/migration/archive/` solely as historical e
 - Operation get/cancel has schemas and a Rust command implementation. Capability query shapes/settings are schema-only; most Blueprint commands, mutation DTOs and handlers do not exist.
 - Event envelope and event payload schema definitions exist, but there is no production event publisher/subscriber or UI event consumer. The Operation outbox stores records but does not deliver/replay them.
 - Blueprint 05 / ADR-009 now define the cross-cutting distinction between expectedRevision, idempotencyKey and operationId, plus omitted/null/empty patch semantics and cursor invariants. The exact per-command revision/idempotency matrix, pagination/filter fields, several required/optional/null rules, complete error mapping and runtime validation remain open. See [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md).
-- Do not claim generated Rust/TypeScript DTOs: the current UI Operation types are hand-maintained and checked against the JSON Schema by tests. ADR-009 tool selection remains Deferred; the isolated spike remains evidence only.
+- Run the [ADR-009 conformance checks](../../contracts/toolchain/GENERATOR.md) when the schemas change. The desktop adapter still uses hand-maintained Operation types.
 
-Production-wide contract adoption is not a single completed gate. Keep each area classified independently and implement only after its normative contract is complete; do not block the already implemented Operation slice on unrelated Source/Credential/Gateway contracts. The normative closure does not authorize production DTO generation: ADR-009 tooling remains Deferred, and each command still needs a field-complete request/response/error matrix before generation.
+Production-wide contract adoption is not a single completed gate. Keep each area classified independently and implement only after its normative contract is complete; do not block the already implemented Operation slice on unrelated Source/Credential/Gateway contracts. Blueprint 05 §18 requires field-complete request, response and error mappings before production-wide generation.
 
 ### Slice C — Domain, Application and persistence
 
