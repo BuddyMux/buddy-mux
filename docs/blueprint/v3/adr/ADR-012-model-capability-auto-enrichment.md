@@ -99,4 +99,6 @@ BuddyMux 需要主动补足这部分元数据：当 Provider 未提供能力信�
 5. 用户撤销一个字段的手工覆盖后，该字段恢复按 Provider 声明和外部资料计算。
 6. `model_kind` 为单选；输入/输出模态独立；任务与特性分别表达。
 7. UnifiedModel 不将不同 ProviderModel 的能力取并集；Route Candidate 投影其 ProviderModel 的有效能力。
-8. 自动补全不触发推理请求、不改变 Credential Access / 调用验证状态，也不单独使路由 Ready 或 blocked。\n9. 用户可全局或按 Source 禁用外部查询；禁用后不再发送模型标识，且不影响 Provider 声明和用户编辑。\n10. 外部查询仅发送规范化模型标识至配置的 HTTPS 资料源；不发送凭证、端点、Prompt/Response 或安装标识，且具备超时和失败降级行为。
+8. 自动补全不触发推理请求、不改变 Credential Access / 调用验证状态，也不单独使路由 Ready 或 blocked。
+9. 用户可全局或按 Source 禁用外部查询；禁用后不再发送模型标识，且不影响 Provider 声明和用户编辑。
+10. 外部查询仅发送规范化模型标识至配置的 HTTPS 资料源；不发送凭证、端点、Prompt/Response 或安装标识，且具备超时和失败降级行为。
