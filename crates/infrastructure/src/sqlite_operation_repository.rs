@@ -408,10 +408,13 @@ impl OperationRepository for SqliteOperationRepository {
 mod tests {
     use super::SqliteOperationRepository;
     use buddymux_domain::{EntityId, Operation, OperationStatus, Revision};
-    use buddymux_ports::{EventDraft, OperationRepository};
+    use buddymux_ports::{
+        EventDraft, OperationRepository, OperationStoreError, StoredOperation, StoredOperationEvent,
+    };
     use std::{
         fs,
         path::PathBuf,
+        process::{self, Command},
         time::{SystemTime, UNIX_EPOCH},
     };
     fn path(label: &str) -> PathBuf {
@@ -433,34 +436,203 @@ mod tests {
         let _ = fs::remove_file(path.with_extension("db-wal"));
         let _ = fs::remove_file(path.with_extension("db-shm"));
     }
-    #[test]
-    fn transaction_reopen_and_backup_restore_preserve_state_sequence_and_outbox() {
-        let db = path("source");
-        let backup = path("backup");
-        let restored = path("restored");
-        let id = EntityId::new("operation-sqlite").unwrap();
-        {
-            let repo = SqliteOperationRepository::new(&db);
-            repo.create(Operation::queued(id.clone())).unwrap();
-            let mut next = Operation::queued(id.clone());
-            next.start().unwrap();
-            let (stored, event) = repo
-                .commit_transition(&id, Revision::initial(), next, event("evt-1"))
-                .unwrap();
-            assert_eq!(stored.last_sequence, 1);
-            assert_eq!(event.sequence, 1);
-            repo.backup_to(&backup).unwrap();
+    struct SqliteFixture(PathBuf);
+
+    impl SqliteFixture {
+        fn new(label: &str) -> Self {
+            let directory = path(label).with_extension("");
+            fs::create_dir(&directory).unwrap();
+            Self(directory)
         }
+    }
+
+    impl Drop for SqliteFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn start_operation(
+        repo: &SqliteOperationRepository,
+        id: &EntityId,
+        event_id: &str,
+    ) -> (StoredOperation, StoredOperationEvent) {
+        let mut next = Operation::queued(id.clone());
+        next.start().unwrap();
+        repo.commit_transition(id, Revision::initial(), next, event(event_id))
+            .unwrap()
+    }
+
+    #[test]
+    fn online_backup_includes_uncheckpointed_wal_and_restore_preserves_previous_target() {
+        let fixture = SqliteFixture::new("wal-backup");
+        let db = fixture.0.join("source.db");
+        let backup = fixture.0.join("backup.db");
+        let main_only = fixture.0.join("main-only.db");
+        let restored = fixture.0.join("restored.db");
+        let id = EntityId::new("operation-sqlite").unwrap();
+        let previous_id = EntityId::new("operation-previous").unwrap();
+        let repo = SqliteOperationRepository::new(&db);
+        let baseline = repo.create(Operation::queued(id.clone())).unwrap();
+        {
+            let guard = repo.conn().unwrap();
+            let conn = guard.as_ref().unwrap();
+            conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+            let busy: i64 = conn
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(busy, 0);
+        }
+        let (committed, committed_event) = start_operation(&repo, &id, "evt-wal");
+        fs::copy(&db, &main_only).unwrap();
+        let main_only_repo = SqliteOperationRepository::new(main_only);
+        assert_eq!(main_only_repo.get(&id).unwrap(), Some(baseline));
+        assert!(main_only_repo.outbox_snapshot().unwrap().is_empty());
+        drop(main_only_repo);
+
+        repo.backup_to(&backup).unwrap();
+        let previous = {
+            let target = SqliteOperationRepository::new(&restored);
+            target
+                .create(Operation::queued(previous_id.clone()))
+                .unwrap();
+            start_operation(&target, &previous_id, "evt-previous")
+        };
         SqliteOperationRepository::restore_from(&backup, &restored).unwrap();
-        let repo = SqliteOperationRepository::new(&restored);
-        let recovered = repo.get(&id).unwrap().unwrap();
-        assert_eq!(recovered.operation.status(), OperationStatus::Running);
-        assert_eq!(recovered.last_sequence, 1);
-        assert_eq!(repo.outbox_snapshot().unwrap().len(), 1);
+        let recovered = SqliteOperationRepository::new(&restored);
+        assert_eq!(recovered.get(&id).unwrap(), Some(committed));
+        assert_eq!(recovered.outbox_snapshot().unwrap(), vec![committed_event]);
+        assert_eq!(recovered.get(&previous_id).unwrap(), None);
+
+        let rollback = SqliteOperationRepository::new(restored.with_extension("pre-restore"));
+        assert_eq!(rollback.get(&previous_id).unwrap(), Some(previous.0));
+        assert_eq!(rollback.outbox_snapshot().unwrap(), vec![previous.1]);
+        assert_eq!(rollback.get(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn outbox_insert_failure_rolls_back_status_revision_and_sequence() {
+        let fixture = SqliteFixture::new("outbox-rollback");
+        let db = fixture.0.join("operations.db");
+        let id = EntityId::new("operation-rollback").unwrap();
+        let repo = SqliteOperationRepository::new(&db);
+        repo.create(Operation::queued(id.clone())).unwrap();
+        let (before, first_event) = start_operation(&repo, &id, "evt-existing");
+        let revision = before.operation.revision();
+        let mut next = before.operation.clone();
+        next.complete_successfully().unwrap();
+        assert!(matches!(
+            repo.commit_transition(&id, revision, next.clone(), event("evt-existing")),
+            Err(OperationStoreError::Persistence(message))
+                if message.contains("operation_outbox.event_id")
+        ));
         drop(repo);
-        cleanup(db);
-        cleanup(backup);
-        cleanup(restored);
+
+        let reopened = SqliteOperationRepository::new(&db);
+        assert_eq!(reopened.get(&id).unwrap(), Some(before));
+        assert_eq!(
+            reopened.outbox_snapshot().unwrap(),
+            vec![first_event.clone()]
+        );
+        let (retried, second_event) = reopened
+            .commit_transition(&id, revision, next.clone(), event("evt-retry"))
+            .unwrap();
+        assert_eq!(retried.operation, next);
+        assert_eq!(retried.last_sequence, 2);
+        assert_eq!(second_event.sequence, 2);
+        assert_eq!(
+            reopened.outbox_snapshot().unwrap(),
+            vec![first_event, second_event]
+        );
+    }
+
+    #[test]
+    fn committed_operation_and_outbox_survive_process_restart() {
+        let fixture = SqliteFixture::new("process-restart");
+        let db = fixture.0.join("operations.db");
+        for phase in ["write", "recover"] {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "sqlite_operation_repository::tests::operation_restart_process",
+                    "--ignored",
+                ])
+                .env("BUDDYMUX_TEST_SQLITE_RESTART", phase)
+                .env("BUDDYMUX_TEST_SQLITE_FIXTURE", &fixture.0)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{phase} child failed: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if phase == "write" {
+                assert!(fs::metadata(db.with_extension("db-wal")).unwrap().len() > 32);
+            }
+        }
+        let reopened = SqliteOperationRepository::new(&db);
+        let id = EntityId::new("operation-restart").unwrap();
+        let stored = reopened.get(&id).unwrap().unwrap();
+        assert_eq!(stored.operation.status(), OperationStatus::Succeeded);
+        assert_eq!(stored.operation.revision().get(), 3);
+        assert_eq!(stored.last_sequence, 2);
+        let events = reopened.outbox_snapshot().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1].event_id, "evt-recovered");
+        assert_eq!(events[1].subject_id, id);
+        assert_eq!(events[1].subject_revision, stored.operation.revision());
+        assert_eq!(events[1].sequence, stored.last_sequence);
+    }
+
+    #[test]
+    #[ignore = "invoked by committed_operation_and_outbox_survive_process_restart"]
+    fn operation_restart_process() {
+        let Ok(phase) = std::env::var("BUDDYMUX_TEST_SQLITE_RESTART") else {
+            return;
+        };
+        let fixture = PathBuf::from(std::env::var_os("BUDDYMUX_TEST_SQLITE_FIXTURE").unwrap());
+        assert_eq!(fixture.parent(), Some(std::env::temp_dir().as_path()));
+        assert!(
+            fixture
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("buddymux-process-restart-")
+        );
+        let repo = SqliteOperationRepository::new(fixture.join("operations.db"));
+        let id = EntityId::new("operation-restart").unwrap();
+        match phase.as_str() {
+            "write" => {
+                repo.create(Operation::queued(id.clone())).unwrap();
+                start_operation(&repo, &id, "evt-before-exit");
+                process::exit(0);
+            }
+            "recover" => {
+                let recovered = repo.get(&id).unwrap().unwrap();
+                assert_eq!(recovered.operation.status(), OperationStatus::Running);
+                assert_eq!(recovered.operation.revision().get(), 2);
+                assert_eq!(recovered.last_sequence, 1);
+                let expected = event("evt-before-exit");
+                assert_eq!(
+                    repo.outbox_snapshot().unwrap(),
+                    vec![StoredOperationEvent {
+                        event_id: expected.event_id,
+                        subject_id: id.clone(),
+                        subject_revision: recovered.operation.revision(),
+                        sequence: 1,
+                        event_type: expected.event_type.into(),
+                        occurred_at: expected.occurred_at,
+                    }]
+                );
+                let revision = recovered.operation.revision();
+                let mut next = recovered.operation;
+                next.complete_successfully().unwrap();
+                repo.commit_transition(&id, revision, next, event("evt-recovered"))
+                    .unwrap();
+            }
+            _ => panic!("unknown SQLite restart test phase"),
+        }
     }
     #[test]
     fn revision_conflict_does_not_change_operation_sequence_or_outbox() {
