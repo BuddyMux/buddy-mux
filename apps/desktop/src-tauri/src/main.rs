@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
+#[cfg(all(dev, debug_assertions, target_os = "macos"))]
+mod ipc_console_smoke;
 mod operations;
 use tauri::Manager;
 fn register_operations<R: tauri::Runtime>(
@@ -16,6 +18,10 @@ fn register_operations<R: tauri::Runtime>(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     register_operations(tauri::Builder::default())?
         .setup(|app| {
+            #[cfg(all(dev, debug_assertions, target_os = "macos"))]
+            if std::env::var_os("BUDDYMUX_IPC_CONSOLE_SMOKE").as_deref() == Some("1".as_ref()) {
+                return ipc_console_smoke::setup(app);
+            }
             let store_path = app.path().app_data_dir()?.join("buddymux.db");
             let runtime = buddymux_runtime::RuntimeAssembly::open(store_path);
             if !app.manage(runtime) {
