@@ -68,6 +68,17 @@ PR #6 的 ADR-009 Spike 已对一个代表性 IPC 事件契约完成 GitHub Acti
 
 所有跨 IPC 错误采用稳定机器码、可安全展示的文案、可重试标记、subject、correlation ID。错误 details 按错误码使用封闭 allowlist，不得接受任意 provider payload。确需动态表达的 Capability Evidence 使用专门的受限 JSON 类型；具体数值边界需基于真实 payload 与资源预算另行确定，超限拒绝而非截断。不得向 UI 透出 Rust Debug、完整 HTTP Header、Secret、完整 Prompt/Response 或未脱敏系统路径。
 
+### Mutation 与 Patch 语义
+
+- `expected_revision`、`idempotency_key` 与 `operation_id` 仍是独立概念。现有 revisioned aggregate 的更新必须校验其 expected revision；多聚合变更必须绑定每个受影响的 revision，或绑定全部 revision/fingerprint 的服务端 Preview/Confirmation Token。
+- Omitted、显式 `null`、显式空数组和显式空对象具有不同含义。除非命令另有声明，omitted 保留原值；null 只允许清除声明为 nullable 的字段；空数组/空对象是明确替换值而非 omission。
+- Capability override patch 只改变显式列出的字段；clear 命令只移除列出的用户覆盖，不能抹掉 Provider 声明或外部基础资料。空 fields 不代表 clear all。
+- 同一 idempotency key 的相同语义请求返回原结果，不同语义请求拒绝。各命令的 key scope、storage 和 retention 仍由逐命令矩阵决定，不由本 ADR 猜定。
+
+### 规范边界
+
+Blueprint 05 的逐命令字段、错误映射、分页 cursor 和 Gateway HTTP DTO 必须在生产 schema 生成前完成。本文不把代表性 Spike 的工具链升级为 Accepted，也不把原子 Outbox 提交解释为 replay、跨进程投递或 retention 保证。
+
 ## 后果与权衡
 
 - 需要为 Operation 与事件增加持久化/查询模型。

@@ -1,6 +1,8 @@
 # BuddyMux V3 — Application API & IPC Contracts
 
 > 本文定义应用边界与契约形状，不绑定具体 Tauri 命令命名宏、序列化库或 Rust crate。实际实现需生成/维护前后端共享类型，避免手工漂移。
+>
+> 本文第 14–18 节是对既有目录的规范补充：它们明确跨 IPC 通用语义并标记尚缺的逐命令字段。若旧章节中的简写与补充冲突，以明确标记的规则为准；标为 Pending 的内容不得由实现者自行补成产品语义。本文不是生产 DTO 已完整或运行时已实现的声明。
 
 ## 1. 契约设计原则
 
@@ -521,3 +523,61 @@ type FirstUseAuthorizationRef = {
 ### 13.6 能力证据、分页与归因
 
 Capability DTO 必须携带 provenance；模型能力从具体 Route Candidate 的证据投影，不得把多个 Provider 的能力取并集。分页 cursor 必须绑定筛选条件与稳定排序。事件顺序以 sequence / revision 为准，不以客户端接收顺序为准。Request Trace 的 `clientIdentity` 可为 `unknown`，除非有独立且已验证的客户端身份凭证。
+
+## 14. Cross-cutting mutation contract
+
+以下规则是所有后续 Command DTO 的规范基线；命令签名中的简写不得削弱这些规则。
+
+| Mutation class | expectedRevision | idempotencyKey | Operation / preview rule | Stable failure |
+|---|---|---|---|---|
+| Update existing revisioned aggregate | Required for every affected aggregate | Required when a transport retry could repeat a side effect | Synchronous result unless the command starts external I/O | `REVISION_CONFLICT` |
+| Create aggregate | Not required for the new object; required for any mutated parent/collection revision | Required when retry could create duplicate work | Return created view or `OperationRef` as specified by the command | `REVISION_CONFLICT` / validation code |
+| Multi-aggregate mutation | One expected revision per affected aggregate, or a server-issued Preview/Confirmation token bound to all revisions and fingerprints | Required for retryable side effects | Apply must revalidate every bound revision/fingerprint | `REVISION_CONFLICT` or `TARGET_CHANGED_SINCE_PREVIEW` |
+| Preview | Captures the revisions/fingerprints it returns | Not a substitute for concurrency protection | No mutation; returns a single-use or expiry-bound preview reference where applicable | Stable validation/conflict code |
+| Apply / Restore | Revalidates the preview token, every bound revision and target fingerprint | Required | Returns `OperationRef` for asynchronous work; no direct file overwrite without Preview/Confirm | `TARGET_CHANGED_SINCE_PREVIEW`, `REVISION_CONFLICT` |
+| `operations.cancel` | Operation identity is the target; cancellation is idempotent | The `operationId` is not an idempotency key | Returns only `CancelDisposition`; final state comes from Query/event | `OPERATION_NOT_FOUND` where existence is required |
+
+`expectedRevision`, `idempotencyKey` and `operationId` are independent fields. A retry with the same idempotency key and semantically identical request returns the original outcome; the same key with a different semantic request is rejected. Key scope, persistence and retention are implementation requirements that remain **Pending per command** until the matrix is reviewed; implementations must not silently invent a retention policy.
+
+For a command affecting multiple independent aggregates, one scalar revision is never sufficient. The request must enumerate all revisions or use a server-issued token whose payload binds them. Revalidation happens at Apply/commit time, not only when the preview is generated.
+
+## 15. Patch, null, omitted and clear semantics
+
+Unless a command explicitly says otherwise, patch objects use the following closed semantics:
+
+- **Omitted field:** leave the stored value unchanged; it is not permission to write a default.
+- **Explicit `null`:** clear a nullable field only where that field is declared nullable; otherwise reject validation. `null` is not the same as omission.
+- **Explicit empty array:** replace the collection with an empty collection where the field permits it; it is not omission.
+- **Explicit empty object:** replace the object with an empty object only where the field's schema permits an empty object; it is not a recursive no-op.
+- **Ordinary value:** replace the field after validation and revision checks.
+- **Capability override patch:** each named field is independently updated. A field value in `patch` creates/replaces that field's user override, including an explicit nullable value only if the field permits it.
+- **Capability override clear:** `clearCapabilityOverrides.fields` explicitly removes the listed user overrides; it does not clear the effective Provider or external value. An empty `fields` array is a no-op, not “clear all”.
+
+`CapabilityFieldView.value` is the effective value and its `manuallyOverridden` flag identifies an active user override. The source layers remain stored separately and are recomputed after a patch or clear according to ADR-012 priority. The exact field-level patch DTO, allowed nullable fields and unknown-field handling must be defined before production DTO generation; this is **Pending**, not an invitation to infer `Record<string, unknown>`.
+
+## 16. Pagination and cursor semantics
+
+Every list Query that supports pagination uses a request object containing `pageSize` and an opaque `cursor` rather than page-number arithmetic. The server applies a bounded default and maximum page size approved by the implementation contract. A cursor is bound to the complete filter, sort key and contract version; changing any of them invalidates the cursor. Ordering is deterministic and includes a unique ID tie-breaker. Responses return `items`, `nextCursor` (nullable) and the applied ordering metadata. Invalid, expired or mismatched cursors return a stable validation error; they must not silently restart from the first page.
+
+Concrete filter fields, page-size bounds, cursor encoding and expiry remain **Pending** for each surface. The rule above is normative; the numeric limits are not.
+
+## 17. Gateway HTTP boundary
+
+`GET /v1/models` and `POST /v1/chat/completions` are Gateway HTTP contracts, not Desktop IPC commands. They use the authentication, public model identity and streaming/error semantics defined by ADR-006. Gateway responses must not expose upstream Credential identifiers, Secret material, internal Provider Model IDs or unprojected metadata. Unsupported endpoints return an explicit protocol error; no automatic fallback is implied.
+
+The HTTP request/response DTOs, status-code mapping, SSE event DTOs and redaction tests are a separate contract set from Tauri IPC. They must not be counted as implemented merely because the IPC inventory lists the route.
+
+## 18. Normative completeness gate and unresolved items
+
+Before production-wide schema generation or generated Rust/TypeScript DTOs are accepted, every command and query in §§3–9 and 13 must have a field-complete request/response/error mapping, including required/optional/nullable/default/unknown-field behavior and affected aggregate revisions.
+
+The following remain explicitly unresolved:
+
+- **C-04 / repeated Credential entries:** editorial deduplication remains Pending; no product operation semantics are changed here.
+- **C-07 per-command matrix:** the cross-cutting rule is accepted, but exact aggregate targets, idempotency scope/storage/retention and preview-token binding for each command remain Pending.
+- **C-08 numeric bounds:** candidate SafeJsonValue resource limits are not accepted; approve them only after representative payload and resource-budget evidence.
+- **C-02 delivery:** durable replay, cross-process delivery, failure handling and retention/replay windows are separate decisions; atomic state/sequence/outbox commit is not delivery.
+- **Source purge/retention:** archive is the supported lifecycle action in this scope; permanent purge and retention duration remain Deferred.
+- **ADR-009 tooling:** generation/validation tool selection remains Deferred; the representative Spike is evidence only.
+
+These unresolved items are gates, not hidden defaults. They must be carried into the engineering inventory and the production contract implementation plan.
