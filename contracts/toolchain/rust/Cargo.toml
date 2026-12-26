@@ -11,7 +11,7 @@ generated = []
 
 [dependencies]
 jsonschema = { version = "=0.64.1", default-features = false, features = ["idna"] }
-serde_json = "=1.0.150"
+serde_json = "1.0.150"
 
 [dev-dependencies]
 serde = { version = "=1.0.230", features = ["derive"] }

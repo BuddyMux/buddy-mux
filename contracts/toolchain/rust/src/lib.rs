@@ -37,32 +37,59 @@ pub fn validate_contract(
 /// Compile all named roots and definitions in the local Draft-07 schema directories.
 /// Malformed contract sources fail the toolchain check immediately.
 pub fn compile_contracts(sources: &[PathBuf]) -> BTreeMap<String, Validator> {
-    let mut registry = Registry::new();
-    let mut targets = BTreeMap::new();
+    let mut documents = Vec::new();
     for dir in sources {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_str().unwrap();
-            if !name.ends_with(".schema.json") {
-                continue;
+            if name.ends_with(".schema.json") {
+                documents.push((name.to_owned(), fs::read_to_string(path).unwrap()));
             }
-            let schema: Value = serde_json::from_slice(&fs::read(path.as_path()).unwrap()).unwrap();
-            assert_eq!(schema["$schema"], "http://json-schema.org/draft-07/schema#");
-            let id = schema["$id"].as_str().unwrap().to_owned();
-            let mut suffixes = vec![String::new()];
-            if let Some(defs) = schema["definitions"].as_object() {
-                suffixes.extend(defs.keys().map(|key| format!("#/definitions/{key}")));
-            }
-            for suffix in suffixes {
-                assert!(targets
-                    .insert(format!("{name}{suffix}"), format!("{id}{suffix}"))
-                    .is_none());
-            }
-            registry = registry.add(id, schema).unwrap();
         }
     }
+    compile_documents(
+        documents
+            .iter()
+            .map(|(name, source)| (name.as_str(), source.as_str())),
+    )
+    .expect("trusted schemas must compile")
+}
 
-    let registry = registry.prepare().unwrap();
+pub type ContractValidators = BTreeMap<String, Validator>;
+
+/// Compile trusted, local Draft-07 documents without fetching external references.
+pub fn compile_documents<'a>(
+    documents: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<ContractValidators, &'static str> {
+    let mut registry = Registry::new();
+    let mut targets = BTreeMap::new();
+    for (name, source) in documents {
+        let schema: Value = serde_json::from_str(source).map_err(|_| "invalid schema JSON")?;
+        if schema["$schema"] != "http://json-schema.org/draft-07/schema#" {
+            return Err("unexpected schema draft");
+        }
+        let id = schema["$id"]
+            .as_str()
+            .ok_or("missing schema ID")?
+            .to_owned();
+        let mut suffixes = vec![String::new()];
+        if let Some(defs) = schema["definitions"].as_object() {
+            suffixes.extend(defs.keys().map(|key| format!("#/definitions/{key}")));
+        }
+        for suffix in suffixes {
+            if targets
+                .insert(format!("{name}{suffix}"), format!("{id}{suffix}"))
+                .is_some()
+            {
+                return Err("duplicate schema target");
+            }
+        }
+        registry = registry
+            .add(id, schema)
+            .map_err(|_| "invalid schema resource")?;
+    }
+
+    let registry = registry.prepare().map_err(|_| "invalid schema registry")?;
     targets
         .into_iter()
         .map(|(target, uri)| {
@@ -71,8 +98,8 @@ pub fn compile_contracts(sources: &[PathBuf]) -> BTreeMap<String, Validator> {
                 .with_registry(&registry)
                 .should_validate_formats(true)
                 .build(&json!({"$ref": uri}))
-                .unwrap();
-            (target, validator)
+                .map_err(|_| "invalid schema target")?;
+            Ok((target, validator))
         })
         .collect()
 }

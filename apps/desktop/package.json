@@ -10,7 +10,8 @@
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
-    "test": "node --experimental-strip-types --test ui/src/ipc/*.test.mjs",
+    "generate:operation-validators": "node generate-operation-validators.mjs",
+    "test": "node generate-operation-validators.mjs --check && node --disallow-code-generation-from-strings --experimental-strip-types --test ui/src/ipc/*.test.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
@@ -21,6 +22,8 @@
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1",
     "@vitejs/plugin-vue": "6.1.2",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "8.4.5",
     "vue-tsc": "3.4.4"
