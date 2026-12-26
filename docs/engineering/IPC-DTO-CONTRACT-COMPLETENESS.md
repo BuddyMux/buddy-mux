@@ -570,3 +570,8 @@ Consistency verification against authoritative sources:
 No residual migration-alias status discrepancy is asserted here: the `catalog.getCapabilities` row is treated as **Pending** in the PR #32 matrix and therefore **Blocked** for field-level DTO completeness. The migration alias `catalog.getCapabilityEvidence` inherits that command's eventual contract and is not counted as a separate canonical command.
 
 Normative references: [05-api-ipc-contracts.md](../blueprint/v3/05-api-ipc-contracts.md), [ADR-009](../blueprint/v3/adr/ADR-009-ipc-operations-and-event-consistency.md), [ADR-012](../blueprint/v3/adr/ADR-012-model-capability-auto-enrichment.md), [04-domain-data-model.md](../blueprint/v3/04-domain-data-model.md), [06-sequences-state-machines.md](../blueprint/v3/06-sequences-state-machines.md), [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md), [IPC-COMMAND-MUTATION-MATRIX.md](IPC-COMMAND-MUTATION-MATRIX.md), [IPC-CONTRACT-DECISIONS.md](IPC-CONTRACT-DECISIONS.md).
+
+
+## 7. Coverage checker limits
+
+`scripts/check-ipc-dto-coverage.mjs` is a structural completeness gate. It verifies the canonical command inventory, matrix/ledger row correspondence, recorded Request/Response/Error field evidence, status totals, and the reviewed schema-generation allowlist. It does **not** independently prove that each recorded field semantic matches Blueprint 05, nor does it infer business meaning from prose. Field-level correctness remains a normative-source review responsibility; generated-schema parity tests only prove agreement with the schema that was authored. Do not describe a green coverage check as a semantic audit of all 76 commands.
