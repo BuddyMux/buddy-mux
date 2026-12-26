@@ -47,10 +47,10 @@ The old audit prompt remains in `docs/migration/archive/` solely as historical e
 - `contracts/v1/common.schema.json`, `queries.schema.json`, `events.schema.json` and `operations.schema.json` are present and structurally checked by `pnpm check:contracts`.
 - Operation get/cancel has schemas and a Rust command implementation. Capability query shapes/settings are schema-only; most Blueprint commands, mutation DTOs and handlers do not exist.
 - Event envelope and event payload schema definitions exist, but there is no production event publisher/subscriber or UI event consumer. The Operation outbox stores records but does not deliver/replay them.
-- Exact per-command revision/idempotency matrix, pagination/filter semantics, several required/optional/null rules, complete error mapping and runtime validation remain open. See [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md).
+- Blueprint 05 / ADR-009 now define the cross-cutting distinction between expectedRevision, idempotencyKey and operationId, plus omitted/null/empty patch semantics and cursor invariants. The exact per-command revision/idempotency matrix, pagination/filter fields, several required/optional/null rules, complete error mapping and runtime validation remain open. See [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md).
 - Do not claim generated Rust/TypeScript DTOs: the current UI Operation types are hand-maintained and checked against the JSON Schema by tests. ADR-009 tool selection remains Deferred; the isolated spike remains evidence only.
 
-Production-wide contract adoption is not a single completed gate. Keep each area classified independently and implement only after its normative contract is complete; do not block the already implemented Operation slice on unrelated Source/Credential/Gateway contracts.
+Production-wide contract adoption is not a single completed gate. Keep each area classified independently and implement only after its normative contract is complete; do not block the already implemented Operation slice on unrelated Source/Credential/Gateway contracts. The normative closure does not authorize production DTO generation: ADR-009 tooling remains Deferred, and each command still needs a field-complete request/response/error matrix before generation.
 
 ### Slice C — Domain, Application and persistence
 

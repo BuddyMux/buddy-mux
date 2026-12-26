@@ -1,13 +1,13 @@
 # V3 IPC Contract Inventory & Gap Register
 
 > Status: **Engineering analysis and gap register — not a replacement for Blueprint 05 or ADR-009.**
-> Baseline checked: `main` at `f98053e` (PRs #21–#30 merged).
+> Baseline checked: `main` at `c840262` (PR #31 merged; PRs #21–#30 implementation baseline included).
 > Normative sources: `docs/blueprint/v3/05-api-ipc-contracts.md` and Accepted ADRs.
 > Purpose: distinguish current normative/schema/runtime coverage and retain the remaining implementation gaps.
 
 ## 1. Review result
 
-Blueprint 05 and ADR-009 contain the accepted C-01–C-10 semantics. `contracts/v1/` now has common, query, event and Operation schemas, and the checker covers structural/cross-file references plus the Operation error mapping. This is an incremental contract foundation, not a complete executable IPC contract: only Operation get/cancel have command DTO schemas and handlers; most Blueprint commands, field-complete request/response pairs, pagination/filter contracts and all runtime event delivery remain absent.
+Blueprint 05 and ADR-009 contain the accepted cross-cutting C-01–C-10 directions, with explicitly unresolved sub-decisions still marked Pending/Deferred. Blueprint 05 now states the mutation, patch/null, pagination and Gateway-boundary rules, but it does not make the per-command field matrix complete. `contracts/v1/` has common, query, event and Operation schemas, and the checker covers structural/cross-file references plus the Operation error mapping. This is an incremental contract foundation, not a complete executable IPC contract: only Operation get/cancel have command DTO schemas and handlers; most Blueprint commands, field-complete request/response pairs, pagination/filter contracts and all runtime event delivery remain absent.
 
 PR #30 adds capability-enrichment queries, settings and DTO shapes to Blueprint 05 and `queries.schema.json`; it does **not** implement external lookup, caching, persistence, Provider ingestion or handlers. The ADR-009 tool selection remains Deferred, production-wide Rust/TypeScript DTO generation is absent, and current UI Operation types are manually maintained with schema consistency tests.
 
@@ -183,7 +183,7 @@ Remaining: complete per-code retryability/detail mapping as handlers are introdu
 
 ## 6. Cross-document decision and implementation status
 
-PR #21 reconciled the accepted C-01–C-10 directions into Blueprint 05 / ADR-009. The remaining work is primarily implementation coverage and open sub-decisions, not drafting those already-accepted normative changes again.
+PR #21 and this normative-closure change record the accepted C-01–C-10 directions in Blueprint 05 / ADR-009. The remaining work is split between implementation coverage and explicitly open sub-decisions; the latter must not be silently completed by schema authors or runtime implementers.
 
 | ID | Decision status | Implementation / remaining gap |
 |---|---|---|
@@ -193,8 +193,8 @@ PR #21 reconciled the accepted C-01–C-10 directions into Blueprint 05 / ADR-00
 | C-04 | **Decision pending** | Repeated Credential entries have been identified; editorial deduplication awaits explicit user confirmation. No operation semantics or inventory entries are changed. |
 | C-05 | **Normative implemented; runtime absent** | Archive-only Source lifecycle and preview naming are in Blueprint; Source handlers absent. Permanent purge/retention remains undecided. |
 | C-06 | **Normative implemented; runtime absent** | Credential authentication/access test semantics and event subject are specified; no connection-test handler/event delivery. |
-| C-07 | **Principle accepted; matrix incomplete** | Operation transition revision checks exist. Full command-by-command aggregate revision, idempotency and preview-token mapping remains open. |
-| C-08 | **Policy/schema partial; bounds pending** | Closed details and recursive SafeJsonValue are defined; Operation error mapping is checked. Full code-specific details and numeric resource limits remain incomplete/deferred. |
+| C-07 | **Cross-cutting rule normative; matrix Pending** | Blueprint/ADR distinguish expectedRevision, idempotencyKey and operationId, require all affected revisions or a bound preview token, and define Apply revalidation. Exact command-by-command aggregate targets, key scope/storage/retention and preview-token fields remain Pending. |
+| C-08 | **Policy normative; schema/runtime partial; bounds Pending** | Closed details, recursive SafeJsonValue and reject-not-truncate policy are defined; Operation error mapping is checked. Full code-specific mappings and evidence-based numeric resource limits remain incomplete/deferred. |
 | C-09 | **Normative + Operation command implemented** | Cancel disposition and authoritative query semantics are implemented for `operations.cancel`; no executor or `getResult`. |
 | C-10 | **Normative/schema implemented; consumer absent** | Closed v1 event schema exists. No runtime dispatcher/subscriber or unknown-event recovery path is implemented. |
 
