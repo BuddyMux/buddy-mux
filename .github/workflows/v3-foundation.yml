@@ -48,10 +48,15 @@ jobs:
   foundation:
     name: Workspace, Vue and Tauri host checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       lockfiles_missing: ${{ steps.lockfile-state.outputs.missing }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref_name }}
+          persist-credentials: false
 
       - name: Check whether workspace lockfiles already exist
         id: lockfile-state
@@ -124,11 +129,24 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Generate Cargo lockfile when bootstrapping
+      - name: Resolve workspace Cargo lockfile without unrelated upgrades
+        run: cargo check --workspace
+
+      - name: Commit the generated Cargo lockfile to this PR branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f Cargo.lock ]; then
-            cargo generate-lockfile
+          if git diff --quiet -- Cargo.lock; then
+            echo 'Cargo.lock is already current.'
+            exit 0
           fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Cargo.lock
+          git commit -m 'build: update Cargo lockfile for workspace dependencies'
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push origin "HEAD:${GITHUB_HEAD_REF}"
 
       - name: Verify Rust formatting, tests, lint and workspace compilation
         run: |
