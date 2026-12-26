@@ -21,6 +21,8 @@ for (const [label, schema] of Object.entries({
   unresolved: { $ref: "common.schema.json#/definitions/Missing" },
   format: { type: "string", format: "uuid" },
   structure: { type: "integer", minLength: 1 },
+  unboundedInteger: { type: "integer", minimum: 0 },
+  unsafeInteger: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER + 1 },
   tuple: { type: "array", items: [{ type: "string" }] },
   required: { type: "object", properties: {}, additionalProperties: false, required: ["x"] },
   combinator: { oneOf: [] },
