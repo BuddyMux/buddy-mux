@@ -82,6 +82,7 @@ function render(schema, name, source) {
   if (schema.type === "null") return { ts: "null", rs: "()" };
   if (schema.type === "integer") {
     assert([0, 1].includes(schema.minimum), name);
+    assert.equal(schema.maximum, Number.MAX_SAFE_INTEGER, name);
     return { ts: "number", rs: "u64" };
   }
   if (schema.enum) {
