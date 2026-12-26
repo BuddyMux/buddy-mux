@@ -127,7 +127,7 @@ interface CapabilityFieldView<T> {
   provenance: CapabilityProvenance;
   manuallyOverridden: boolean;
   observedAt?: IsoDateTime;
-  sourceLabel?: string; // safe public catalog/provider label; never a URL containing query data
+  sourceLabel?: string; sourceReference?: string; // canonical public HTTPS reference; strip query and fragment, never expose lookup URLs
 }
 interface ModelCapabilitiesView {
   modelKind: CapabilityFieldView<ModelKind>;
