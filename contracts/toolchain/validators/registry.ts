@@ -24,3 +24,24 @@ export function compileContracts(sources: URL[]) {
     return [target, validator] as const;
   }));
 }
+
+
+/** Reject integer values that JavaScript cannot represent exactly before Ajv sees them. */
+export function hasSafeJsonIntegers(value: unknown): boolean {
+  if (typeof value === "number") return !Number.isInteger(value) || Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.every(hasSafeJsonIntegers);
+  if (value !== null && typeof value === "object") {
+    return Object.values(value).every(hasSafeJsonIntegers);
+  }
+  return true;
+}
+
+export function validateContract(
+  validators: Map<string, ReturnType<Ajv["getSchema"]>>,
+  target: string,
+  value: unknown,
+): boolean {
+  const validate = validators.get(target);
+  assert(validate, target);
+  return hasSafeJsonIntegers(value) && validate(value);
+}
