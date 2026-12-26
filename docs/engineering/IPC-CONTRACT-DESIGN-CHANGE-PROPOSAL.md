@@ -1,5 +1,7 @@
 # Design Change Proposal — IPC Contract Decisions C-01–C-10
 
+> Historical change-control proposal from the pre-PR #21 stage. Draft/pending statuses below do not describe current normative or runtime status; see [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md) for the current baseline.
+
 - **Status:** Draft for architecture review; not a normative contract.
 - **Parent review:** [PR #16 — IPC contract gap review](https://github.com/BuddyMux/buddy-mux/pull/16)
 - **Baseline:** Frozen V3 Blueprint 1.2.2; Accepted ADR-009 and ADR-010.

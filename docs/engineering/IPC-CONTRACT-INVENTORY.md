@@ -1,50 +1,42 @@
 # V3 IPC Contract Inventory & Gap Register
 
-> Status: **Engineering analysis artifact — not a replacement for Blueprint 05 or ADR-009.**  
-> Baseline reviewed: Frozen Blueprint 1.2.2.  
-> Source: `docs/blueprint/v3/05-api-ipc-contracts.md`, with semantic checks against ADR-009, Domain/Data Model and state-machine requirements.  
-> Purpose: inventory the real contract surface before promoting the ADR-009 code-generation candidate into production contracts.
+> Status: **Engineering analysis and gap register — not a replacement for Blueprint 05 or ADR-009.**
+> Baseline checked: `main` at `f98053e` (PRs #21–#30 merged).
+> Normative sources: `docs/blueprint/v3/05-api-ipc-contracts.md` and Accepted ADRs.
+> Purpose: distinguish current normative/schema/runtime coverage and retain the remaining implementation gaps.
 
 ## 1. Review result
 
-Blueprint 05 is a contract catalogue, not yet a complete machine-readable contract specification. It names the major operations and illustrates important DTOs, but many operation inputs/outputs are still shorthand signatures; event payloads are only named, not fully defined; pagination/filter shapes, error detail variants, nullable/omitted semantics and several mutation revisions are not consistently specified.
+Blueprint 05 and ADR-009 contain the accepted C-01–C-10 semantics. `contracts/v1/` now has common, query, event and Operation schemas, and the checker covers structural/cross-file references plus the Operation error mapping. This is an incremental contract foundation, not a complete executable IPC contract: only Operation get/cancel have command DTO schemas and handlers; most Blueprint commands, field-complete request/response pairs, pagination/filter contracts and all runtime event delivery remain absent.
 
-Therefore the representative ADR-009 spike must not be mistaken for the production contract inventory. The next implementation gate is to resolve the items in this register before generating production Rust/TypeScript DTOs.
+PR #30 adds capability-enrichment queries, settings and DTO shapes to Blueprint 05 and `queries.schema.json`; it does **not** implement external lookup, caching, persistence, Provider ingestion or handlers. The ADR-009 tool selection remains Deferred, production-wide Rust/TypeScript DTO generation is absent, and current UI Operation types are manually maintained with schema consistency tests.
 
 ### Inventory snapshot
 
-| Area | Named surface in Blueprint 05 | Current completeness |
+| Area | Current status | Evidence / remaining gap |
 |---|---|---|
-| Common primitives | Id, IsoDateTime, OperationStatus, AppError, Result<T>, OperationRef | Partial: primitive constraints and exact wire representation are open |
-| Query DTOs | SourceSummary, CredentialSummary, ProviderModelView, CredentialAccessView, ClientRouteAssignmentView, CapabilityEvidenceView, UnifiedModelView, RoutePolicyView, RouteCandidateView | Shapes illustrated; nested enum/optional/null policies need explicit contracts |
-| Source | create, update, list, testConnection, get, archive, previewArchive (if impact preview is retained) | Archive is the accepted lifecycle action; no Source hard-delete command is in scope |
-| Credential | create, update, rotateSecret, list, previewDisable, setEnabled, previewDelete, delete, discoverModels, testModelAccess | Strong semantics, but several request/result DTOs are not fully defined |
-| Catalog | create/list/get models, provider models, access/evidence, normalization, binding | Naming conflict between confirm/split and bind/unbind operations |
-| Routing | list/get/create policy, candidate mutations, validate, authorizeFirstUse, publish, disable | Important rules described; command-specific DTOs and error variants need formalization |
-| Gateway | status/start/stop/settings/local credential/client connection info; HTTP GET /v1/models | IPC and Gateway HTTP contract must remain separate |
-| Clients | adapter/install/target/assignment management, sync/restore/receipt, journal/reconcile | Workflow is detailed; payload shapes, adapter-specific ownership values and interruption results remain partial |
-| Operations | list/get/cancel/getResult | Query paging, cancellation result and terminal state DTOs need formalization |
-| Activity | list/getRequestTrace/exportDiagnostics | Trace and export DTOs / redaction profile need formalization |
-| Events | 10 named event types + versioned AppEvent envelope | Accepted direction: required subject, per-subject sequence, conditional subjectRevision, closed versioned union; payload schemas remain incomplete |
-| Errors | Initial error-code catalogue plus ADR-009 decisions | Code-specific allowlisted details and retry policy need machine-readable definitions; ADR-009 already defines REVISION_CONFLICT and Blueprint enumeration must be reconciled |
+| Common primitives | **Partial — schema present** | `common.schema.json` defines shared IDs, revisions, status, errors, result, OperationRef, cancellation disposition and event envelope base. SafeJsonValue is recursive, but numeric runtime resource bounds and full code-to-detail mapping are not complete. |
+| Query DTOs | **Partial — schemas present** | `queries.schema.json` covers listed query views including capability fields and enrichment settings. Many have no corresponding command handler or backing domain/persistence. |
+| Source / Credential | **Not implemented** | Blueprint inventory exists; no production command DTO pairs or handlers. |
+| Catalog / Routing | **Partial — capability contract only; runtime not implemented** | Capability view/update/clear/settings command shapes are in Blueprint; only query/settings DTOs are in schema. No handlers, provider ingest or capability store. Other catalog/routing operations have no handlers. |
+| Gateway / Clients / Activity | **Not implemented** | Blueprint surface only; no production handlers/runtime flows. Keep Gateway HTTP distinct from desktop IPC. |
+| Operations | **Partial — implemented vertical slice** | `get` / `cancel` have schema, Rust Tauri handlers and Vue adapter/tests. `list`, paging/filter and `getResult` are not implemented. |
+| Events | **Partial — schema only** | `events.schema.json` has a closed v1 union and subject/sequence envelope. Payloads are empty invalidation hints; no publisher, transport, subscriber or UI reducer. Operation outbox persistence is not delivery/replay. |
+| Errors | **Partial — Operation mapping implemented** | Shared AppError schema exists; the currently reachable Operation error mapping is checked. The full Blueprint code-to-details/retryability registry is not implemented. |
 
-The catalogue above is an inventory of named surface area, not a claim that all of these contracts are currently executable or implemented.
+The inventory describes contract coverage separately from runtime implementation; a schema or normative signature is not evidence that its product behavior exists.
 
-## 2. Common schema candidates
+## 2. Shared schema coverage and remaining semantics
 
-The following concepts should become shared contract definitions only after their exact wire semantics are approved:
-
-| Concept | Blueprint source | Contract work required |
+| Concept | Current status | Remaining work |
 |---|---|---|
-| `Id` | `type Id = string` | Decide format/length constraints without leaking persistence-specific IDs |
-| `IsoDateTime` | `type IsoDateTime = string` | Formalize RFC 3339/date-time profile and UTC/offset policy |
-| `OperationStatus` | queued/running/cancelling/succeeded/failed/cancelled/needs_reconciliation | Accepted: public wire status includes `cancelling`; wire DTO remains independent of Domain enum |
-| `AppError` | code/message/retryable/subject?/details?/correlationId? | Define safe per-code details; arbitrary details must not become a Secret/logging channel |
-| `Result<T>` | tagged success/error union | Decide whether this is the actual serialized envelope or a Tauri transport convention |
-| `OperationRef` | operationId/status | Define whether initial status is guaranteed and how the later Operation snapshot is queried |
-| Revision | expected_revision / revision | Decide integer width, monotonicity, missing-vs-null semantics and conflict response |
-| Pagination | filter/page/cursor references | Define stable cursor, ordering, tie-breaker, filter binding and limits |
-| Safe JSON | `unknown`, `Record<string, unknown>` | Accepted policy: bounded recursive JSON for intentional dynamic values; code-specific allowlisted AppError details; numeric limits remain pending evidence-based review |
+| `Id`, `IsoDateTime`, `Revision` | **Schema present** in `common.schema.json` | Identifier format/maximum length and some exact cross-layer constraints remain open. |
+| `OperationStatus` | **Schema + Tauri wire enum present** | Public status includes `cancelling`; keep wire enum independent from Domain. |
+| `AppError` / details | **Shared schema present; Operation mapping checked** | Complete per-code detail/retryability mappings for non-Operation commands. |
+| `Result<T>` / OperationRef / cancellation disposition | **Shared schema present** | Operation get/cancel are the only wired consumers. |
+| `SafeJsonValue` | **Recursive schema present** | Runtime depth/size bounds remain deferred; schema alone does not enforce resource budgets. |
+| Pagination / cursor | **Not complete** | Stable ordering, tie-breaker, filter binding and limits remain to be specified for list queries. |
+| Patch missing/null/default behavior | **Partial / open** | Specify per command before implementing remaining DTOs; do not infer from a shorthand Blueprint signature. |
 
 ## 3. Operation inventory
 
@@ -57,7 +49,7 @@ The following concepts should become shared contract definitions only after thei
 - `source.testConnection`
 - `source.get` (added in Review Revision 1.1)
 - `source.archive` (added in Review Revision 1.1)
-- `source.previewArchive` (proposed canonical impact-preview name if the flow is retained; `source.previewDelete` is not accepted)
+- `source.previewArchive` (canonical name in Blueprint 05; no Source handler is implemented)
 
 **Credential**
 - `credential.create`
@@ -72,27 +64,16 @@ The following concepts should become shared contract definitions only after thei
 - `credential.testModelAccess`
 
 Review findings:
-- `credential.list`, `credential.previewDisable` and `credential.previewDelete` appear in both the initial section and Review Revision 1.1. Treat them as duplicate documentation entries, not separate operations.
+- `credential.list`, `credential.previewDisable` and `credential.previewDelete` appear in both the initial section and Review Revision 1.1. Whether to consolidate these repeated entries remains pending explicit user confirmation; this observation does not authorize deduplication or change the operation inventory.
 - **Accepted C-05:** Source removal in this scope is archive. Do not add `source.delete` / `source.confirmDelete`; if impact preview is needed, use `source.previewArchive`. Archive must not cascade-delete credentials, model bindings or historical records. Permanent purge/retention policy remains out of scope.
 - `credential.create.secretInput` is a write-only input. No ordinary response or query may echo it. The one-time local Gateway credential flow also needs a separate, explicitly one-time reveal DTO; it must not be conflated with upstream Credential secrets.
 - `credential.testModelAccess` requires fee consent and a long-running Operation. Its request must preserve the notice version and confirmation fact for audit without storing Prompt/Response or Secret.
 
 ### 3.2 Catalog
 
-Initial names:
-- `catalog.createUnifiedModel`
-- `catalog.createManualProviderModel`
-- `catalog.listModels`
-- `catalog.getModel`
-- `catalog.listProviderModels`
-- `catalog.getCredentialAccess`
-- `catalog.getCapabilityEvidence`
-- `catalog.suggestNormalization`
-- `catalog.confirmBinding`
-- `catalog.splitBinding`
-- `catalog.updateUnifiedModel`
+Current Blueprint 05 names `catalog.createUnifiedModel`, `catalog.createManualProviderModel`, `catalog.listModels`, `catalog.getModel`, `catalog.listProviderModels`, `catalog.getCredentialAccess`, `catalog.getCapabilities`, capability override/settings commands, normalization suggestions, binding mutations and Unified Model updates.
 
-**Accepted C-03:** canonical mutations are `catalog.bindProviderModel` and `catalog.unbindProviderModel`. `catalog.suggestNormalization` remains advisory and separate. The Blueprint 05 §§5/13.3 revision must remove the competing `confirmBinding/splitBinding` names; do not implement aliases.
+**Accepted and normative in Blueprint 05:** canonical mutations are `catalog.bindProviderModel` and `catalog.unbindProviderModel`; `catalog.suggestNormalization` remains advisory. Capability query/settings DTO schemas exist, but all Catalog handlers and capability persistence/enrichment runtime are absent.
 
 ### 3.3 Routing
 
@@ -170,7 +151,9 @@ Named event types:
 - `operation.updated`
 - `credential.connection_tested`
 - `credential.discovery_progress`
-- `catalog.updated`
+- `catalog.provider_model_updated`
+- `catalog.unified_model_updated`
+- `catalog.model_binding_updated`
 - `routing.revision_published`
 - `gateway.status_changed`
 - `gateway.request_completed`
@@ -178,7 +161,7 @@ Named event types:
 - `client.sync_progress`
 - `client.sync_completed`
 
-The current generic `AppEvent<T>` includes `eventId`, `occurredAt`, `eventType`, optional `subject`, optional `operationId`, and `payload`. ADR-009 additionally requires `subject_revision` and monotonic `sequence`.
+The normative Blueprint/ADR and `contracts/v1/events.schema.json` define a v1 closed event union with `eventId`, `occurredAt`, required `subject`, per-subject `sequence`, conditional `subjectRevision`, optional `operationId` and event-specific payload shape. Current schema payload objects are empty invalidation hints; no runtime event path exists.
 
 **Accepted C-02 / C-10 envelope direction:**
 - Every event has a required `{ type, id }` subject and positive monotonic sequence within that subject's stream.
@@ -192,80 +175,49 @@ The current generic `AppEvent<T>` includes `eventId`, `occurredAt`, `eventType`,
 
 No event may include Secret, Authorization headers, full Prompt/Response, or unredacted target paths.
 
-## 5. Error inventory and required work
+## 5. Error contract coverage and remaining work
 
-The Blueprint 05 catalogue currently enumerates 23 codes. ADR-009 already defines `REVISION_CONFLICT`; reconcile the Blueprint enumeration with that accepted ADR code rather than treating it as a newly invented error. The currently enumerated codes are:
-`SOURCE_NOT_FOUND`, `DRIVER_UNSUPPORTED`, `CREDENTIAL_INVALID`, `CREDENTIAL_DISABLED`, `MODEL_ACCESS_UNKNOWN`, `MODEL_NOT_ACCESSIBLE`, `ROUTE_NOT_READY`, `PROTOCOL_CAPABILITY_UNSUPPORTED`, `GATEWAY_AUTH_FAILED`, `TARGET_AMBIGUOUS`, `TARGET_CHANGED_SINCE_PREVIEW`, `BACKUP_FAILED`, `ATOMIC_WRITE_FAILED`, `RESTORE_FAILED`, `OPERATION_CANCELLED`, `MODEL_BINDING_MISMATCH`, `PUBLIC_MODEL_ID_CONFLICT`, `MODEL_ACCESS_EVIDENCE_STALE`, `FIRST_USE_AUTH_REQUIRED`, `FIRST_USE_AUTH_EXPIRED`, `FIRST_USE_AUTH_CONSUMED`, `SYNC_NEEDS_RECONCILIATION`, `CREDENTIAL_DATA_UNAVAILABLE`.
+`contracts/v1/common.schema.json` includes the current Blueprint AppError code set, closed detail variants and recursive `SafeJsonValue`. The Operation path maps all currently reachable service/store errors to stable codes and `scripts/check-operation-error-contract.mjs` checks the mapping. This does not provide code-specific mappings for the unimplemented Source/Credential/Catalog/Routing/Gateway/Client/Activity commands.
 
-For every code, the production schema must specify:
-- stable code (enum or extensible registry policy);
-- safe user-facing message policy (localized separately; do not serialize arbitrary backend text);
-- retryable semantics;
-- optional subject type and ID;
-- code-specific, redacted detail schema;
-- correlation ID;
-- mapping from infrastructure/provider errors without raw headers, body, secrets, Rust Debug, or sensitive file paths.
+Remaining: complete per-code retryability/detail mapping as handlers are introduced; enforce SafeJsonValue runtime resource bounds after evidence-based review; preserve redaction of raw headers, bodies, secrets, Rust Debug text, private paths and Prompt/Response.
 
-**Accepted C-08 policy:** the current `details: Record<string, unknown>` is too open for a production boundary. Use code-specific allowlisted detail schemas; only intentionally dynamic values (such as capability evidence) use a bounded recursive JSON type. Reject over-limit values rather than silently truncating them. Candidate numeric limits in the decision record are not approved; validate representative payloads before proposing final values.
+## 6. Cross-document decision and implementation status
 
-## 6. Cross-document inconsistencies to resolve
+PR #21 reconciled the accepted C-01–C-10 directions into Blueprint 05 / ADR-009. The remaining work is primarily implementation coverage and open sub-decisions, not drafting those already-accepted normative changes again.
 
-| ID | Source A | Source B | Issue | Required resolution |
-|---|---|---|---|---|
-| C-01 | Blueprint 05 §2 | ADR-009 | OperationStatus omits `cancelling`, while ADR-009 includes it | Accepted: include `cancelling` in the public wire status; revise Blueprint 05 §2 |
-| C-02 | Blueprint 05 §10 | ADR-009 | AppEvent omits subject/revision/sequence requirements and ordering scope | Accepted: required subject, per-subject sequence, conditional subjectRevision and atomic durable allocation; revise ADR-009 and Blueprint 05 |
-| C-03 | Blueprint 05 §5 | Blueprint 05 §13.3 | `confirmBinding/splitBinding` vs `bindProviderModel/unbindProviderModel` | Accepted: bind/unbind are canonical; suggestNormalization remains advisory |
-| C-04 | Blueprint 05 §4 / §13.2 | Blueprint 05 §13.2 | Duplicate Credential list/preview operations | **Pending:** not included in explicit acceptance set; editorial deduplication awaits confirmation |
-| C-05 | Blueprint 05 §4 | Blueprint 05 §13.2 | Source previewDelete has no corresponding delete operation | Accepted: archive-only in this scope; rename impact preview to previewArchive; no hard delete |
-| C-06 | Blueprint 05 §4 / §10 | Blueprint 05 §10 | `source.testConnection` but event `credential.connection_tested` | Accepted: auth/access test; Credential is subject, Source is context; retain one credential event |
-| C-07 | Blueprint 05 §2 | Blueprint 05 §§4–9 | General revision principle vs operations whose signatures omit expectedRevision | Accepted principle; complete per-command matrix remains an implementation gate. `REVISION_CONFLICT` already exists in ADR-009 |
-| C-08 | Blueprint 05 §2 / §11 | Security / Privacy requirements | Generic arbitrary error details and unknown JSON may leak sensitive data | Accepted policy; numeric bounds and full error-detail registry remain pending evidence-based specification |
-| C-09 | Blueprint 05 §9 | ADR-009 | Cancellation status and boundary result not fully represented in OperationRef | Accepted: cancellation disposition acknowledges request handling, not rollback; final state via Query/event |
-| C-10 | Blueprint 05 §10 | Event list | Event names are typed by list but envelope uses arbitrary string eventType | Accepted: closed discriminated union per contract version; unknown event safely ignored and re-query |
+| ID | Decision status | Implementation / remaining gap |
+|---|---|---|
+| C-01 | **Normative implemented** | Public status includes `cancelling`; Operation wire DTO is separate from Domain enum. |
+| C-02 | **Normative implemented; partial runtime** | Required subject, per-subject sequence and atomic durable Operation state/sequence/outbox are specified and implemented for Operation only. No other aggregate persistence/outbox, delivery or replay. |
+| C-03 | **Normative implemented; runtime absent** | Canonical bind/unbind names are in Blueprint; Catalog handlers absent. |
+| C-04 | **Decision pending** | Repeated Credential entries have been identified; editorial deduplication awaits explicit user confirmation. No operation semantics or inventory entries are changed. |
+| C-05 | **Normative implemented; runtime absent** | Archive-only Source lifecycle and preview naming are in Blueprint; Source handlers absent. Permanent purge/retention remains undecided. |
+| C-06 | **Normative implemented; runtime absent** | Credential authentication/access test semantics and event subject are specified; no connection-test handler/event delivery. |
+| C-07 | **Principle accepted; matrix incomplete** | Operation transition revision checks exist. Full command-by-command aggregate revision, idempotency and preview-token mapping remains open. |
+| C-08 | **Policy/schema partial; bounds pending** | Closed details and recursive SafeJsonValue are defined; Operation error mapping is checked. Full code-specific details and numeric resource limits remain incomplete/deferred. |
+| C-09 | **Normative + Operation command implemented** | Cancel disposition and authoritative query semantics are implemented for `operations.cancel`; no executor or `getResult`. |
+| C-10 | **Normative/schema implemented; consumer absent** | Closed v1 event schema exists. No runtime dispatcher/subscriber or unknown-event recovery path is implemented. |
 
-This register records the owner's accepted architecture directions but does not itself modify the frozen product design. Normative changes must follow the Design Change Proposal / ADR revision boundary recorded in `IPC-CONTRACT-DECISIONS.md`; this engineering inventory is not authority to edit Blueprint 05 or accepted ADRs.
+These decisions are normative in the Blueprint/ADR; this document records evidence and implementation gaps and does not amend product behavior.
 
-## 7. Production Schema work order
+## 7. Remaining engineering work order
 
-Complete in this order:
+1. Complete DTO/handler coverage for Blueprint commands beyond `operations.get` / `operations.cancel`, prioritizing a bounded feature slice rather than claiming all v1 surfaces.
+2. Finish the C-07 mutation matrix: aggregate revision targets, idempotency key scope/storage/retention and preview-token bindings for each mutation.
+3. Specify pagination/filter and missing/null/default/unknown-field behavior for remaining command/query DTOs.
+4. Implement capability enrichment runtime: approved external source adapters, normalized-name matching, cache refresh, provenance storage, Provider declaration merge, field overrides and settings. Preserve the ADR-010/model-name privacy and user-disable boundaries; no inference probe calls.
+5. Implement Operation list/result and a worker/execution path only when the executor lifecycle and persistence requirements are defined.
+6. Add event delivery/subscription and UI recovery only after delivery topology, replay/retention and failure behavior are decided. Existing persisted outbox is not a publisher.
+7. Complete AppError mapping and evidence-based SafeJsonValue runtime bounds; do not promote candidate limits to accepted values without review.
+8. Decide ADR-009 schema/tooling and production-wide generation/runtime validation strategy; until then, do not claim generated DTOs or full boundary validation.
+9. Expand security and contract conformance tests to the runtime surface as it is added.
 
-1. **Normative change proposal:** translate accepted C-01–C-03 and C-05–C-10 into a scoped Blueprint 05 / ADR revision; C-04 remains pending.
-2. **Envelope semantics:** resolve C-01, C-02, C-09 and C-10; define revision/sequence scope and error/result wire format.
-3. **Shared primitives:** define Identifier, DateTime, Revision, Pagination, SafeJsonValue, AppError and Operation shapes.
-4. **Domain DTOs and command/query pairs:** source/credential, catalog, routing, gateway settings and client management.
-5. **Transactional file contracts:** DiffPreview, SyncReceipt, RestorePreview, Journal, Backup and reconciliation DTOs.
-6. **Events and error variants:** define each payload and safe details per error code.
-7. **Generation conformance:** generate Rust/TypeScript, runtime validate at both IPC boundaries, compile, strict type-check and verify deterministic output.
-8. **Security review:** prove no DTO, event, log, error, trace or export contains Secret or raw Prompt/Response.
-9. **ADR decision:** only after the entire production inventory is represented and CI passes, revise ADR-009 tool selection from Deferred.
+`contracts/v1/` is the existing production schema directory. Keep the ADR-009 representative Spike isolated under `contracts/spikes/adr-009/`; it is not the production schema source.
 
-The representative Spike remains under `contracts/spikes/adr-009/`. Production contracts must be created in a separate stable directory (e.g. `contracts/ipc/`) only after the work order above has been resolved. Do not move the spike fixture into production contracts.
+## 8. Explicit non-goals and authority
 
-## 8. Explicit non-goals of this inventory
-
-- It does not implement IPC handlers, Gateway endpoints, database persistence or UI flows.
-- It does not introduce new product behaviors or alter the frozen Preview scope.
-- It does not adopt V2 DTOs, command names, table layouts or code as a source of truth.
-- It does not claim real WorkBuddy / CodeBuddy compatibility.
-
-
-## 9. C-01–C-10 design review record
-
-The detailed proposed dispositions, rationale, traceability and human approval checklist are maintained in [IPC-CONTRACT-DECISIONS.md](IPC-CONTRACT-DECISIONS.md).
-
-This review does **not** mark normative conflicts as resolved merely because a recommendation exists. Current disposition:
-
-| ID | Review state |
-|---|---|
-| C-01 | Accepted; normative Blueprint update pending |
-| C-02 | Accepted; ADR-009 + Blueprint update pending; replay guarantees not implied |
-| C-03 | Accepted; normative Blueprint update pending |
-| C-04 | Pending; editorial deduplication not yet authorized |
-| C-05 | Accepted — archive; normative Blueprint update pending |
-| C-06 | Accepted — auth; normative Blueprint update pending |
-| C-07 | Accepted principle; command matrix remains open |
-| C-08 | Accepted policy; numeric limits and complete detail registry remain open |
-| C-09 | Accepted; normative Blueprint update pending |
-| C-10 | Accepted; ADR-009 / Blueprint update pending |
-
-Production schema generation remains blocked until the accepted normative change path is completed and all pending items / field-completeness exit criteria in the decision record are satisfied. The inventory remains an engineering gap register and does not supersede Blueprint 05 or ADR-009.
+- This inventory is not a runtime feature implementation and does not imply unlisted handlers exist.
+- It does not change accepted product behavior or amend Blueprint 05 / ADR-009.
+- It does not adopt V2 DTOs or implementation details as a source of truth.
+- It does not claim WorkBuddy / CodeBuddy compatibility or macOS package validation.
+- Normative references: `docs/blueprint/v3/05-api-ipc-contracts.md`, Accepted ADRs. Engineering decision history is retained in [IPC-CONTRACT-DECISIONS.md](IPC-CONTRACT-DECISIONS.md) and the proposal/preflight files; their older baseline snapshots must not be mistaken for current repository state.

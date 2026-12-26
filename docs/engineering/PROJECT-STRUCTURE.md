@@ -1,13 +1,13 @@
 # V3 Project Structure
 
-This is the intended initial layout. It separates responsibilities without pre-committing the implementation to unnecessary crates, services or libraries.
+This is the V3 responsibility map, originally drafted for the initial layout. It separates concerns without requiring unnecessary crates, services or libraries. The current implementation baseline is `f98053e`; see [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) and [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md) for verified runtime and contract coverage.
 
 | Path | Responsibility |
 |---|---|
 | `docs/blueprint/v3/` | Frozen product, UX, architecture, domain, API/IPC, state-machine, security, roadmap and ADR baseline |
 | `docs/migration/` | Completed read-only legacy asset audit and future explicitly approved import design |
 | `docs/engineering/` | Active engineering guide, project structure, spike records and engineering decisions |
-| `contracts/` | Independent source of truth for cross-language IPC contracts; exact schema / generation tool is selected only after the ADR-009 spike |
+| `contracts/` | Production JSON Schemas under `contracts/v1/` plus the isolated ADR-009 spike under `contracts/spikes/`; production DTO generation/tooling remains Deferred |
 | `apps/desktop/ui/` | Vue + TypeScript presentation layer |
 | `apps/desktop/src-tauri/` | Tauri Host, IPC registration and application bootstrap |
 | `crates/domain/` | Pure domain entities, invariants and state transitions |
@@ -20,4 +20,4 @@ This is the intended initial layout. It separates responsibilities without pre-c
 | `tests/fixtures/` | Deterministic test fixtures; never real user data |
 | `scripts/` | Development isolation, checks and release tooling |
 
-**Important:** this table is a responsibility map, not proof that these projects or crates have been bootstrapped. Directory README files are orientation placeholders only. The Cargo workspace, frontend package, dependency graph and actual test harness are created in Phase 1 after the ADR-009 tool spike.
+**Current status:** the Cargo workspace, frontend package, Tauri Host, dependency graph and test harness exist. The Domain/Application/Ports/Infrastructure/Runtime layers include an Operation vertical slice through PR #29; Infrastructure uses a single-writer JSON snapshot adapter, and the desktop exposes only `operations.get` / `operations.cancel`. This does not imply the Blueprint-wide product workflows, SQLite persistence, event delivery or production-wide generated DTOs exist. Directory README files remain orientation aids; see the linked status inventories above.

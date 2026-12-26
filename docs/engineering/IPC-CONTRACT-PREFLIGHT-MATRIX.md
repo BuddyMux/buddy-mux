@@ -1,5 +1,7 @@
 # IPC Contract Preflight — Mutation, Event and Consumer Inventory
 
+> Historical preflight snapshot from the pre-PR #21 stage. Repository findings below describe that point in time; see [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md) for current contract and implementation coverage.
+>
 > Status: **Engineering preflight; non-normative and incomplete by design.**
 > Baseline: Frozen V3 Blueprint 1.2.2, ADR-009, and the accepted decisions recorded in PR #16 / Design Change Proposal PR #17.
 > Purpose: close evidence and inventory gates before drafting a normative Blueprint 05 / ADR-009 revision.

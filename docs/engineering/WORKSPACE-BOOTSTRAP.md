@@ -1,6 +1,6 @@
 # V3 Workspace Bootstrap
 
-> Status: initial engineering workspace with the first pure Domain Kernel slice. This is not a claim that V3 product features are implemented.
+> Status: workspace bootstrap record, updated to reflect the current `f98053e` baseline. The Operation vertical slice through PR #29 is implemented; this is not a claim that Blueprint-wide V3 product features are implemented. See [DEVELOPMENT-GUIDE.md](DEVELOPMENT-GUIDE.md) for current scope.
 
 ## Toolchain pinned for the initial shell
 
@@ -46,19 +46,19 @@ More explicitly:
 - Runtime composes Application, Infrastructure and Ports.
 - Tauri Host depends on Runtime and Tauri; Tauri APIs do not leak inward.
 
-The Domain crate now contains only the initial pure kernel: opaque `EntityId`, checked one-based `Revision`, and an `Operation` lifecycle aggregate. It has no external dependencies. Application, Ports and Infrastructure remain boundary shells; no repositories, commands, persistence adapters, network clients or product workflows have been implemented. A Node-based architecture check verifies the declared internal crate dependency graph and guards Domain source against framework / infrastructure imports.
+The Domain crate contains the pure kernel (`EntityId`, checked one-based `Revision`, and the `Operation` lifecycle aggregate) and has no external dependencies. Application and Ports implement Operation lifecycle orchestration and the repository boundary; Infrastructure provides the single-writer JSON snapshot adapter; Runtime composes it; the Tauri Host exposes `operations.get` and `operations.cancel`. No SQLite store, worker/executor, event delivery, general product domain or other Blueprint command handlers are implemented. A Node-based architecture check verifies the declared internal crate dependency graph and guards Domain source against framework / infrastructure imports.
 
 ## Frontend shell
 
-The Vue app is hosted by Tauri and built by Vite. The first view is deliberately a status shell. No IPC command is registered, and no client, filesystem, database or network permission is granted beyond Tauri's core defaults.
+The Vue app is hosted by Tauri and built by Vite. A typed adapter and tests cover `operations.get` and `operations.cancel`; there is no Operation screen, polling or event subscription. No client, filesystem, database or network permission is granted beyond Tauri's core defaults.
 
 The UI is built and type-checked independently of product feature work.
 
 ## Deliberately deferred
 
-- Production IPC schemas and generated DTOs: ADR-009 production contract inventory and C-01–C-10 resolutions remain open.
+- Production-wide generated DTOs and runtime validation: ADR-009 tool selection remains Deferred; current JSON Schemas and the Operation slice do not amount to full contract adoption.
 - SQLite, migrations, secret storage, HTTP/Gateway runtime, Provider Drivers and Client Adapters.
-- Operation persistence, Application Operation Manager and event publication ports.
+- Operation worker/executor, `operations.list` / `getResult`, event delivery/subscription and UI event consumers.
 - UI routing, state management, component systems and product screens.
 - Auto-updater, deep links, shell access and file-system plugins.
 - Signing, notarization, distribution and release pipeline.

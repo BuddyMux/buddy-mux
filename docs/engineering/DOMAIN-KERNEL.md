@@ -1,6 +1,7 @@
-# V3 Domain Kernel — Slice 1D.1
+# V3 Domain Kernel — Operation Vertical Slice
 
-> Status: initial pure-domain slice. It is not a product feature or an IPC implementation.
+> Status: pure Operation domain aggregate plus Application/Ports/Infrastructure/Runtime/IPC integration through PR #29. This remains a narrow engineering slice, not a general product feature implementation.
+> Baseline: `main` at `f98053e` (includes PR #30).
 
 ## Scope
 
@@ -39,17 +40,25 @@ Rules encoded in the aggregate:
 6. Every accepted transition increments the aggregate revision. Invalid transitions leave state and revision unchanged.
 7. Once succeeded, failed or cancelled, an operation cannot be reopened.
 
-The `OperationStatus` enum is an internal domain state machine, not a wire enum. The public Operation DTO's exact representation remains subject to the C-01 contract resolution in `IPC-CONTRACT-INVENTORY.md`.
+The `OperationStatus` enum remains an internal Domain type. The Tauri layer defines its own wire enum and maps statuses explicitly; the contract schema also defines the public status independently.
 
-## Explicitly deferred
+## Implemented outside the Domain crate
 
-- Operation persistence / repository ports and the Application Operation Manager.
-- Timestamps, progress payloads, cancellation tokens and result DTOs.
-- Event envelopes, sequence scope and subject revisions (C-02 / C-10 remain open).
-- Stable IPC error codes and public string values.
-- SQLite schema / migrations.
-- Tauri commands and frontend event subscriptions.
+- `crates/ports`: `OperationRepository`, event draft/stored-event types and store errors. The port requires atomic Operation state, per-subject sequence and outbox commit; it does not promise delivery/replay.
+- `crates/application`: `OperationService` create/get/start/cancel/completion/reconciliation orchestration, expected-revision enforcement and cancellation dispositions.
+- `crates/infrastructure`: `FileOperationRepository`, a single-writer JSON snapshot adapter with atomic rename and reopen coverage.
+- `crates/runtime`: one shared runtime assembly around the file adapter.
+- `apps/desktop/src-tauri`: `operations.get` and `operations.cancel`, explicit wire/error mappings and command tests.
+- `contracts/v1`: Operation query/cancel DTO schemas and error code shapes; `apps/desktop/ui/src/ipc/operations.ts` adds the typed two-command adapter and tests.
+
+## Partial / not implemented / decisions pending
+
+- **Partial:** Operation persistence is a JSON snapshot, not SQLite; it assumes one writer and one app process per profile. No migration, multi-process lock, outbox delivery/replay, retention or worker is implemented.
+- **Partial:** `operations.get` and `operations.cancel` are wired; `operations.list`, pagination/filter, `getResult`, Operation UI, polling and event subscriptions are absent.
+- **Not implemented:** cancellation is modeled and acknowledged, but there is no background executor consuming cancellation requests or driving normal work to completion.
+- **Not implemented:** the Blueprint-wide Source/Credential/Model/Route/Gateway/Client/Activity domain and IPC workflows.
+- **Decision pending:** event replay, cross-process delivery and retention; exact general mutation idempotency matrix; ADR-009 schema/tool selection remains Deferred. Numeric SafeJsonValue bounds remain deferred as recorded in the contract decisions/preflight.
 
 ## Tests
 
-Unit tests cover identifier validation and preservation, revision monotonicity / overflow, queued cancellation, cooperative cancellation, cancellation/completion race, reconciliation, idempotent cancellation and invalid transitions. The tests run within the pure Domain crate and require no Tauri or database.
+The Domain crate covers identifier/revision invariants and lifecycle transitions. Application tests cover service transitions, per-Operation sequence and stale revision rejection. Infrastructure tests cover persistence/reopen of state, revision, sequence and outbox. Tauri tests cover wire serialization and Operation errors. Vue adapter tests cover command names/arguments, envelopes and schema consistency. These tests establish the implemented slice only; they do not prove event delivery, product workflows, multi-process safety, packaging or real-client compatibility.

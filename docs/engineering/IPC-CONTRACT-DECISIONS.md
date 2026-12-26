@@ -1,5 +1,7 @@
 # V3 IPC Contract C-01–C-10 — Design Review
 
+> Historical decision record from the pre-PR #21 review stage. Its C-04 and normative-change statuses describe that point in the process, not the current repository baseline; see [IPC-CONTRACT-INVENTORY.md](IPC-CONTRACT-INVENTORY.md) for current contract and implementation coverage.
+>
 > Status: **Architecture decisions recorded; normative Blueprint / ADR updates are a separate controlled change.**
 > Baseline: Frozen V3 Blueprint 1.2.2 and Accepted ADR-009 principles.
 > This review does not supersede Blueprint 05 or ADR-009. Recommendations that complete or alter normative semantics remain proposals until explicitly approved.
