@@ -115,6 +115,7 @@ jobs:
         run: |
           pnpm check:architecture
           pnpm check:contracts
+          pnpm --dir apps/desktop test
           pnpm typecheck
           pnpm build
 

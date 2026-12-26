@@ -114,3 +114,46 @@ test("TypeScript operation DTO definitions match the versioned JSON contracts", 
     "common.schema.json#/definitions/Revision",
   );
 });
+
+const vectors = JSON.parse(await readFile(
+  new URL("../../../../../contracts/toolchain/vectors/runtime.json", import.meta.url), "utf8",
+));
+for (const [method, command, responseType] of [
+  ["getOperation", "operations.get", "OperationGetResponse"],
+  ["cancelOperation", "operations.cancel", "OperationCancelResponse"],
+]) {
+  test(`${command} rejects malformed requests before invoking the transport`, async () => {
+    const { calls, invokeCommand } = createMockInvoke(() => assert.fail("unexpected invoke"));
+    const adapter = createOperationsAdapter(invokeCommand);
+    for (const id of ["", null, 123, undefined]) {
+      await assert.rejects(adapter[method](id), { name: "TypeError", message: `Invalid ${command} request` });
+    }
+    assert.deepEqual(calls, []);
+  });
+
+  for (const { name, value, valid, target } of vectors) {
+    if (target !== "operations.schema.json#/definitions/" + responseType) continue;
+    test(`${command} validates contract vector: ${name}`, async () => {
+      const adapter = createOperationsAdapter(async () => value);
+      if (valid) assert.equal(await adapter[method]("op-1"), value);
+      else await assert.rejects(adapter[method]("op-1"), { message: `Invalid ${command} response` });
+    });
+  }
+  test(`${command} rejects unsafe currentRevision inside AppError`, async () => {
+    const adapter = createOperationsAdapter(async () => ({
+      ok: false, error: { code: "REVISION_CONFLICT", message: "", retryable: true,
+        details: { kind: "revision_conflict", currentRevision: Number.MAX_SAFE_INTEGER + 1 } },
+    }));
+    await assert.rejects(adapter[method]("op-1"), { message: `Invalid ${command} response` });
+  });
+}
+
+test("get accepts the safe integer limit and rejects the next revision or sequence", async () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  for (const [revision, sequence] of [[max, max], [max + 1, max], [max, max + 1]]) {
+    const response = { ok: true, data: { id: "op", status: "running", revision, sequence } };
+    const result = createOperationsAdapter(async () => response).getOperation("op");
+    if (revision === max && sequence === max) assert.equal(await result, response);
+    else await assert.rejects(result, { message: "Invalid operations.get response" });
+  }
+});

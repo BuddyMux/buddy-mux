@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import Ajv, { type AnySchemaObject } from "ajv";
 import addFormats from "ajv-formats";
+import { hasSafeJsonIntegers } from "./safe-integers.ts";
+
+export { hasSafeJsonIntegers };
 
 export function compileContracts(sources: URL[]) {
   const ajv = new Ajv({ strict: true });
@@ -25,16 +28,6 @@ export function compileContracts(sources: URL[]) {
   }));
 }
 
-
-/** Reject integer values that JavaScript cannot represent exactly before Ajv sees them. */
-export function hasSafeJsonIntegers(value: unknown): boolean {
-  if (typeof value === "number") return !Number.isInteger(value) || Number.isSafeInteger(value);
-  if (Array.isArray(value)) return value.every(hasSafeJsonIntegers);
-  if (value !== null && typeof value === "object") {
-    return Object.values(value).every(hasSafeJsonIntegers);
-  }
-  return true;
-}
 
 export function validateContract(
   validators: Map<string, ReturnType<Ajv["getSchema"]>>,

@@ -1,8 +1,11 @@
+use buddymux_contract_check::{ContractValidators, compile_documents, validate_contract};
 use buddymux_runtime::{
     CancelDisposition, DomainError, EntityId, EventDraft, OperationServiceError, OperationStatus,
     OperationStoreError, RuntimeAssembly,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::ipc::{InvokeBody, Request};
 use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -179,13 +182,17 @@ fn operation_error(error: OperationServiceError, operation_id: &str) -> AppError
 }
 
 fn operation_id(raw: String) -> Result<EntityId, AppError> {
-    EntityId::new(raw).map_err(|_| AppError {
+    EntityId::new(raw).map_err(|_| invalid_id())
+}
+
+fn invalid_id() -> AppError {
+    AppError {
         code: AppErrorCode::OperationIdInvalid,
         message: "Operation ID 无效。",
         retryable: false,
         subject: None,
         details: None,
-    })
+    }
 }
 
 fn to_wire_status(status: OperationStatus) -> OperationWireStatus {
@@ -262,29 +269,74 @@ fn cancel_operation(
     }
 }
 
+pub fn operation_contracts() -> Result<ContractValidators, &'static str> {
+    macro_rules! schema {
+        ($name:literal) => {
+            (
+                concat!($name, ".schema.json"),
+                include_str!(concat!("../../../../contracts/v1/", $name, ".schema.json")),
+            )
+        };
+    }
+    compile_documents([schema!("common"), schema!("queries"), schema!("operations")])
+}
+
+const INVALID_REQUEST: &str = "Operation 请求格式无效。";
+const INVALID_RESPONSE: &str = "Operation 响应格式无效。";
+
+fn dispatch<Q: serde::de::DeserializeOwned, T: Serialize>(
+    schemas: &ContractValidators,
+    body: &InvokeBody,
+    request_schema: &str,
+    response_schema: &str,
+    execute: impl FnOnce(Q) -> OperationResponse<T>,
+) -> Result<Value, &'static str> {
+    let InvokeBody::Json(raw) = body else {
+        return Err(INVALID_REQUEST);
+    };
+    let response = if validate_contract(schemas, request_schema, raw) {
+        execute(serde_json::from_value(raw.clone()).map_err(|_| INVALID_REQUEST)?)
+    } else if raw.as_object().is_some_and(|args| {
+        args.len() == 1 && args.get("operationId").and_then(Value::as_str) == Some("")
+    }) {
+        // An empty ID has a specific public error in the Operation contract.
+        error_response(invalid_id())
+    } else {
+        return Err(INVALID_REQUEST);
+    };
+    let wire = serde_json::to_value(response).map_err(|_| INVALID_RESPONSE)?;
+    validate_contract(schemas, response_schema, &wire)
+        .then_some(wire)
+        .ok_or(INVALID_RESPONSE)
+}
+
 #[tauri::command(rename = "operations.get")]
 pub fn operations_get(
     state: tauri::State<'_, RuntimeAssembly>,
-    #[allow(non_snake_case)] operationId: String,
-) -> OperationResponse<Option<OperationView>> {
-    get_operation(
-        &state,
-        OperationGetRequest {
-            operation_id: operationId,
-        },
+    schemas: tauri::State<'_, ContractValidators>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    dispatch(
+        &schemas,
+        request.body(),
+        "operations.schema.json#/definitions/OperationGetRequest",
+        "operations.schema.json#/definitions/OperationGetResponse",
+        |dto| get_operation(&state, dto),
     )
 }
 
 #[tauri::command(rename = "operations.cancel")]
 pub fn operations_cancel(
     state: tauri::State<'_, RuntimeAssembly>,
-    #[allow(non_snake_case)] operationId: String,
-) -> OperationResponse<CancelOperationResult> {
-    cancel_operation(
-        &state,
-        OperationCancelRequest {
-            operation_id: operationId,
-        },
+    schemas: tauri::State<'_, ContractValidators>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    dispatch(
+        &schemas,
+        request.body(),
+        "operations.schema.json#/definitions/OperationCancelRequest",
+        "operations.schema.json#/definitions/OperationCancelResponse",
+        |dto| cancel_operation(&state, dto),
     )
 }
 
@@ -344,6 +396,127 @@ mod tests {
 
     fn response_json<T: serde::Serialize>(response: &OperationResponse<T>) -> Value {
         serde_json::to_value(response).expect("serialize IPC response")
+    }
+
+    #[test]
+    fn dispatcher_validates_raw_arguments_before_accessing_the_store() {
+        use tauri::ipc::{CallbackFn, InvokeBody};
+        use tauri::test::{INVOKE_KEY, get_ipc_response, mock_builder, mock_context, noop_assets};
+        let fixture = TestRuntime::new();
+        fixture.create("op");
+        let app = crate::register_operations(mock_builder())
+            .unwrap()
+            .manage(RuntimeAssembly::open(
+                fixture.directory.join("operations.json"),
+            ))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let invoke = |cmd: &str, body: InvokeBody| {
+            get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: cmd.to_owned(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: "tauri://localhost".parse().unwrap(),
+                    body,
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<Value>().unwrap())
+        };
+
+        for cmd in ["operations.get", "operations.cancel"] {
+            for body in [
+                json!(null),
+                json!([]),
+                json!({}),
+                json!({"operationId": 42}),
+                json!({"operationId":"op", "extra":"private"}),
+                json!({"operationId":"op", "request":{"operationId":"op"}}),
+                json!({"request":{"operationId":"op","extra":true}}),
+            ] {
+                assert_eq!(invoke(cmd, body.into()), Err(json!(super::INVALID_REQUEST)));
+            }
+            assert_eq!(
+                invoke(cmd, InvokeBody::Raw(vec![1])),
+                Err(json!(super::INVALID_REQUEST))
+            );
+            for id in ["", "  "] {
+                let response = invoke(cmd, json!({"operationId":id}).into()).unwrap();
+                assert_eq!(response["error"]["code"], "OPERATION_ID_INVALID");
+                assert!(response["error"].get("subject").is_none());
+            }
+        }
+        assert_eq!(
+            invoke("operations.get", json!({"operationId":"op"}).into()).unwrap()["data"]["status"],
+            "queued"
+        );
+        assert_eq!(
+            invoke("operations.get", json!({"operationId":"missing"}).into()).unwrap(),
+            json!({"ok":true,"data":null})
+        );
+        assert_eq!(
+            invoke("operations.cancel", json!({"operationId":"missing"}).into()).unwrap()["error"]
+                ["code"],
+            "OPERATION_NOT_FOUND"
+        );
+        assert_eq!(
+            invoke("operations.cancel", json!({"operationId":"op"}).into()).unwrap()["data"]["disposition"],
+            "cancelled_immediately"
+        );
+    }
+
+    #[test]
+    fn serialized_responses_enforce_js_safe_integers() {
+        const MAX: u64 = (1 << 53) - 1;
+        let schemas = super::operation_contracts().unwrap();
+        let request = json!({"operationId":"op"}).into();
+        for (revision, sequence, valid) in
+            [(MAX, MAX, true), (MAX + 1, 0, false), (1, MAX + 1, false)]
+        {
+            let result = super::dispatch(
+                &schemas,
+                &request,
+                "operations.schema.json#/definitions/OperationGetRequest",
+                "operations.schema.json#/definitions/OperationGetResponse",
+                |dto: OperationGetRequest| OperationResponse::Success {
+                    ok: true,
+                    data: OperationView {
+                        id: dto.operation_id,
+                        status: OperationWireStatus::Running,
+                        revision,
+                        sequence,
+                    },
+                },
+            );
+            if valid {
+                assert_eq!(result.unwrap()["data"]["revision"], MAX);
+            } else {
+                assert_eq!(result, Err(super::INVALID_RESPONSE));
+            }
+        }
+        for current in [MAX, MAX + 1] {
+            let result = super::dispatch(
+                &schemas,
+                &request,
+                "operations.schema.json#/definitions/OperationCancelRequest",
+                "operations.schema.json#/definitions/OperationCancelResponse",
+                |dto: OperationCancelRequest| {
+                    super::error_response::<super::CancelOperationResult>(super::operation_error(
+                        OperationServiceError::RevisionConflict {
+                            current: Revision::new(current).unwrap(),
+                        },
+                        &dto.operation_id,
+                    ))
+                },
+            );
+            assert_eq!(result.is_ok(), current == MAX);
+        }
     }
 
     #[test]
