@@ -40,6 +40,26 @@ legacy/test adapter; it is no longer selected by the desktop composition root.
 - This is a consistency mechanism, not encryption. File permissions and backup
   retention remain platform/product responsibilities under ADR-005.
 
+## Phase 1 key capability acceptance
+
+Run `cargo test -p buddymux-infrastructure --locked sqlite_operation_repository::tests`.
+The cases use disposable databases and the real SQLite repository; they do not
+open the desktop application's data directory.
+
+| Capability | Acceptance evidence |
+|---|---|
+| Persistence and process restart | A writer commits an Operation transition and exits without dropping its connection. The parent confirms WAL frames remain. A separate process opens the same database, verifies the committed status, revision, sequence and Outbox record, then commits the next transition at revision 3 and sequence 2. The parent verifies that write persisted as well. |
+| Transaction consistency | A duplicate Outbox event ID fails the insert after the state and sequence updates have run. Reopening reads the exact prior Operation and Outbox; a retry with a fresh ID uses the next sequence without a gap. This complements the existing stale-revision test, which rejects before writes. |
+| Backup and offline restore | With the source connection open and auto-checkpoint disabled, a main-file-only copy is first shown to lack the latest commit. Online backup followed by restore recovers the full Operation and Outbox, and the pre-restore file retains the previous target's data. Existing tests cover stale sidecar cleanup and invalid version or schema rejection before replacement. |
+
+The restart test exercises repository-level recovery of a committed write after a
+process exit, not desktop lifecycle or resumption of background work. The rollback
+test covers a failing SQLite statement, not process termination during a write,
+`COMMIT` failure or power loss. Backup coverage does not establish restore into
+an open target, failure or interruption during the file swap, or live-write
+concurrency guarantees. Platform-specific file protection and the credential
+lifecycle are not part of this acceptance.
+
 ## Current boundary
 
 This foundation migrates Operation state and Outbox persistence. Credential
