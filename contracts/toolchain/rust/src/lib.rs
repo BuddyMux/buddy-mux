@@ -2,6 +2,35 @@ use jsonschema::{Draft, Registry, Validator};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
+/// JSON numbers crossing the JS IPC boundary must not exceed exact integer precision.
+fn has_safe_json_integers(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => {
+            const MAX_SAFE: u64 = 9_007_199_254_740_991;
+            if let Some(value) = number.as_u64() {
+                value <= MAX_SAFE
+            } else if let Some(value) = number.as_i64() {
+                value.unsigned_abs() <= MAX_SAFE
+            } else {
+                true
+            }
+        }
+        Value::Array(values) => values.iter().all(has_safe_json_integers),
+        Value::Object(values) => values.values().all(has_safe_json_integers),
+        _ => true,
+    }
+}
+
+/// Validate the original JSON value before decoding it into a generated DTO.
+pub fn validate_contract(
+    validators: &BTreeMap<String, Validator>,
+    target: &str,
+    value: &Value,
+) -> bool {
+    has_safe_json_integers(value)
+        && validators.get(target).is_some_and(|validator| validator.is_valid(value))
+}
+
 /// Compile all named roots and definitions in the local Draft-07 schema directories.
 /// Malformed contract sources fail the toolchain check immediately.
 pub fn compile_contracts(sources: &[PathBuf]) -> BTreeMap<String, Validator> {
@@ -74,6 +103,14 @@ mod tests {
     }
 
     #[test]
+    fn unsafe_integer_is_rejected_even_inside_dynamic_json() {
+        let value: Value = serde_json::from_str(r#"{"n":9007199254740992}"#).unwrap();
+        assert!(!super::has_safe_json_integers(&value));
+        let fractional: Value = serde_json::from_str(r#"{"n":2.5}"#).unwrap();
+        assert!(super::has_safe_json_integers(&fractional));
+    }
+
+    #[test]
     fn shared_contract_vectors() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let sources = [base.join("../v1"), base.join("fixtures")];
@@ -81,7 +118,7 @@ mod tests {
         let cases = vectors();
         for case in &cases {
             assert_eq!(
-                validators[&case.target].is_valid(&case.value),
+                super::validate_contract(&validators, &case.target, &case.value),
                 case.valid,
                 "{}",
                 case.name
