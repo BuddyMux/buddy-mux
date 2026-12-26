@@ -283,27 +283,21 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "capability",
-        "value",
-        "provenance"
+        "providerModelId",
+        "modelName",
+        "capabilities"
       ],
       "properties": {
-        "capability": {
+        "providerModelId": {
+          "$ref": "common.schema.json#/definitions/Id"
+        },
+        "modelName": {
           "type": "string"
         },
-        "value": {
-          "$ref": "common.schema.json#/definitions/SafeJsonValue"
+        "capabilities": {
+          "$ref": "#/definitions/ModelCapabilitiesView"
         },
-        "provenance": {
-          "type": "string",
-          "enum": [
-            "provider_declared",
-            "probe_verified",
-            "user_asserted",
-            "unknown"
-          ]
-        },
-        "observedAt": {
+        "profileUpdatedAt": {
           "$ref": "common.schema.json#/definitions/IsoDateTime"
         }
       }
@@ -794,6 +788,369 @@
         "sequence": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "CapabilityFieldView": {
+      "description": "Effective value for one capability field, including its origin and whether a user override is active.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "provenance",
+        "manuallyOverridden"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "common.schema.json#/definitions/SafeJsonValue"
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "provider_declared",
+            "external_catalog",
+            "user_override",
+            "unknown"
+          ]
+        },
+        "manuallyOverridden": {
+          "type": "boolean"
+        },
+        "observedAt": {
+          "$ref": "common.schema.json#/definitions/IsoDateTime"
+        },
+        "sourceLabel": {
+          "type": "string"
+        }
+      }
+    },
+    "ModelCapabilitiesView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modelKind",
+        "inputModalities",
+        "outputModalities",
+        "tasks",
+        "features"
+      ],
+      "properties": {
+        "modelKind": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "image_generation",
+                "audio",
+                "video_generation",
+                "embedding",
+                "rerank",
+                "other",
+                "unknown"
+              ]
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        },
+        "inputModalities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "image",
+                  "audio",
+                  "video"
+                ]
+              }
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        },
+        "outputModalities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "image",
+                  "audio",
+                  "video"
+                ]
+              }
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        },
+        "tasks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "chat",
+                  "image_understanding",
+                  "image_generation",
+                  "audio_transcription",
+                  "text_to_speech",
+                  "video_understanding",
+                  "video_generation",
+                  "embeddings",
+                  "rerank"
+                ]
+              }
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        },
+        "features": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "tool_call",
+                  "structured_output",
+                  "streaming",
+                  "reasoning"
+                ]
+              }
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        },
+        "contextLength": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        },
+        "maxOutputTokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "provenance",
+            "manuallyOverridden"
+          ],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "provenance": {
+              "type": "string",
+              "enum": [
+                "provider_declared",
+                "external_catalog",
+                "user_override",
+                "unknown"
+              ]
+            },
+            "manuallyOverridden": {
+              "type": "boolean"
+            },
+            "observedAt": {
+              "$ref": "common.schema.json#/definitions/IsoDateTime"
+            },
+            "sourceLabel": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "CapabilityEnrichmentSettingsView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "sourceOverrides",
+        "revision"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "sourceOverrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sourceId",
+              "enabled"
+            ],
+            "properties": {
+              "sourceId": {
+                "$ref": "common.schema.json#/definitions/Id"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "revision": {
+          "$ref": "common.schema.json#/definitions/Revision"
         }
       }
     }
