@@ -195,6 +195,13 @@ impl SqliteOperationRepository {
             .map_err(|e| OperationStoreError::Persistence(e.to_string()))?;
         let source = Connection::open(backup_path).map_err(Self::map_error)?;
         Self::integrity(&source)?;
+        let source_version: i64 = source
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(Self::map_error)?;
+        if source_version != 1 {
+            return Err(OperationStoreError::CorruptRecord);
+        }
+        Self::verify_schema(&source)?;
         let temporary = target_path.with_extension("restore.tmp");
         let rollback = target_path.with_extension("pre-restore");
         let _ = fs::remove_file(&temporary);
@@ -207,6 +214,13 @@ impl SqliteOperationRepository {
                 .map_err(Self::map_error)?;
         }
         Self::integrity(&target)?;
+        let restored_version: i64 = target
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(Self::map_error)?;
+        if restored_version != 1 {
+            return Err(OperationStoreError::CorruptRecord);
+        }
+        Self::verify_schema(&target)?;
         drop(target);
         drop(source);
         let had_target = target_path.exists();
@@ -506,6 +520,33 @@ mod tests {
         cleanup(source);
         cleanup(backup);
         cleanup(restored);
+    }
+    #[test]
+    fn restore_rejects_valid_sqlite_file_without_buddymux_schema() {
+        let invalid = path("invalid-backup");
+        let target = path("restore-target");
+        {
+            let conn = rusqlite::Connection::open(&invalid).unwrap();
+            conn.execute_batch("CREATE TABLE unrelated(value TEXT);").unwrap();
+        }
+        {
+            let repo = SqliteOperationRepository::new(&target);
+            let id = EntityId::new("operation-preserved").unwrap();
+            repo.create(Operation::queued(id.clone())).unwrap();
+            drop(repo);
+        }
+        assert!(matches!(
+            SqliteOperationRepository::restore_from(&invalid, &target),
+            Err(buddymux_ports::OperationStoreError::CorruptRecord)
+        ));
+        let repo = SqliteOperationRepository::new(&target);
+        assert!(repo
+            .get(&EntityId::new("operation-preserved").unwrap())
+            .unwrap()
+            .is_some());
+        drop(repo);
+        cleanup(invalid);
+        cleanup(target);
     }
     #[test]
     fn open_rejects_missing_schema_at_current_user_version() {
