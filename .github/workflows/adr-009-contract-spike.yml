@@ -5,6 +5,8 @@ on:
     branches:
       - main
     paths:
+      - "contracts/v1/**"
+      - "contracts/spikes/adr-009/test-production-contracts.mjs"
       - "contracts/spikes/adr-009/contract.schema.json"
       - "contracts/spikes/adr-009/package.json"
       - "contracts/spikes/adr-009/*.mjs"

@@ -11,7 +11,8 @@
     "check:determinism": "node check-determinism.mjs",
     "test:schema": "node test-schema.mjs",
     "typecheck": "tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler typecheck.ts generated/contract.d.ts",
-    "test": "npm run generate:ts && npm run check:determinism && npm run test:schema && npm run typecheck"
+    "test": "npm run generate:ts && npm run check:determinism && npm run test:schema && npm run typecheck && npm run test:production-contracts",
+    "test:production-contracts": "node test-production-contracts.mjs"
   },
   "devDependencies": {
     "ajv": "8.20.0",
