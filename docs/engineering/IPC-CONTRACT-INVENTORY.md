@@ -1,7 +1,7 @@
 # V3 IPC Contract Inventory & Gap Register
 
 > Status: **Engineering analysis and gap register — not a replacement for Blueprint 05 or ADR-009.**
-> Baseline checked: `main` at `62637d6` (`docs(ipc): close normative contract gaps`; PRs #21–#31 implementation baseline is included).
+> Baseline checked: `main` at `d5192fd` (`docs(ipc): add command-level mutation matrix (#32)`; PRs #21–#32 implementation baseline is included).
 > Normative sources: `docs/blueprint/v3/05-api-ipc-contracts.md` and Accepted ADRs.
 > Purpose: distinguish current normative/schema/runtime coverage and retain the remaining implementation gaps.
 
@@ -12,6 +12,8 @@ Blueprint 05 and ADR-009 contain the accepted cross-cutting C-01–C-10 directio
 PR #30 adds capability-enrichment queries, settings and DTO shapes to Blueprint 05 and `queries.schema.json`; it does **not** implement external lookup, caching, persistence, Provider ingestion or handlers. The ADR-009 tool selection remains Deferred, production-wide Rust/TypeScript DTO generation is absent, and current UI Operation types are manually maintained with schema consistency tests.
 
 The command-by-command C-07 mutation matrix is recorded in [IPC-COMMAND-MUTATION-MATRIX.md](IPC-COMMAND-MUTATION-MATRIX.md). It classifies all 76 Desktop IPC commands named in Blueprint 05, separates normative contract decisions from command-specific Pending items, runtime coverage and missing DTO/schema coverage, and leaves idempotency-key scope/storage/retention, C-04, C-08 numeric bounds, Source purge/retention and ADR-009 tooling unchanged.
+
+Field-level Request / Response / Error DTO semantics are tracked in [IPC-DTO-CONTRACT-COMPLETENESS.md](IPC-DTO-CONTRACT-COMPLETENESS.md). It documents 21 schema-backed shared view/preview DTOs and 4 Operation command DTOs, classifies 2 commands as field-level Complete, 3 as Partial and 71 as Blocked by unresolved Pending decisions, and preserves all C-01–C-10 statuses.
 
 ### Inventory snapshot
 
@@ -206,7 +208,7 @@ These decisions are normative in the Blueprint/ADR; this document records eviden
 
 1. Complete DTO/handler coverage for Blueprint commands beyond `operations.get` / `operations.cancel`, prioritizing a bounded feature slice rather than claiming all v1 surfaces.
 2. Resolve the command-specific C-07 items left Pending by [IPC-COMMAND-MUTATION-MATRIX.md](IPC-COMMAND-MUTATION-MATRIX.md): concrete aggregate revision field names, multi-aggregate token payloads, and idempotency key scope/storage/retention.
-3. Specify pagination/filter and missing/null/default/unknown-field behavior for remaining command/query DTOs.
+3. Resolve the field-level Request / Response / Error DTO blockers listed in [IPC-DTO-CONTRACT-COMPLETENESS.md](IPC-DTO-CONTRACT-COMPLETENESS.md): pagination/filter fields and bounds, missing/null/default/unknown-field semantics, confirmation-token shapes, and per-code `AppErrorDetails` allowlists.
 4. Implement capability enrichment runtime: approved external source adapters, normalized-name matching, cache refresh, provenance storage, Provider declaration merge, field overrides and settings. Preserve the ADR-010/model-name privacy and user-disable boundaries; no inference probe calls.
 5. Implement Operation list/result and a worker/execution path only when the executor lifecycle and persistence requirements are defined.
 6. Add event delivery/subscription and UI recovery only after delivery topology, replay/retention and failure behavior are decided. Existing persisted outbox is not a publisher.
