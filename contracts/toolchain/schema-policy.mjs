@@ -50,7 +50,7 @@ function inspect(schema, documents, file, path) {
     if ("format" in shape) assert(["date-time", "uri"].includes(shape.format), path);
   } else if (shape.type === "integer") {
     only(shape, ["type", "minimum", "maximum"], path);
-    if ("minimum" in shape) assert([0, 1].includes(shape.minimum), path);
+    assert([Number.MIN_SAFE_INTEGER, 0, 1].includes(shape.minimum), path);
     assert.equal(shape.maximum, Number.MAX_SAFE_INTEGER, path);
   } else if (shape.type === "array") {
     only(shape, ["type", "items", "uniqueItems"], path);

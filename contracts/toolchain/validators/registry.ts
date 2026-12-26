@@ -43,5 +43,6 @@ export function validateContract(
 ): boolean {
   const validate = validators.get(target);
   assert(validate, target);
+  assert(!("$async" in validate), "IPC schemas require synchronous validation");
   return hasSafeJsonIntegers(value) && validate(value);
 }

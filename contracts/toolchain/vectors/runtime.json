@@ -70,6 +70,12 @@
     }
   },
   {
+    "name": "unsafe integer in exponent notation inside dynamic JSON",
+    "target": "common.schema.json#/definitions/SafeJsonValue",
+    "valid": false,
+    "value": { "n": -1e20 }
+  },
+  {
     "name": "unsafe integer in dynamic JSON",
     "target": "common.schema.json#/definitions/SafeJsonValue",
     "valid": false,

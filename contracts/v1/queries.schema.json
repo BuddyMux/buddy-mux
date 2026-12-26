@@ -269,7 +269,9 @@
           "type": "boolean"
         },
         "sortOrder": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "clientModelIdOverride": {
           "type": "string"
@@ -381,7 +383,9 @@
           "type": "string"
         },
         "priority": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "enabled": {
           "type": "boolean"

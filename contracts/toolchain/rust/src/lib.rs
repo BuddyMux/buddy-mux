@@ -12,7 +12,8 @@ fn has_safe_json_integers(value: &Value) -> bool {
             } else if let Some(value) = number.as_i64() {
                 value.unsigned_abs() <= MAX_SAFE
             } else {
-                true
+                // Decimal and exponent notation may also denote an integer.
+                number.as_f64().is_some_and(|n| n.abs() <= MAX_SAFE as f64)
             }
         }
         Value::Array(values) => values.iter().all(has_safe_json_integers),
@@ -28,7 +29,9 @@ pub fn validate_contract(
     value: &Value,
 ) -> bool {
     has_safe_json_integers(value)
-        && validators.get(target).is_some_and(|validator| validator.is_valid(value))
+        && validators
+            .get(target)
+            .is_some_and(|validator| validator.is_valid(value))
 }
 
 /// Compile all named roots and definitions in the local Draft-07 schema directories.
