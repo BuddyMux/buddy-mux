@@ -106,7 +106,7 @@ impl OperationRepository for SqliteOperationRepository {
     }
     fn commit_transition(&self,id:&EntityId,expected_revision:Revision,next:Operation,event:EventDraft)->Result<(StoredOperation,StoredOperationEvent),OperationStoreError>{
         if next.id()!=id { return Err(OperationStoreError::CorruptRecord); }
-        let guard=self.conn()?; let conn=guard.as_ref().ok_or(OperationStoreError::CorruptRecord)?;
+        let mut guard=self.conn()?; let conn=guard.as_mut().ok_or(OperationStoreError::CorruptRecord)?;
         let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(Self::map_error)?;
         let current:Option<i64>=tx.query_row("SELECT revision FROM operations WHERE id=?1",[id.as_str()],|r|r.get(0)).optional().map_err(Self::map_error)?;
         let current=current.ok_or(OperationStoreError::NotFound)?;
