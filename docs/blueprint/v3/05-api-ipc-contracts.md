@@ -208,7 +208,7 @@ interface RouteCandidateView {
 - `catalog.unbindProviderModel(providerModelId, expectedRevision)`
 - `catalog.updateUnifiedModel(modelId, patch, expectedRevision)`
 
-归一化建议返回原因与置信度，但不得隐式执行绑定。模型能力元数据需附带来源/证据标记，例如 provider 声明、探测得到、用户手工确认。
+归一化建议返回原因与置信度，但不得隐式执行绑定。模型能力元数据按字段附带来源标记（provider_declared / external_catalog / user_override / unknown）、手工覆盖状态及可选的公开来源引用；本能力资料来源标记不代表模型调用验证状态。
 
 interface CapabilityEnrichmentSettingsView {
   enabled: boolean;
